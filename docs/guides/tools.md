@@ -1,0 +1,34 @@
+# Tools
+
+Tools let a model inspect workspace files, propose edits, run contained commands, and request other actions under the active policy.
+
+## Inspect tool access
+
+Open `/tools` to browse the tools available to the current conversation. Press Enter to inspect a tool and Space to toggle it between requests. The selected model, workspace, profile, and policy all affect admission.
+
+```sh
+alsvth tools list --all
+alsvth tools show files_replace
+alsvth tools check files_read '{"path":"README.md"}'
+alsvth tools path README.md --json
+```
+
+The full catalog shows why a tool is unavailable. Use the tool schema to inspect its arguments and the active policy to see when it asks for a decision. [Tool contracts](tool-contracts.md) · [Approval policies](../configuration/policies.md#choose-a-shipped-policy)
+
+## Work with files and commands
+
+Ask the model to read or search files in the selected workspace. Open the review when it proposes an edit and inspect the diff before approval. For related changes, `files_patch` can present a multi-file diff in one review. Captured edits appear under `/edits`. Use a checkpoint when you want a snapshot of eligible files beyond the recorded edits.
+
+`files_search` matches literal text by default. Set `regex` for a regular expression, `ignore_case` to fold case, `glob` to choose the files, and `context` for up to five lines around each match. `files_list` accepts the same `glob`. A glob without `/` matches file names in any directory, and other globs match workspace-relative paths where `**` crosses directories. Patterns use linear-time matching and have no backreferences or lookaround.
+
+```sh
+alsvth tools check files_search '{"query":"^fn \\w+_total","regex":true,"glob":"src/**/*.rs","context":2}'
+```
+
+Matches print as `path:line: text` and context lines as `path-line- text`. A search returns up to 120 matches and clips long lines. Both tools say when the scan limit ended early, so the model can narrow the directory.
+
+When contained execution is available, `process_run` runs a reviewed command. Under the shipped policies the command sees a copy of the permitted workspace files and can use programs from `/usr/bin`. To build and test a project in place, set `execution.process.mode = "workspace"`. [Let commands change the workspace](../configuration/policies.md#let-commands-change-the-workspace) Use `alsvth doctor` to see the host's containment status. To format each edit or to hold a turn open until the tests pass, list your own commands under `execution.checks`. [Check the work with your own commands](../configuration/execution.md#check-the-work-with-your-own-commands) Public web fetches use the active network and tool policy. [Inspect what can leave the workspace](../safety.md#review-effects)
+
+## Add a Lua tool
+
+Define a bounded Lua calculation under `custom_tools`. Alsvith exposes it as `lua_NAME` and validates its input and optional output against the declared schemas. Add it to the profile's tool selection. [Tool configuration](../configuration/tools.md#define-a-local-tool) · [Tool commands](../commands/tools.md)

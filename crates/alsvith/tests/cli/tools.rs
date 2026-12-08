@@ -1,0 +1,253 @@
+use super::*;
+
+#[test]
+fn tool_catalog_matches_inference_and_explains_effect_policy() {
+    let (fixture, server) = Fixture::new(vec![chat_text("Ready.")]);
+    let config = fixture.config("openai_compatible");
+    let content = fs::read_to_string(&config).unwrap().replace(
+        "return settings",
+        r#"
+settings.profiles.general.tools = { default = "off", include = { "files_read", "files_replace" } }
+settings.policies = { edits = { workspace_edit = "allow" } }
+settings.profiles.general.policy = "edits"
+return settings
+"#,
+    );
+    fs::write(config, content).unwrap();
+    let root = fixture.workspace();
+    let in_workspace = || {
+        let mut command = fixture.app();
+        command.arg("--workspace").arg(&root);
+        command
+    };
+    let catalog: Vec<Value> = serde_json::from_str(&successful(
+        in_workspace()
+            .args(["tools", "list", "--json"])
+            .output()
+            .unwrap(),
+    ))
+    .unwrap();
+    assert_eq!(catalog.len(), 2);
+    assert_eq!(catalog[0]["name"], "files_read");
+    assert_eq!(catalog[0]["review_required"], false);
+    assert_eq!(catalog[1]["name"], "files_replace");
+    assert_eq!(catalog[1]["permission"], "allow");
+    assert_eq!(catalog[1]["review_required"], false);
+    assert_eq!(catalog[1]["effect"], "workspace_edit");
+    let shown: Value = serde_json::from_str(&successful(
+        in_workspace()
+            .args(["tools", "show", "files_replace", "--json"])
+            .output()
+            .unwrap(),
+    ))
+    .unwrap();
+    assert_eq!(shown, catalog[1]);
+    let unavailable: Value = serde_json::from_str(&successful(
+        fixture
+            .app()
+            .arg("--no-workspace")
+            .args(["tools", "show", "files_read", "--json"])
+            .output()
+            .unwrap(),
+    ))
+    .unwrap();
+    assert_eq!(unavailable["permission"], "deny");
+    assert_eq!(unavailable["blocked"], "workspace");
+    successful(in_workspace().args(["run", "Say hello."]).output().unwrap());
+    let request = server.join().unwrap().remove(0);
+    let advertised = request.body["tools"].as_array().unwrap();
+    assert_eq!(advertised.len(), catalog.len());
+    for (declaration, visible) in advertised.iter().zip(catalog) {
+        assert_eq!(declaration["function"]["name"], visible["name"]);
+        assert_eq!(declaration["function"]["parameters"], visible["schema"]);
+    }
+}
+
+#[test]
+fn the_loop_guard_stops_identical_read_batches_and_leaves_the_session_resumable() {
+    check_read_loop(
+        &["agenda.md", "agenda.md", "agenda.md"],
+        "2 consecutive identical batches",
+    );
+}
+
+#[test]
+fn the_loop_guard_stops_alternating_reads_and_keeps_their_receipts() {
+    check_read_loop(
+        &[
+            "agenda.md",
+            "notes.md",
+            "agenda.md",
+            "notes.md",
+            "agenda.md",
+        ],
+        "2 repetitions of a 2-step cycle",
+    );
+}
+
+fn check_read_loop(paths: &[&str], reason: &str) {
+    let ids: Vec<_> = (1..=paths.len())
+        .map(|number| format!("read_{number}"))
+        .collect();
+    let mut frames: Vec<_> = ids
+        .iter()
+        .zip(paths)
+        .map(|(id, path)| {
+            chat_call("files_read", json!({"path":path,"lines":4}), true).replace("call_demo", id)
+        })
+        .collect();
+    frames.push(chat_text("The planning agenda is saved."));
+    let (fixture, server) = Fixture::new(frames);
+    let config = fixture.config("openai_compatible");
+    let content = fs::read_to_string(&config).unwrap().replace(
+        "wall_seconds = 15",
+        "wall_seconds = 15, repeated_tool_batches = 2",
+    );
+    fs::write(config, content).unwrap();
+    let root = fixture.workspace();
+    fs::write(root.join("agenda.md"), "Coordinate the reading group.\n").unwrap();
+    fs::write(root.join("notes.md"), "The meeting room is booked.\n").unwrap();
+    let run = || {
+        let mut command = fixture.app();
+        command
+            .arg("--workspace")
+            .arg(&root)
+            .args(["run", "--json"]);
+        command
+    };
+    let stopped = run().arg("Review the agenda.").output().unwrap();
+    assert_eq!(stopped.status.code(), Some(4));
+    let journal = events(&stopped.stdout);
+    let terminal = journal.last().unwrap();
+    assert_eq!(terminal["outcome"], "failed");
+    assert!(terminal["detail"].as_str().unwrap().contains(reason));
+    assert_eq!(
+        journal
+            .iter()
+            .filter(|event| event["event"] == "tool_started")
+            .count(),
+        paths.len() - 1
+    );
+    let receipts: Vec<_> = journal
+        .iter()
+        .filter(|event| event["event"] == "tool_finished")
+        .collect();
+    assert_eq!(receipts.len(), paths.len());
+    let (skipped, completed) = receipts.split_last().unwrap();
+    assert!(
+        completed
+            .iter()
+            .all(|event| event["result"]["status"] == "completed")
+    );
+    assert_eq!(skipped["result"]["call_id"], *ids.last().unwrap());
+    assert!(skipped["id"].is_null());
+    assert_eq!(skipped["result"]["status"], "failed");
+
+    let session = journal[0]["session_id"].as_str().unwrap();
+    let resumed = successful(
+        run()
+            .args(["--resume", session, "Conclude the agenda review."])
+            .output()
+            .unwrap(),
+    );
+    assert!(resumed.contains("The planning agenda is saved."));
+    let requests = server.join().unwrap();
+    let resumed_messages = requests.last().unwrap().body["messages"]
+        .as_array()
+        .unwrap();
+    assert_eq!(
+        resumed_messages
+            .iter()
+            .filter_map(|message| message["tool_call_id"].as_str())
+            .collect::<Vec<_>>(),
+        ids,
+    );
+}
+
+#[test]
+fn search_and_list_accept_patterns_globs_and_context_within_the_file_policy() {
+    let call = |id: &str, name: &str, arguments: Value| {
+        chat_call(name, arguments, true).replace("call_demo", id)
+    };
+    let (fixture, server) = Fixture::new(vec![
+        call(
+            "search",
+            "files_search",
+            json!({"query":"^fn total", "regex":true, "ignore_case":true, "glob":"*.rs", "context":1}),
+        ),
+        call("list", "files_list", json!({"glob":"src/**/*.rs"})),
+        call(
+            "broken",
+            "files_search",
+            json!({"query":"(unclosed", "regex":true}),
+        ),
+        chat_text("Two source files define totals."),
+    ]);
+    fixture.config("openai_compatible");
+    let root = fixture.workspace();
+    fs::create_dir_all(root.join("src/deep")).unwrap();
+    fs::write(
+        root.join("src/lib.rs"),
+        "fn total() {}\nfn Total_Count() {}\n// trailing\n\n\nfn other() {}\n",
+    )
+    .unwrap();
+    fs::write(root.join("src/deep/mod.rs"), "fn total_deep() {}\n").unwrap();
+    fs::write(root.join("notes.md"), "fn total in prose\n").unwrap();
+    fs::write(root.join(".env"), "fn total=secret\n").unwrap();
+
+    let output = fixture
+        .app()
+        .arg("--workspace")
+        .arg(&root)
+        .args(["run", "--json", "Where are totals defined?"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let journal = events(&output.stdout);
+    let result = |call: &str| {
+        journal
+            .iter()
+            .find(|event| event["event"] == "tool_finished" && event["result"]["call_id"] == call)
+            .unwrap_or_else(|| panic!("missing receipt for {call}"))["result"]
+            .clone()
+    };
+
+    let search = result("search");
+    assert_eq!(search["status"], "completed");
+    assert_eq!(
+        search["content"],
+        "src/deep/mod.rs:1: fn total_deep() {}\n\
+         --\n\
+         src/lib.rs:1: fn total() {}\n\
+         src/lib.rs:2: fn Total_Count() {}\n\
+         src/lib.rs-3- // trailing\n"
+    );
+    let list = result("list");
+    assert_eq!(list["status"], "completed");
+    assert_eq!(list["content"], "src/deep/mod.rs\nsrc/lib.rs\n");
+    let broken = result("broken");
+    assert_eq!(broken["status"], "invalid");
+    assert!(
+        broken["content"]
+            .as_str()
+            .unwrap()
+            .contains("invalid regular expression: unclosed group"),
+        "{broken}"
+    );
+
+    let requests = server.join().unwrap();
+    let declared = requests[0].body["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["function"]["name"] == "files_search")
+        .unwrap();
+    let properties = &declared["function"]["parameters"]["properties"];
+    for option in ["regex", "ignore_case", "glob", "context"] {
+        assert!(properties[option].is_object(), "{option} is not advertised");
+    }
+}

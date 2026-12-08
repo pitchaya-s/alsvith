@@ -1,0 +1,34 @@
+# Terminal controls
+
+Type a prompt in the composer and press Enter. Press Ctrl+J for a new line. Type `/` at the start of the draft to browse commands and aliases. F1 opens the command palette, and Ctrl+Space completes the highlighted slash command without submitting it.
+
+In a new session, the start screen groups the composer with the active workspace, model, and approval policy. Click `/sessions` to resume a conversation, `/workspace` to select a folder, `/profile` to apply a preset, or `/tools`, `/tasks`, `/skills`, and `/mcps` to inspect what the session can use. You can also type any of those commands. Once the first turn starts, the conversation uses the full terminal width with the composer at the bottom. [Start screen settings](../configuration/presentation.md#start-screen)
+
+## Find your way around
+
+| Control | Behavior with the shipped bindings |
+| --- | --- |
+| Tab | Cycle approval policies while composing |
+| Page Up and Page Down | Scroll the transcript |
+| Alt+Page Up and Alt+Page Down | Browse earlier or later transcript pages |
+| Ctrl+End | Follow the latest output |
+| Alt+Y | Copy the selected or most recent message |
+| Right-click | Copy a message's source text or a link's URL |
+| Ctrl+C | Interrupt the active turn or restore |
+| Esc | Close a picker or back out of a preview |
+
+Clipboard copying uses OSC 52 when the terminal supports it. For exact Markdown or links, copy the message or URL with the configured action. [Every shipped binding](terminal-keys.md)
+
+## Switch what the session uses
+
+Use `/provider`, `/model`, and `/effort` to choose inference settings. Use `/profile` to apply a preset, then use `/agents`, `/policy`, `/tools`, `/skills`, or `/mcps` to adjust its individual parts. Use `/workspace` to select the workspace and sharing scope for a conversation. Open `/context` to inspect the current selection.
+
+## Inspect requests and approvals
+
+Open `/tasks` for running tasks and `/queue` for saved requests. Open `/review` or press F2 for pending approvals. Read the proposed effect and destination before deciding. Ctrl+Y approves a review and Ctrl+N declines. Open `/questions` to answer a question from a running turn.
+
+Use `/pause` to hold a turn at its next safe boundary and `/continue` to resume it. Use `/plan MESSAGE` to draft a plan and `/plans` to inspect the saved plan or approve execution. [Plans and background work](automation.md)
+
+## Work in a small terminal
+
+A review needs at least 42 columns and 12 rows. Scroll the diff before approving. Markdown tables can wrap or stack on narrower screens. Use `/layout` to switch layouts and `/reload` to apply saved Lua layout, Markdown, and keybinding changes. [Customize the terminal](../configuration/terminal.md)

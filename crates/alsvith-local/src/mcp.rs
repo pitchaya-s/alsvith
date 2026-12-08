@@ -1,0 +1,32 @@
+//! MCP tool client for user-configured, trusted HTTP and stdio servers.
+//!
+//! A server's descriptions, results, and read-only hints are self-reported.
+//! Every call has the Integration effect, including calls labeled read-only.
+//! The host is trusted with the approved arguments and controls remote effects.
+//!
+//! Supports request-scoped JSON and SSE over Streamable HTTP in the 2026-07-28
+//! revision and initialization-based Streamable HTTP and stdio through
+//! 2025-11-25, with live tool catalogs when the server advertises changes.
+//! The client advertises no client capabilities.
+
+mod action;
+mod catalog;
+mod config;
+mod headers;
+mod http;
+mod notifications;
+mod protocol;
+mod registry;
+mod rpc;
+mod selection;
+mod stdio;
+mod watch;
+
+pub use config::{ServerConfig, TransportKind, validate_config};
+pub(crate) use config::{valid_tool_name, validate_server_id};
+pub(crate) use registry::scoped_parts;
+pub use registry::{RemoteServer, scoped_name};
+pub use selection::ServerSelection;
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,370 @@
+# Built-in tool contracts
+
+This catalog is generated with a workspace, a compatible tool provider, and delegation to the `research` profile. The delegation schema lists profiles enabled by the active agent. Use `alsvth tools list --all` to inspect the catalog and blockers for your current scope.
+
+## `agents_delegate`
+
+Ask a named read-only agent to work on a separate task. Include the information the child needs in the task.
+
+Effect `agent_delegation`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "profile": {
+      "enum": [
+        "research"
+      ],
+      "type": "string"
+    },
+    "task": {
+      "maxLength": 16384,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "profile",
+    "task"
+  ],
+  "type": "object"
+}
+```
+
+## `files_edit`
+
+Propose creating or replacing one UTF-8 file. The user reviews the exact diff.
+
+Effect `workspace_edit`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "description": "workspace-relative path",
+      "type": "string"
+    },
+    "text": {
+      "description": "complete desired file content",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path",
+    "text"
+  ],
+  "type": "object"
+}
+```
+
+## `files_list`
+
+List accessible regular files below a workspace directory
+
+Effect `workspace_read`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "directory": {
+      "description": "omit for workspace root",
+      "type": "string"
+    },
+    "glob": {
+      "description": "only matching paths, such as src/**/*.rs. Without / it matches file names anywhere",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+## `files_patch`
+
+Propose one unified text patch for one or more workspace files. Use Git-style --- and +++ headers, @@ ranges and exact context. Supports creating, removing, renaming and editing files, including regular-file executable mode changes. All affected paths share one review.
+
+Effect `workspace_edit`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "patch": {
+      "maxLength": 131072,
+      "minLength": 1,
+      "type": "string"
+    },
+    "strip": {
+      "description": "leading path components to remove. Defaults to stripping standard Git a/ and b/ prefixes",
+      "maximum": 32,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "patch"
+  ],
+  "type": "object"
+}
+```
+
+## `files_read`
+
+Read a bounded UTF-8 excerpt with source line numbers
+
+Effect `workspace_read`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "lines": {
+      "maximum": 300,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "path": {
+      "description": "workspace-relative path",
+      "type": "string"
+    },
+    "start_line": {
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
+## `files_replace`
+
+Propose replacing one exact, uniquely matching snippet in an existing UTF-8 file. Include enough surrounding context for a unique match.
+
+Effect `workspace_edit`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "new": {
+      "type": "string"
+    },
+    "old": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "path": {
+      "description": "workspace-relative path",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path",
+    "old",
+    "new"
+  ],
+  "type": "object"
+}
+```
+
+## `files_search`
+
+Find literal text or a regular expression in accessible UTF-8 files
+
+Effect `workspace_read`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "context": {
+      "description": "lines shown around each match",
+      "maximum": 5,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "directory": {
+      "description": "omit for workspace root",
+      "type": "string"
+    },
+    "glob": {
+      "description": "only matching paths, such as **/*.rs",
+      "type": "string"
+    },
+    "ignore_case": {
+      "type": "boolean"
+    },
+    "query": {
+      "type": "string"
+    },
+    "regex": {
+      "description": "query is a regular expression without backreferences or lookaround",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "query"
+  ],
+  "type": "object"
+}
+```
+
+## `git_inspect`
+
+Read the current Git HEAD reference and resolve a loose ref when present
+
+Effect `workspace_read`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+## `process_run`
+
+Ask to run a system executable inside an isolated copy of selected workspace files. Use argv, not shell syntax.
+
+Effect `process`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "argv": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 40,
+      "minItems": 1,
+      "type": "array"
+    },
+    "scratch": {
+      "description": "make the disposable workspace copy writable",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "argv"
+  ],
+  "type": "object"
+}
+```
+
+## `user_ask`
+
+Ask the operator for decisions needed to continue. Use stable IDs and concise choices. Answers are returned as JSON. Never request passwords, keys, or secrets.
+
+Effect `operator_input`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "questions": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "allow_text": {
+            "description": "Allow a custom text answer to a choice question",
+            "type": "boolean"
+          },
+          "choices": {
+            "description": "Provide choices for single and multiple modes",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "detail": {
+                  "maxLength": 240,
+                  "type": "string"
+                },
+                "id": {
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_-]+$",
+                  "type": "string"
+                },
+                "label": {
+                  "maxLength": 120,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ],
+              "type": "object"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "id": {
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "single",
+              "multiple",
+              "text"
+            ],
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 768,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "prompt",
+          "mode"
+        ],
+        "type": "object"
+      },
+      "maxItems": 6,
+      "minItems": 1,
+      "type": "array"
+    }
+  },
+  "required": [
+    "questions"
+  ],
+  "type": "object"
+}
+```
+
+## `web_fetch`
+
+Ask to fetch one public HTTPS URL. No script execution or redirects.
+
+Effect `public_fetch`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "url": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "url"
+  ],
+  "type": "object"
+}
+```

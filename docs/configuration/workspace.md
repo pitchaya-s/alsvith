@@ -1,0 +1,60 @@
+# Startup and workspace
+
+## Configuration files
+
+| Setting | Value | Effect |
+| --- | --- | --- |
+| `imports` | Ordered list of paths to Lua files | Merge each imported table before the declaring file. Paths resolve relative to that file and stay in the main configuration directory. |
+| `alsvith.array({})` | Lua helper | Explicitly supply an empty list, replacing an inherited list. |
+| `alsvith.null` | Lua value | Clear an optional setting inherited from an earlier file or preset. |
+| `defaults.profile` | Profile name, `"general"` by default | Choose a startup profile. `--profile` takes precedence over `ALSVITH_PROFILE`, which takes precedence over this field. |
+| `defaults.policy` | Policy name, `"ask-for-approval"` in the shipped configuration | Set the policy when the profile and invocation leave it unset. A custom policy table supplies its own default selection. |
+| `defaults.effort` | Effort level, `"default"` by default | Set reasoning effort when the invocation and agent leave it unset. [Effort levels](models.md#reasoning) |
+
+The user file defaults to `~/.alsvith/config.lua`. Use `--config FILE` for an alternate configuration. Saved provider registrations load before its overrides. Named tables merge by key. Scalars and lists replace earlier values. The project file has a restricted set of fields described below. [Lua examples and reload](../configuration.md)
+
+## Workspace
+
+| Key under `workspace` | Value and default | Effect |
+| --- | --- | --- |
+| `root` | Path, `true`, or `false`. Default `"."` | Select the launch-relative or absolute workspace. `true` selects the launch directory. `false` starts personal mode. |
+| `share` | Boolean, `true` | Allow eligible automatic workspace access for remote providers. Explicit attachments remain selectable with `false`. |
+| `list_scope` | `"workspace"`, `"global"`, or `"session"`. Default `"workspace"` | Set the starting scope for session and task pickers. An invocation can set its own scope. |
+| `exclude` | List of workspace-relative glob patterns, empty | Exclude paths from eligible file operations and workspace source discovery. |
+| `instructions` | List of workspace-relative instruction paths, empty | Select guidance included by the agent's `workspace` context source under the sharing and path rules. |
+| `discover_instructions` | Boolean, `true` | Include `AGENTS.md` from the workspace folder as guidance when it exists. |
+| `source_scan_limit` | Integer from 1 to 1,000,000, default 100,000 | Bound filesystem entries visited by the file picker per search. |
+| `edit_history.enabled` | Boolean, `true` | Record recoverable versions for new managed edits. |
+| `edit_history.max_entries` | Integer, 128 | Cap the number of retained edits. |
+| `edit_history.max_bytes` | Integer, 64 MiB | Cap retained edit content in bytes. |
+| `checkpoints.max_paths` | Integer, 8,192, up to 32,768 | Cap paths per checkpoint. |
+| `checkpoints.max_file_bytes` | Integer, 4 MiB, up to 32 MiB | Cap bytes per eligible file. |
+| `checkpoints.max_bytes` | Integer, 64 MiB, up to 512 MiB | Cap bytes per checkpoint. |
+| `checkpoints.max_store_bytes` | Integer, 512 MiB | Cap bytes held by the checkpoint store. |
+
+Checkpoint limits must allow at least one path and one byte, and the per-file, checkpoint, and store limits must increase in that order or be equal. Select a folder with `--workspace` or start without it with `--no-workspace`. `--share-workspace` and `--no-share-workspace` override the remote sharing choice. [Recovery](../guides/conversations.md#branch-rewind-and-restore)
+
+## Workspace guidance
+
+Many projects keep instructions for coding agents in a file named `AGENTS.md`. When the workspace folder has one, Alsvith includes it with each request as workspace guidance. The model receives it as data from the workspace. It grants no permissions, and the active policy still decides every action.
+
+The file is included under the same conditions as a path in `workspace.instructions`. The workspace must be shared with the selected provider, the policy must allow workspace reads, and the path rules and `workspace.exclude` must allow the file. Alsvith includes up to 32 KiB of the file and tells the model when the rest was left out. A file that is missing, empty, or not text is skipped. Set `discover_instructions = false` to send only the paths you list.
+
+Alsvith reads `AGENTS.md` from the workspace folder itself. A file in a subfolder or above the workspace is not read. List other guidance files in `workspace.instructions`.
+
+## Project configuration
+
+`--trust-project` admits the selected workspace's `.alsvith/config.lua`. It accepts `workspace.exclude`, `workspace.instructions`, and `defaults.profile`. Project exclusions narrow workspace access and the profile is offered as a suggestion. Review the project file and its guidance before admitting it. [Permissions and data](../safety.md)
+
+## Environment
+
+| Variable | Use |
+| --- | --- |
+| `ALSVITH_PROFILE` | Default profile for an invocation without `--profile`. |
+| `ALSVITH_MODEL` | Default model override for an invocation without `--model`. |
+| `XDG_DATA_HOME` | Base for the Linux `alsvith` data directory. Set `--data-dir` to override it. The home fallback is `~/.local/share/alsvith`. |
+| `VISUAL`, `EDITOR` | Editor fallback when `ui.editor` is unset. |
+| `TERM`, `COLORTERM` | Terminal capabilities used for display. |
+| `NO_COLOR` | A nonempty value selects a monochrome terminal palette. |
+
+Credentials supplied by a provider, MCP server, or header can name an environment variable with `env:NAME`. `keyring:NAME` refers to a saved secret. Use the provider wizard to create account registrations. [Provider setup](../get-started/providers.md)

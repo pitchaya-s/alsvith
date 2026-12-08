@@ -1,0 +1,50 @@
+name: Linux checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Install toolchain
+        run: rustup toolchain install
+
+      - name: Install Bubblewrap and strace
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap strace
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check the core and local crates independently
+        run: |
+          cargo test --locked -p alsvith-core
+          cargo test --locked -p alsvith-local
+
+      - name: Check the workspace
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+          cargo build --release --locked
+
+      - name: Check shipped Lua and tool contracts
+        run: python3 scripts/generate_reference.py --check target/release/alsvth
+
+      - name: Check terminal workflows
+        run: |
+          python3 -m venv "$RUNNER_TEMP/alsvith-pty"
+          "$RUNNER_TEMP/alsvith-pty/bin/pip" install pexpect==4.9.0 ptyprocess==0.7.0 pyte==0.8.2 wcwidth==0.9.5
+          "$RUNNER_TEMP/alsvith-pty/bin/python" crates/alsvith/tests/product_pty.py target/release/alsvth
+          "$RUNNER_TEMP/alsvith-pty/bin/python" crates/alsvith/tests/edit_fault_pty.py target/release/alsvth

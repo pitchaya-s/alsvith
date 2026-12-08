@@ -1,0 +1,23 @@
+pub(crate) mod agents;
+pub(crate) mod background;
+pub(crate) mod build;
+pub(crate) mod checkpoints;
+#[cfg(unix)]
+pub(crate) mod client;
+pub(crate) mod config;
+pub(crate) mod context;
+pub(crate) mod goals;
+pub(crate) mod mcp;
+pub(crate) mod plans;
+pub(crate) mod question;
+pub(crate) mod queue;
+pub(crate) mod review;
+pub(crate) mod schedules;
+pub(crate) mod sessions;
+pub(crate) mod shell;
+pub(crate) mod skills;
+pub(crate) mod store;
+pub(crate) mod text;
+pub(crate) mod tools;
+pub(crate) mod turn;
+pub(crate) mod workflows;

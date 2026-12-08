@@ -1,0 +1,160 @@
+# Customize the terminal
+
+## Bind a command or dispatcher
+
+Name an action under `ui.actions` to expose it as a slash command. Bind `command.NAME` to invoke the same action from a key. A dispatcher can appear under several names with different arguments.
+
+```lua
+return {
+  ui = {
+    actions = {
+      team = {
+        action = "agents.open",
+        args = { scope = "profile", sort_by = "name" },
+        label = "Choose an agent in this profile",
+      },
+      everything = {
+        action = "agents.open",
+        args = { scope = "all", profile_first = true },
+        label = "Choose from all agents",
+      },
+    },
+    keys = {
+      global = { f7 = "command.team" },
+      review = { ["ctrl+y"] = "review.approve" },
+    },
+  },
+}
+```
+
+Pickers share `args.query`, `args.sort_by`, and `args.placement`. Sort by `"relevance"`, `"name"`, or `"source_order"`. Use `ui.picker` to set shared defaults. `agents.open` accepts `"all"`, `"profile"`, and `"outside"` scopes. For a binding that cycles agents outside the roster, use `{ action = "agents.cycle", args = { scope = "outside" } }`. Add `direction = "previous"` to cycle in reverse.
+
+Use `ui.keys` for global and focused bindings, including editor modes, picker controls and review keys. Set `ui.input = "vim"` for the shipped Vim-style editor mode. Bind `"none"` to mask an inherited key. Set `ui.mouse = false` to let the terminal handle mouse input. For prompt, skill, or sequential workflow commands, use `commands`. For example, define `commands.NAME = { kind = "prompt", prompt = "Summarize the decision and next action." }`. [Shipped commands and keys](../guides/terminal-keys.md)
+
+## Enter a key submap
+
+Bind `submap.enter.NAME` to enter a named set of keys. This example makes Ctrl+K then S open the session picker.
+
+```lua
+return {
+  ui = {
+    keys = {
+      global = { ["ctrl+k"] = "submap.enter.navigate" },
+      submaps = {
+        navigate = {
+          label = "Navigation",
+          bindings = { s = "sessions.open", c = "context.open" },
+        },
+      },
+    },
+  },
+}
+```
+
+A submap uses one action by default. Set `mode = "sticky"` for a mode that stays active. Bind another submap to create a sequence, use `submap.leave` to return to its parent, or `submap.reset` to return to the ordinary keymap. Set `fallback = true` to pass unbound keys through.
+
+## Arrange panels and status
+
+Choose a layout with `/layout` or set `ui.layout` in Lua. This grid puts an inspector beside the transcript on larger screens and falls back to the built-in conversation layout on smaller screens.
+
+```lua
+return {
+  ui = {
+    layout = "desk",
+    layouts = {
+      desk = {
+        columns = { { fill = 4, min = 42 }, { fill = 1, min = 30 } },
+        rows = { "fill", "content", "content" },
+        column_gap = 2,
+        min_width = 100,
+        min_height = 24,
+        fallback = "conversation",
+        panels = {
+          transcript = { row = 1, column = 1 },
+          inspector = { row = 1, column = 2 },
+          composer = { row = 2, column = 1, column_span = 2 },
+          status = { row = 3, column = 1, column_span = 2 },
+        },
+      },
+    },
+    picker = { placement = "inspector" },
+    status = { left = { "workspace" }, right = { "model", "policy" } },
+  },
+}
+```
+
+Rows and columns start at 1. A number uses fixed cells, `"fill"` shares remaining space, and `"content"` sizes a row to fit its contents. Each layout needs a transcript and composer. Add a header, status, hints, inspector, or panels that display named `ui.presentation.components`. The inspector needs at least 30 columns and eight rows to hold a picker. Use F3 to move focus between the dock and conversation. Pick **From configuration** in `/layout` to clear a temporary layout selection.
+
+## Set colors and display behavior
+
+Define named colors under `themes.NAME` and set `ui.theme = "NAME"`. A theme can supply `accent`, `muted`, `warning`, `success`, `composer_background`, and `composer_foreground`. Conversations use the terminal width by default. Set `ui.reading_width` for a narrower reading column and `ui.composer_lines` for the draft height. Use `ui.status.left`, `center`, and `right` for status indicators such as `agent`, `model`, `policy`, and `usage`.
+
+Use `ui.presentation.labels` to change display labels and `ui.presentation.command_suggestions` for the inline slash menu. `ui.reviews.auto_open` and `ui.questions.auto_open` control when a pending interaction opens. `ui.tools` controls default disclosure of tool details by name. [Shipped settings](defaults.md)
+
+## Respond to terminal events
+
+Use `ui.hooks` for bounded presentation actions on supported lifecycle events. This hook shows a notice after a foreground turn settles.
+
+```lua
+return {
+  ui = {
+    hooks = {
+      {
+        on = "run_completed",
+        visibility = "foreground",
+        effect = { kind = "notice", text = "Turn settled" },
+      },
+    },
+  },
+}
+```
+
+Hooks can observe model start and retry, a requested review, a finished tool, or a settled turn. They can match a profile and visibility. Effects can display a notice, ring a bell, or follow the foreground transcript. A script receives event metadata and returns one of those actions. Plan and tool decisions use the active policy. Use `notifications.completion = "bell"` for the built-in notification when a turn settles in another open conversation. Validate the file with `alsvth config check` before reloading. [Permissions and data](../safety.md)
+
+## Terminal options
+
+| Key under `ui` | Value and default | Effect |
+| --- | --- | --- |
+| `theme` | `"terminal"`, `"default"`, `"mono"`, or a name under `themes`. Default `"terminal"` | Select a terminal palette. |
+| `layout` | `"conversation"`, `"compact"`, `"split"`, `"focus"`, `"transcript"`, or a custom grid. Default `"conversation"` | Select the startup arrangement. |
+| `layouts` | Map of layout names to grids | Place built-in panels and custom components. |
+| `input` | `"standard"` or `"vim"`. Default `"standard"` | Choose the composer editing mode. |
+| `mouse` | Boolean, `true` | Capture mouse input for shortcuts, scrolling, focus, and copying. |
+| `editor` | Optional executable and argument list | Choose the external editor. When omitted, look up `VISUAL` and then `EDITOR`. |
+| `reading_width` | 40–240 columns or `alsvith.null`. Default `alsvith.null` | Cap the reading column or use the available width. The start screen has its own width. |
+| `composer_lines` | 2–12 rows, default 7 | Limit the expanded composer height. |
+| `picker.sort_by` | `"relevance"`, `"name"`, or `"source_order"`. Default `"relevance"` | Set picker ordering unless the invocation supplies its own sort. |
+| `picker.placement` | `"fullscreen"` or `"inspector"`. Default `"fullscreen"` | Choose where a picker opens. An undersized inspector falls back to fullscreen. |
+| `reviews.auto_open`, `questions.auto_open` | `"local"`, `"always"`, or `"manual"`. Default `"local"` | Open prompts for the active local turn, every eligible prompt, or on an explicit request. |
+| `status.left`, `status.center`, `status.right` | Lists of status modules | Arrange the indicators in three groups. |
+| `tools.NAME` | `"collapsed"` or `"expanded"` | Set transcript detail disclosure for a tool. Use `tools.default` for the default disclosure. |
+| `keys`, `actions` | Keymaps and command definitions | [Keys and actions](terminal-actions.md) |
+| `hooks` | List of event handlers | Start a terminal action on a matching lifecycle event. |
+| `presentation` | Display settings | [Presentation and Markdown](presentation.md) |
+| `onboarding` | Provider wizard settings | [Setup wizard](onboarding.md) |
+
+Status modules show `archive` and `imported` flags, `workspace`, `profile`, `agent`, `policy`, editing `mode`, `run` state, `model`, `effort`, `context` usage, active `tasks`, or latest request `usage`.
+
+Set `themes.NAME.accent` for highlights, `muted` for secondary text, `warning` for warnings, and `success` for successful states. The palette accepts `cyan`, `blue`, `green`, `magenta`, `yellow`, `white`, and RGB hex. Set `composer_background` and `composer_foreground` for the input and user-message surface.
+
+### Grid options
+
+| Key under `ui.layouts.NAME` | Value and effect |
+| --- | --- |
+| `columns`, `rows` | Ordered track lists. Each track is a fixed cell count, `"fill"`, `"content"`, or `{ fill = WEIGHT, min = CELLS }` for a weighted flexible track with a minimum size. |
+| `column_gap`, `row_gap` | Optional gaps in terminal cells, default 0. |
+| `min_width`, `min_height` | Optional minimum dimensions before using the fallback. |
+| `fallback` | Layout to use when the grid cannot fit. Default `"conversation"`. |
+| `panels.NAME.row`, `panels.NAME.column` | Required 1-based origin. |
+| `panels.NAME.row_span`, `panels.NAME.column_span` | Number of occupied tracks, default 1. |
+| `panels.NAME.components` | Ordered presentation components for a custom panel or inspector. |
+
+Place `transcript` and `composer` in every custom grid. Optional built-in panels include `header`, `status`, `hints`, and `inspector`.
+
+### Hook and notification options
+
+Each `ui.hooks` table has required `on` and `effect`, optional `profile`, and `visibility` of `"any"`, `"foreground"`, or `"background"`. Visibility defaults to any. Events are `model_started`, `model_retry_scheduled`, `review_requested`, `tool_finished`, `run_completed`, `run_failed`, and `run_cancelled`.
+
+Set `effect.kind` to `"notice"` with `text`, `"bell"`, `"follow_transcript"`, or `"script"` with Lua `code`. A script reads `event.name`, `event.profile`, `event.foreground`, and optional `event.tool` and `event.status`. Return `nil` or an `action` table with `"notice"` and `text`, `"bell"`, or `"follow_transcript"`. Follow applies to the foreground transcript.
+
+`notifications.completion` accepts `"status"` by default, `"bell"` for an audible background completion, or `"none"` for silent completion. `notifications.include_content` is reserved. Completion notices carry status information.

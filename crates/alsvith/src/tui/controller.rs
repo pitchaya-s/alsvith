@@ -1,0 +1,535 @@
+mod actions;
+mod activity;
+mod agents;
+mod approval;
+mod checkpoints;
+mod clipboard;
+mod commands;
+mod compaction;
+mod connections;
+mod discovery;
+mod edits;
+mod effort;
+mod extensions;
+mod grants;
+mod hints;
+mod hooks;
+mod input;
+mod keymaps;
+mod layouts;
+mod mcp;
+mod memory;
+mod overlay_input;
+mod painting;
+mod panel_focus;
+mod picker_input;
+mod plans;
+mod presets;
+mod question_input;
+mod questions;
+mod queue;
+mod reviews;
+mod runs;
+mod sessions;
+mod skills;
+mod tool_catalog;
+mod transcript;
+mod workspaces;
+
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    sync::{Arc, Weak},
+    time::Instant,
+};
+
+use alsvith_core::{CompactionOutcome, Event, EventBody};
+use alsvith_local::session::{SessionOrganization, TurnReceipt};
+use alsvith_local::{
+    config::{ExtensionSection, LoadedConfig},
+    engine::{Engine, Options},
+    provider::HttpModel,
+    service::{TaskDetail, WorkspaceTask},
+    store::{TranscriptPage, TranscriptPosition},
+    workspace::checkpoints::CheckpointInfo,
+};
+use alsvith_protocol::{
+    PlanDraft, QuestionRecord, QuestionTarget, Receipt, Review, ReviewTarget, TaskTarget,
+};
+use anyhow::Result;
+use tokio::sync::mpsc;
+use uuid::Uuid;
+
+use crate::safe_text;
+
+use self::{
+    connections::ReloadedSession,
+    edits::{OperationPreview, RestoreCompletion},
+    sessions::{ImportedView, OpenedSession},
+};
+
+use super::{
+    picker::{Choice, Picker},
+    state::Session,
+    view::{QuestionViewport, Viewports},
+};
+
+const VIEW_LIMIT: usize = 24;
+
+pub(super) enum Update {
+    Event(Box<Event>),
+    Activity(Uuid, u64, bool, Result<Box<activity::Observation>>),
+    ActivityCancelled(Uuid, Result<Receipt>),
+    ActivityDetail(Uuid, TaskTarget, Result<Box<TaskDetail>>),
+    ScopedTasks(u64, Result<Vec<WorkspaceTask>>),
+    ReviewLoaded(Uuid, ReviewTarget, Result<Review>),
+    ReviewDecided(Uuid, ReviewTarget, Result<()>),
+    GrantRevoked(Uuid, Result<()>),
+    RestoreLoaded(u64, Result<Box<OperationPreview>>),
+    RestoreFinished(Uuid, u64, Result<RestoreCompletion>),
+    CheckpointSaved(Uuid, Result<CheckpointInfo>),
+    OrganizationLoaded(u64, Result<Box<SessionOrganization>>),
+    OrganizationSaved(Uuid, u64, Result<Box<SessionOrganization>>),
+    SessionExported(Uuid, PathBuf, Result<usize>),
+    SessionImported(Uuid, u64, Result<Box<ImportedView>>),
+    QuestionLoaded(Uuid, QuestionTarget, Result<QuestionRecord>),
+    QuestionAnswered(Uuid, QuestionTarget, Result<()>),
+    PlanLoaded(u64, Result<PlanDraft>),
+    Admitted(Uuid, bool, Result<TurnReceipt>, Option<u32>),
+    Done(Uuid, Result<Option<TurnReceipt>>, Option<u32>),
+    PauseRequested(Uuid, Uuid, Result<TurnReceipt>),
+    CompactionDone(Uuid, Result<CompactionOutcome>, Option<u32>),
+    Withdrawn(Uuid, Result<u32>),
+    Choices(u64, Result<Vec<Choice>>, bool),
+    History(u64, Uuid, Result<Box<OpenedSession>>),
+    Transcript(
+        u64,
+        Uuid,
+        TranscriptPosition,
+        Result<Option<TranscriptPage>>,
+    ),
+    Connection(u64, Options, Result<Arc<Engine>>),
+    PresetLoaded(u64, Uuid, Preset, Options, Result<Arc<Engine>>),
+    Reloaded(u64, Uuid, Result<Box<ReloadedSession>>),
+    Source(u64, String, Result<String>),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Preset {
+    Profile,
+    Agent,
+    Policy,
+    Effort(alsvith_core::ReasoningEffort),
+    Tools,
+    Skills,
+    Mcp(McpUpdate),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum McpUpdate {
+    Selection,
+    Definitions,
+    Reconnect,
+}
+
+impl Preset {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Profile => "Profile",
+            Self::Agent => "Agent",
+            Self::Policy => "Policy",
+            Self::Effort(_) => "Reasoning effort",
+            Self::Tools => "Tool selection",
+            Self::Skills => "Skill selection",
+            Self::Mcp(_) => "MCP connections",
+        }
+    }
+
+    fn requires_empty_queue(self) -> bool {
+        matches!(
+            self,
+            Self::Profile | Self::Policy | Self::Tools | Self::Mcp(_)
+        )
+    }
+
+    fn saves_preset(self) -> bool {
+        !matches!(
+            self,
+            Self::Mcp(McpUpdate::Definitions | McpUpdate::Reconnect)
+        )
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Channels {
+    pub settled: mpsc::UnboundedSender<Update>,
+    pub stream: mpsc::Sender<Event>,
+}
+
+pub(super) enum TerminalAction {
+    Edit {
+        text: String,
+        command: Option<Vec<String>>,
+        target: EditorTarget,
+    },
+    Copy(String),
+    ConnectProvider {
+        config: Arc<LoadedConfig>,
+        data: PathBuf,
+    },
+}
+
+pub(super) enum EditorTarget {
+    Draft,
+    Extensions(ExtensionSection),
+}
+
+impl EditorTarget {
+    pub(super) fn filename(&self) -> &'static str {
+        match self {
+            Self::Draft => "draft.txt",
+            Self::Extensions(ExtensionSection::Mcp) => "mcp.lua",
+            Self::Extensions(ExtensionSection::Skills) => "skills.lua",
+        }
+    }
+}
+
+enum Page {
+    Pick(Picker),
+    TaskDetail(Box<activity::TaskPage>),
+    Plan(Box<plans::PlanPage>),
+    Detail {
+        title: String,
+        body: String,
+        scroll: usize,
+    },
+}
+
+enum Modal {
+    Review(Box<reviews::ReviewPage>),
+    Question(Box<questions::QuestionPage>),
+    Restore(Box<edits::RestorePage>),
+    Organization(Box<sessions::organization::OrganizationPage>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PaintedReview {
+    Tool(ReviewTarget),
+    Restore(u64),
+}
+
+pub(super) struct Controller {
+    sessions: BTreeMap<Uuid, Session>,
+    launch_options: Options,
+    current: Uuid,
+    page: Option<Page>,
+    modal: Option<Modal>,
+    panel_focused: bool,
+    request: u64,
+    settings_requests: BTreeMap<Uuid, u64>,
+    viewports: Option<(Uuid, Viewports)>,
+    tx: Channels,
+    ephemeral: Option<Weak<HttpModel>>,
+    terminal_action: Option<TerminalAction>,
+    clipboard_toast_until: Option<Instant>,
+    submaps: Vec<String>,
+    activity_inflight: Option<Uuid>,
+    activity_generation: u64,
+    activity_due: Instant,
+    painted_review: Option<PaintedReview>,
+    painted_plan: Option<Uuid>,
+    painted_question: Option<(QuestionTarget, QuestionViewport)>,
+    painted_task: Option<TaskTarget>,
+}
+
+impl Controller {
+    pub(super) fn new(engine: Engine, options: Options, ephemeral: bool, tx: Channels) -> Self {
+        let id = Uuid::new_v4();
+        let engine = Arc::new(engine);
+        let ephemeral = ephemeral.then(|| Arc::downgrade(&engine.model));
+        let mut sessions = BTreeMap::new();
+        sessions.insert(id, Session::new(id, engine, options.clone()));
+        Self {
+            sessions,
+            launch_options: options,
+            current: id,
+            page: None,
+            modal: None,
+            panel_focused: false,
+            request: 0,
+            settings_requests: BTreeMap::new(),
+            viewports: None,
+            tx,
+            ephemeral,
+            terminal_action: None,
+            clipboard_toast_until: None,
+            submaps: Vec::new(),
+            activity_inflight: None,
+            activity_generation: 0,
+            activity_due: Instant::now(),
+            painted_review: None,
+            painted_plan: None,
+            painted_question: None,
+            painted_task: None,
+        }
+    }
+
+    pub(super) fn take_terminal_action(&mut self) -> Option<TerminalAction> {
+        self.terminal_action.take()
+    }
+
+    pub(super) fn finish_external_edit(&mut self, target: EditorTarget, result: Result<String>) {
+        match (target, result) {
+            (EditorTarget::Draft, Ok(draft)) => {
+                let session = self.session_mut();
+                session.editor.set(draft);
+                session.command_cursor.sync(&session.editor);
+            }
+            (EditorTarget::Extensions(section), Ok(lua)) => {
+                self.finish_extension_edit(section, &lua)
+            }
+            (_, Err(error)) => self.set_notice(safe_text(&format!("{error:#}"))),
+        }
+    }
+
+    fn session(&self) -> &Session {
+        &self.sessions[&self.current]
+    }
+    fn session_mut(&mut self) -> &mut Session {
+        self.sessions
+            .get_mut(&self.current)
+            .expect("active session exists")
+    }
+
+    fn uses_ephemeral_key(&self) -> bool {
+        self.ephemeral
+            .as_ref()
+            .is_some_and(|model| model.ptr_eq(&Arc::downgrade(&self.session().engine.model)))
+    }
+
+    pub(super) fn mouse_enabled(&self) -> bool {
+        self.session().engine.config.settings.ui.mouse
+    }
+
+    pub(super) fn busy(&self) -> usize {
+        self.sessions
+            .values()
+            .filter(|view| view.task.is_some())
+            .count()
+    }
+
+    pub(super) fn saving(&self) -> bool {
+        self.sessions.values().any(|view| view.queue.save.saving())
+    }
+
+    pub(super) fn cancel_all(&mut self) {
+        self.cancel_restore();
+        for session in self.sessions.values_mut() {
+            session.queue.drain = false;
+            if let Some(task) = session.task.as_ref() {
+                task.cancel.cancel();
+            }
+        }
+    }
+
+    pub(super) fn set_notice(&mut self, notice: String) {
+        self.session_mut().notice = notice;
+    }
+
+    pub(super) fn streamed(&mut self, event: Event) {
+        if event.session_id == self.current
+            && matches!(
+                &event.body,
+                EventBody::ApprovalRequired { .. }
+                    | EventBody::ApprovalResolved { .. }
+                    | EventBody::QuestionAsked { .. }
+                    | EventBody::QuestionReplied { .. }
+                    | EventBody::ToolStarted { .. }
+                    | EventBody::RunFinished { .. }
+            )
+        {
+            self.activity_due = Instant::now();
+        }
+        if let Some(view) = self.sessions.get_mut(&event.session_id) {
+            // Hooks inspect the event independently of the transcript projection.
+            let hook = hooks::lifecycle(&event.body);
+            let id = event.session_id;
+            if view.local_event(event) && id == self.current {
+                self.activity_due = Instant::now();
+            }
+            if let Some((event, tool, status)) = hook {
+                self.run_ui_hooks(
+                    id,
+                    alsvith_local::config::hooks::Signal {
+                        event,
+                        tool: &tool,
+                        status,
+                    },
+                );
+            }
+        }
+    }
+
+    pub(super) fn update(&mut self, update: Update) -> bool {
+        match update {
+            Update::Event(event) => self.streamed(*event),
+            Update::Activity(session, generation, external, result) => {
+                return self.activity_updated(session, generation, external, result);
+            }
+            Update::ActivityCancelled(session, result) => self.activity_cancelled(session, result),
+            Update::ActivityDetail(session, task, result) => self.activity_detail_loaded(session, task, result),
+            Update::ScopedTasks(request, result) => self.scoped_tasks_loaded(request, result),
+            Update::ReviewLoaded(session, target, result) => self.review_loaded(session, target, result),
+            Update::ReviewDecided(session, target, result) => self.review_decided(session, target, result),
+            Update::GrantRevoked(session, result) => self.grant_revoked(session, result),
+            Update::RestoreLoaded(request, result) => self.restore_loaded(request, result),
+            Update::RestoreFinished(session, request, result) => self.restore_finished(session, request, result),
+            Update::CheckpointSaved(session, result) => self.checkpoint_saved(session, result),
+            Update::OrganizationLoaded(request, result) => self.organization_loaded(request, result),
+            Update::OrganizationSaved(id, request, result) => self.organization_saved(id, request, result),
+            Update::SessionExported(id, path, result) => self.session_exported(id, path, result),
+            Update::SessionImported(id, request, result) => self.session_imported(id, request, result),
+            Update::QuestionLoaded(session, target, result) => self.question_loaded(session, target, result),
+            Update::QuestionAnswered(session, target, result) => self.question_answered(session, target, result),
+            Update::PlanLoaded(request, result) if self.request == request => self.plan_loaded(result),
+            Update::Admitted(id, initial, result, pending) => {
+                self.admitted(id, initial, result, pending);
+                self.refresh_queue_picker(id);
+            }
+            Update::Done(id, result, pending) => {
+                self.finished(id, result, pending);
+                self.refresh_queue_picker(id);
+                if self.current == id { self.fetch_plans(); }
+            }
+            Update::PauseRequested(id, request, result) => {
+                self.pause_request_saved(id, request, result);
+                self.refresh_queue_picker(id);
+            }
+            Update::CompactionDone(id, result, pending) => {
+                self.compaction_finished(id, result, pending);
+                self.refresh_queue_picker(id);
+            }
+            Update::Withdrawn(id, result) => self.withdrawn(id, result),
+            Update::Choices(request, result, scan_limited) => {
+                self.apply_picker_choices(request, result, scan_limited);
+            }
+            Update::History(request, id, result) if self.request == request => match result {
+                Ok(opened) => {
+                    let OpenedSession { engine, options, history, transcript, preset_problem, draft } = *opened;
+                    if let Some(loaded) = self.sessions.get_mut(&id) {
+                        if loaded.task.is_none() && !loaded.queue.save.saving() {
+                            loaded.engine = engine;
+                            loaded.options = options;
+                            loaded.preset_problem = preset_problem;
+                            if let Some(history) = history { loaded.load(history); }
+                            if let Some(page) = transcript { loaded.show_archive(page); }
+                        }
+                        self.focus_session(id);
+                    } else if let Some(history) = history {
+                        let mut loaded = Session::new(id, engine, options);
+                        loaded.preset_problem = preset_problem;
+                        loaded.load(history);
+                        if let Some(page) = transcript { loaded.show_archive(page); }
+                        if let Some(draft) = draft { loaded.stage_fork(draft); }
+                        if self.insert(loaded) { self.focus_session(id); }
+                    }
+                }
+                Err(error) => self.set_notice(safe_text(&format!("Cannot open session · {error:#}"))),
+            },
+            Update::Transcript(request, id, position, result)
+                if self.request == request && self.current == id =>
+            {
+                self.transcript_loaded(position, result);
+            }
+            Update::Connection(request, options, result) if self.request == request => match result {
+                Ok(engine) => {
+                    let id = Uuid::new_v4();
+                    let mut view = Session::new(id, engine, options);
+                    if view.notice.is_empty() {
+                        view.notice = "New session · previous conversation kept".into();
+                    }
+                    if self.insert(view) { self.focus_session(id); }
+                }
+                Err(error) => self.set_notice(safe_text(&format!("Connection unchanged · {error:#}"))),
+            },
+            Update::Reloaded(request, id, result) if self.request == request => match result {
+                Ok(reloaded) if self.sessions.get(&id).is_some_and(|view| {
+                    let same_scope = view.engine.same_scope(&reloaded.engine);
+                    let scope_ok = if reloaded.history.is_some() && view.scope_mismatch() {
+                        true
+                    } else if view.options.share_workspace == Some(true) {
+                        same_scope && view.engine.provider_id == reloaded.engine.provider_id
+                    } else {
+                        !view.opened || same_scope
+                    };
+                    view.task.is_none() && !view.queue.save.saving() && scope_ok
+                }) => {
+                    if let Some(view) = self.sessions.get_mut(&id) {
+                        let ReloadedSession { engine, options, preset, history } = *reloaded;
+                        view.preset_problem = None;
+                        view.engine = engine;
+                        view.options = options;
+                        if let Some(history) = history { view.load(history); }
+                        view.saved_preset = preset;
+                        view.command_cursor = Default::default();
+                        view.notice = "Configuration reloaded".into();
+                        if id == self.current {
+                            self.submaps.clear();
+                            self.activity_generation += 1;
+                            self.refresh_activity_now();
+                        }
+                    }
+                }
+                Ok(_) => self.set_notice("The new settings change this session's scope. Select a profile or restart to apply them".into()),
+                Err(error) => self.set_notice(safe_text(&format!("Reload rejected · {}", error.root_cause()))),
+            },
+            Update::PresetLoaded(request, id, preset, options, result) if self.finish_settings_request(request, id) => {
+                self.preset_loaded(id, preset, options, result);
+            }
+            Update::Source(request, title, result) if self.request == request => match result {
+                Ok(body) => self.set_page(Some(Page::Detail { title, body: safe_text(&body), scroll: 0 })),
+                Err(error) => self.set_notice(format!("Cannot open source · {error:#}")),
+            },
+            _ => {}
+        }
+        true
+    }
+
+    fn next_request(&mut self) -> u64 {
+        self.request += 1;
+        self.request
+    }
+
+    fn start_settings_request(&mut self) -> u64 {
+        let request = self.next_request();
+        self.settings_requests.insert(self.current, request);
+        request
+    }
+
+    fn finish_settings_request(&mut self, request: u64, session: Uuid) -> bool {
+        if self.settings_requests.get(&session) != Some(&request) {
+            return false;
+        }
+        self.settings_requests.remove(&session);
+        true
+    }
+
+    fn settings_ready(&mut self) -> bool {
+        if self.settings_requests.contains_key(&self.current) {
+            self.set_notice("Wait for settings to finish loading".into());
+            return false;
+        }
+        true
+    }
+    fn dismiss(&mut self) {
+        let back = match self.page.take() {
+            Some(Page::TaskDetail(task)) => task.back,
+            Some(Page::Plan(plan)) => Some(plan.back),
+            _ => None,
+        };
+        self.set_page(back.map(Page::Pick));
+        self.next_request();
+        self.refresh_activity_picker();
+        self.fetch_plans();
+    }
+}

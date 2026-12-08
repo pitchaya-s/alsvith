@@ -1,0 +1,475 @@
+mod access;
+mod admission;
+mod catalog;
+mod checks;
+mod filesystem;
+mod lua;
+pub(crate) mod process;
+mod question;
+mod web;
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+use alsvith_core::{
+    Action, ApprovalOffer, Call, Effect, FinishObjection, Planning, PreparedTool, Rule,
+    ToolConcurrency, ToolSpec, Tools, question::QUESTION_TOOL,
+};
+use anyhow::{Context, Result, ensure};
+use async_trait::async_trait;
+use serde::Serialize;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    config::{ConfigScope, Policy, ToolFilter},
+    mcp::RemoteServer,
+    store::edits::EditRecorder,
+    workspace::Workspace,
+};
+
+use catalog::{BUILTIN_TOOLS, effect, specification};
+
+pub use crate::workspace::configure_workspace as load_workspace;
+pub use access::{CallAccess, FileAccess, ToolBlock};
+pub(crate) use access::{tool_selected, validate_tool_rules};
+pub use admission::{AdmittedMcpTools, AdmittedTools};
+pub use lua::LuaTool;
+pub use process::sandbox_available;
+pub(crate) use process::workspace_supported;
+
+pub(crate) const DELEGATE_TOOL: &str = "agents_delegate";
+
+pub fn known_tool(name: &str) -> bool {
+    let normalized = name.replace('.', "_");
+    normalized == DELEGATE_TOOL || effect(&normalized).is_some()
+}
+
+pub(crate) fn lua_tool_id(name: &str) -> Option<&str> {
+    name.strip_prefix("lua_")
+        .or_else(|| name.strip_prefix("lua."))
+}
+
+#[derive(Serialize)]
+pub struct ToolInfo {
+    #[serde(flatten)]
+    pub specification: ToolSpec,
+    pub permission: Rule,
+    pub effect: Effect,
+    pub review_required: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub path_policy: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub argument_policy: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<ToolBlock>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_schema: Option<Arc<Value>>,
+}
+
+impl ToolInfo {
+    pub fn selection_label(&self) -> &'static str {
+        if let Some(blocked) = self.blocked {
+            blocked.explanation()
+        } else if self.argument_policy {
+            "argument rules apply"
+        } else if self.review_required {
+            "review required"
+        } else if self.path_policy {
+            "workspace path rules apply"
+        } else if self.specification.needs_operator {
+            "operator response required"
+        } else {
+            "allowed"
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Toolbox {
+    workspace: Option<Workspace>,
+    policy: Policy,
+    exposed: Option<ToolFilter>,
+    disabled: BTreeSet<String>,
+    process_available: bool,
+    process_settings: Arc<crate::config::ProcessSettings>,
+    checks: checks::SessionChecks,
+    enabled: bool,
+    share_workspace: bool,
+    config_scope: Option<ConfigScope>,
+    remote: Vec<RemoteServer>,
+    lua_tools: BTreeMap<String, LuaTool>,
+    planning: Option<Planning>,
+    admission: Option<Arc<AdmittedTools>>,
+    edit_recorder: Option<EditRecorder>,
+}
+
+impl Toolbox {
+    pub fn new(
+        mut workspace: Option<Workspace>,
+        policy: Policy,
+        exposed: Option<ToolFilter>,
+        enabled: bool,
+        share_workspace: bool,
+        process_available: bool,
+    ) -> Result<Self> {
+        if let Some(workspace) = workspace.as_mut() {
+            workspace.set_permissions(&policy.workspace_paths)?;
+        }
+        Ok(Self {
+            workspace,
+            policy,
+            exposed,
+            disabled: BTreeSet::new(),
+            process_available,
+            process_settings: Default::default(),
+            checks: Default::default(),
+            enabled,
+            share_workspace,
+            config_scope: None,
+            remote: Vec::new(),
+            lua_tools: BTreeMap::new(),
+            planning: None,
+            admission: None,
+            edit_recorder: None,
+        })
+    }
+
+    pub fn with_config_scope(mut self, scope: ConfigScope) -> Self {
+        self.config_scope = Some(scope);
+        self
+    }
+
+    /// Use these machine settings for commands. The policy still decides where they run.
+    pub fn with_process_settings(mut self, settings: &crate::config::ProcessSettings) -> Self {
+        self.process_settings = Arc::new(settings.clone());
+        self
+    }
+
+    /// Run these commands after tool calls and before a turn ends.
+    pub fn with_checks(mut self, checks: crate::config::Checks) -> Self {
+        self.checks = checks::SessionChecks::new(checks);
+        self
+    }
+
+    /// Start a turn that has changed nothing yet. Copies made earlier keep their own record.
+    pub(crate) fn begin_turn(&mut self) {
+        self.checks = self.checks.for_turn();
+    }
+
+    /// Count work done outside this toolbox, such as a delegated task, as a change to check.
+    pub(crate) fn mark_changed(&self) {
+        self.checks.mark_changed();
+    }
+
+    fn check_runner(&self) -> checks::Runner {
+        checks::Runner {
+            workspace: self.workspace.clone(),
+            scope: self.process_scope(),
+            available: self.process_available,
+        }
+    }
+
+    /// Follow `action` with the commands configured for its tool. Planning turns and turns
+    /// without a workspace run none.
+    fn attend(&self, tool: &str, action: Box<dyn Action>) -> PreparedTool {
+        PreparedTool::Action(if self.planning.is_some() || self.workspace.is_none() {
+            action
+        } else {
+            self.checks.attend(tool, action, || self.check_runner())
+        })
+    }
+
+    fn process_scope(&self) -> process::ProcessScope {
+        process::ProcessScope {
+            mode: self.policy.command_mode(),
+            network: self.policy.command_network(),
+            settings: self.process_settings.clone(),
+        }
+    }
+
+    pub(crate) fn set_edit_recorder(&mut self, recorder: Option<EditRecorder>) {
+        self.edit_recorder = recorder;
+    }
+
+    pub(crate) fn with_lua_tools(mut self, tools: &BTreeMap<String, LuaTool>) -> Self {
+        self.lua_tools = tools
+            .iter()
+            .map(|(name, tool)| (format!("lua_{name}"), tool.clone()))
+            .collect();
+        self
+    }
+
+    pub(crate) fn lua_revisions(&self) -> BTreeMap<&str, &str> {
+        self.lua_tools
+            .iter()
+            .filter(|(name, _)| self.access(name, Effect::LocalCompute, None).is_ok())
+            .map(|(name, tool)| (name.as_str(), tool.digest()))
+            .collect()
+    }
+
+    pub(crate) fn for_planning(&self, planning: Planning) -> Self {
+        let mut tools = self.clone();
+        tools.planning = Some(planning);
+        tools
+    }
+
+    pub(crate) fn set_remote(&mut self, remote: Vec<RemoteServer>) {
+        self.remote = remote;
+    }
+
+    pub(crate) fn remote(&self) -> &[RemoteServer] {
+        &self.remote
+    }
+
+    pub(crate) fn policy(&self) -> &Policy {
+        &self.policy
+    }
+
+    pub(crate) fn workspace(&self) -> Option<&Workspace> {
+        self.workspace.as_ref()
+    }
+
+    pub(crate) fn restrict_approvals(&mut self, admitted: &Policy) -> Result<()> {
+        self.policy = self.policy.restricted_by(admitted);
+        if let Some(workspace) = self.workspace.as_mut() {
+            workspace.set_permissions(&self.policy.workspace_paths)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn stdio_allowed(&self, policy: &Policy) -> bool {
+        self.workspace.is_none() || !policy.workspace_paths.restrictive()
+    }
+
+    pub(crate) fn set_disabled_tools(&mut self, disabled: &BTreeSet<String>) {
+        self.disabled.clone_from(disabled);
+    }
+
+    pub(crate) fn disabled_in_session(&self, tool: &str) -> bool {
+        self.disabled.contains(tool)
+    }
+
+    pub fn tool_catalog(&self, include_disabled: bool) -> Vec<ToolInfo> {
+        let remote: Vec<_> = self.remote.iter().map(RemoteServer::latest).collect();
+        self.catalog(include_disabled, &remote)
+    }
+
+    fn catalog(&self, include_disabled: bool, remote: &[RemoteServer]) -> Vec<ToolInfo> {
+        let builtins = BUILTIN_TOOLS.into_iter().filter_map(|(name, effect)| {
+            let access = self.access(name, effect, None);
+            (include_disabled || access.is_ok()).then(|| ToolInfo {
+                specification: match self.policy.command_mode() {
+                    crate::config::ProcessMode::Workspace if name == "process_run" => {
+                        catalog::workspace_process(self.policy.command_network())
+                    }
+                    _ => specification(name),
+                },
+                permission: access.unwrap_or(Rule::Deny),
+                effect,
+                review_required: access.is_ok_and(Rule::requires_review),
+                path_policy: self.policy.workspace_paths.restrictive()
+                    && matches!(
+                        effect,
+                        Effect::WorkspaceRead | Effect::WorkspaceEdit | Effect::Process
+                    ),
+                blocked: access.err(),
+                argument_policy: self.policy.tool_rules.conditional(name),
+                output_schema: None,
+            })
+        });
+        let remote = remote.iter().flat_map(|server| {
+            server
+                .specifications()
+                .into_iter()
+                .filter_map(move |specification| {
+                    let effect = Effect::Integration;
+                    let access = self.mcp_access(server, &specification.name);
+                    (include_disabled || access.is_ok()).then(|| ToolInfo {
+                        output_schema: server.output_schema(&specification.name),
+                        argument_policy: self.policy.tool_rules.conditional(&specification.name),
+                        specification,
+                        permission: access.unwrap_or(Rule::Deny),
+                        effect,
+                        review_required: access.is_ok_and(Rule::requires_review),
+                        path_policy: false,
+                        blocked: access.err(),
+                    })
+                })
+        });
+        let scripted = self.lua_tools.iter().filter_map(|(name, tool)| {
+            let effect = Effect::LocalCompute;
+            let access = self.access(name, effect, None);
+            (include_disabled || access.is_ok()).then(|| ToolInfo {
+                specification: tool.specification(name),
+                permission: access.unwrap_or(Rule::Deny),
+                effect,
+                review_required: access.is_ok_and(Rule::requires_review),
+                path_policy: false,
+                argument_policy: self.policy.tool_rules.conditional(name),
+                blocked: access.err(),
+                output_schema: tool.output_schema(),
+            })
+        });
+        builtins.chain(remote).chain(scripted).collect()
+    }
+}
+
+#[async_trait]
+impl Tools for Toolbox {
+    fn approval_offer(&self, action: &dyn Action) -> Option<ApprovalOffer> {
+        let max_seconds = self
+            .policy
+            .remember_approvals
+            .seconds(action.plan().effect)?;
+        let subject = action.approval_subject()?;
+        let mut digest = Sha256::new();
+        serde_json::to_writer(
+            &mut digest,
+            &(self.policy.execution_rules(), subject.fingerprint),
+        )
+        .ok()?;
+        Some(ApprovalOffer {
+            fingerprint: format!("{:x}", digest.finalize()),
+            summary: subject.summary,
+            max_seconds,
+        })
+    }
+
+    fn specifications(&self) -> Vec<ToolSpec> {
+        self.catalog(false, &self.remote)
+            .into_iter()
+            .map(|tool| tool.specification)
+            .collect()
+    }
+
+    fn rule(&self, tool_name: &str) -> Rule {
+        let decision = match self.remote.iter().find(|server| server.contains(tool_name)) {
+            Some(server) => self.mcp_access(server, tool_name).ok(),
+            None => effect(tool_name)
+                .or_else(|| {
+                    self.lua_tools
+                        .contains_key(tool_name)
+                        .then_some(Effect::LocalCompute)
+                })
+                .and_then(|effect| self.access(tool_name, effect, None).ok()),
+        };
+        decision.unwrap_or(Rule::Deny)
+    }
+
+    fn rule_for_call(&self, call: &Call) -> Rule {
+        let catalog = self.rule(&call.name);
+        if catalog == Rule::Deny {
+            return catalog;
+        }
+        self.evaluate_call(&call.name, &call.arguments, catalog, |_| {})
+            .0
+    }
+
+    fn concurrency(&self, tool_name: &str) -> ToolConcurrency {
+        if effect(tool_name) == Some(Effect::WorkspaceRead) {
+            ToolConcurrency::WorkspaceReads
+        } else {
+            ToolConcurrency::Sequential
+        }
+    }
+
+    async fn validate_scope(&self) -> Result<()> {
+        let config = self.config_scope.clone();
+        let workspace = self.workspace.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Some(config) = config.as_ref() {
+                config.validate()?;
+            }
+            if let Some(workspace) = workspace.as_ref() {
+                workspace.validate_scope()?;
+            }
+            Ok(())
+        })
+        .await
+        .context("scope validation worker stopped")?
+    }
+
+    async fn prepare(&self, call: &Call) -> Result<PreparedTool> {
+        ensure!(
+            self.rule_for_call(call) != Rule::Deny,
+            "tool is not available in this session"
+        );
+        if call.name == QUESTION_TOOL {
+            return Ok(PreparedTool::Question(arguments(call.arguments.clone())?));
+        }
+        if let Some(tool) = self.lua_tools.get(&call.name) {
+            let tool = tool.clone();
+            let call = call.clone();
+            let name = call.name.clone();
+            return tokio::task::spawn_blocking(move || tool.prepare(&call))
+                .await
+                .context("Lua tool planner stopped")?
+                .map(|action| self.attend(&name, action));
+        }
+        for remote in &self.remote {
+            if let Some(action) = remote.prepare(call)? {
+                return Ok(self.attend(&call.name, action));
+            }
+        }
+        let name = call.name.clone();
+        let call = call.clone();
+        let workspace = self.workspace.clone();
+        let project_workspace = self.policy.workspace_read == Rule::Allow;
+        let recorder = self.edit_recorder.clone();
+        let scope = self.config_scope.clone();
+        let process = self.process_scope();
+        tokio::task::spawn_blocking(move || {
+            prepare(call, workspace, project_workspace, recorder, scope, process)
+        })
+        .await
+        .context("tool planner stopped")?
+        .map(|action| self.attend(&name, action))
+    }
+
+    async fn finish_check(&self, cancel: CancellationToken) -> Result<Option<FinishObjection>> {
+        if self.planning.is_some() || self.workspace.is_none() {
+            return Ok(None);
+        }
+        self.checks.review(self.check_runner(), cancel).await
+    }
+
+    fn finish_attempts(&self) -> u32 {
+        self.checks.attempts()
+    }
+}
+
+fn prepare(
+    call: Call,
+    workspace: Option<Workspace>,
+    project_workspace: bool,
+    edit_recorder: Option<EditRecorder>,
+    scope: Option<ConfigScope>,
+    process: process::ProcessScope,
+) -> Result<Box<dyn Action>> {
+    if call.name == "web_fetch" {
+        return web::prepare(call.arguments);
+    }
+    let workspace = workspace.context("this tool needs a workspace")?;
+    if call.name == "process_run" {
+        return Ok(Box::new(process::ProcessAction::prepare(
+            &workspace,
+            arguments(call.arguments)?,
+            project_workspace,
+            &process,
+        )?));
+    }
+    filesystem::prepare(call, workspace, edit_recorder, scope)
+}
+
+fn arguments<T: serde::de::DeserializeOwned>(value: Value) -> Result<T> {
+    serde_json::from_value(value)
+        .map_err(|_| anyhow::anyhow!("arguments did not match the registered schema"))
+}
+
+pub(crate) fn unsafe_display_character(character: char) -> bool {
+    character.is_control() || matches!(character, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}

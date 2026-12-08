@@ -1,0 +1,655 @@
+mod auth;
+mod cli;
+mod memory;
+mod setup;
+mod tui;
+
+use std::{
+    io::{self, IsTerminal, Read},
+    path::PathBuf,
+    process::ExitCode,
+    sync::Arc,
+};
+
+use alsvith_core::{Planning, ReasoningEffort};
+use alsvith_local::{
+    config::{LoadedConfig, config_path, data_path, skills::Overrides as SkillOverrides},
+    engine::{Engine, Invocation, Options, WorkspaceSelection},
+    session::PlanLink,
+    store::Store,
+    tools::sandbox_available,
+};
+use anyhow::{Result, ensure};
+use clap::{Args, Parser, Subcommand};
+pub use cli::text::{review_text, safe_text};
+use cli::{
+    config::ConfigCommand,
+    queue::QueueCommand,
+    sessions::{SessionCommand, session_command},
+    turn::one_turn,
+};
+use uuid::Uuid;
+
+#[derive(Parser)]
+#[command(
+    name = "alsvth",
+    version = cli::build::VERSION,
+    about = "A configurable terminal harness for code, research, and personal work"
+)]
+struct Cli {
+    /// Use a running supervisor's private Unix control socket.
+    #[cfg(unix)]
+    #[arg(long, global = true, help_heading = "Global options", conflicts_with_all = [
+        "config", "data_dir", "profile", "agent", "policy", "connection", "model", "effort", "workspace",
+        "no_workspace", "share_workspace", "no_share_workspace", "trust_project", "ask_key",
+        "enable_skill_group", "disable_skill_group"
+    ])]
+    socket: Option<PathBuf>,
+    /// Read settings from this Lua configuration file.
+    #[arg(long, global = true, help_heading = "Global options")]
+    config: Option<PathBuf>,
+    /// Store sessions and account data in this directory.
+    #[arg(long, global = true, help_heading = "Global options")]
+    data_dir: Option<PathBuf>,
+    /// Select a named profile for this invocation.
+    #[arg(long, global = true, help_heading = "Global options")]
+    profile: Option<String>,
+    /// Select an agent within the current profile for this invocation.
+    #[arg(long, global = true, help_heading = "Global options")]
+    agent: Option<String>,
+    /// Select a named approval policy for this invocation.
+    #[arg(long, global = true, help_heading = "Global options")]
+    policy: Option<String>,
+    /// Select a configured provider ID for this invocation.
+    #[arg(long, global = true, help_heading = "Global options")]
+    connection: Option<String>,
+    /// Select an exact model ID for this invocation.
+    #[arg(long, global = true, help_heading = "Global options")]
+    model: Option<String>,
+    /// Select a reasoning effort supported by the active model.
+    #[arg(
+        long,
+        global = true,
+        help_heading = "Global options",
+        value_name = "LEVEL"
+    )]
+    effort: Option<ReasoningEffort>,
+    /// Select a folder for workspace tools. The default is the launch directory.
+    #[arg(long, global = true, help_heading = "Global options")]
+    workspace: Option<PathBuf>,
+    /// Start in personal mode, without a workspace.
+    #[arg(long, global = true, help_heading = "Global options", conflicts_with_all = ["workspace", "share_workspace", "trust_project"])]
+    no_workspace: bool,
+    /// Allow the selected provider to receive permitted content from this workspace.
+    #[arg(long, global = true, help_heading = "Global options")]
+    share_workspace: bool,
+    /// Withhold automatic workspace access from a remote provider.
+    #[arg(
+        long,
+        global = true,
+        help_heading = "Global options",
+        conflicts_with = "share_workspace"
+    )]
+    no_share_workspace: bool,
+    /// Admit the safe fields of .alsvith/config.lua for this invocation.
+    #[arg(long, global = true, help_heading = "Global options")]
+    trust_project: bool,
+    /// Prompt for an ephemeral provider key without echoing it.
+    #[arg(long, global = true, help_heading = "Global options")]
+    ask_key: bool,
+    /// Enable a named skill group for this invocation.
+    #[arg(
+        long,
+        global = true,
+        help_heading = "Global options",
+        value_name = "@GROUP"
+    )]
+    enable_skill_group: Vec<String>,
+    /// Withhold every skill in a group for this invocation.
+    #[arg(
+        long,
+        global = true,
+        help_heading = "Global options",
+        value_name = "@GROUP"
+    )]
+    disable_skill_group: Vec<String>,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Submit one turn from a prompt or stdin.
+    Run(RunArgs),
+    /// Invoke a configured named command.
+    Invoke(InvokeArgs),
+    /// Summarize earlier context for an existing conversation.
+    Compact { session: Uuid },
+    /// Configure a model provider interactively.
+    Setup,
+    /// Connect, inspect or disconnect model providers.
+    Auth {
+        #[command(subcommand)]
+        command: auth::Command,
+    },
+    /// Validate or inspect configuration.
+    Config {
+        #[command(subcommand)]
+        command: ConfigCommand,
+    },
+    /// Inspect, search, export or delete local sessions.
+    Sessions {
+        #[command(subcommand)]
+        command: SessionCommand,
+    },
+    /// Save and restore checkpoints of the selected workspace.
+    Checkpoints {
+        #[command(subcommand)]
+        command: cli::checkpoints::Command,
+    },
+    /// Inspect or run durable requests.
+    Queue {
+        #[command(subcommand)]
+        command: QueueCommand,
+    },
+    /// Manage persistent goals and their verification.
+    Goals {
+        #[command(subcommand)]
+        command: cli::goals::GoalCommand,
+    },
+    /// Preview and supervise reusable Lua task graphs.
+    Workflows {
+        #[command(subcommand)]
+        command: cli::workflows::WorkflowCommand,
+    },
+    /// Install and supervise automatic workflow launches.
+    Schedules {
+        #[command(subcommand)]
+        command: cli::schedules::ScheduleCommand,
+    },
+    /// Inspect and decide action reviews from a separate local client.
+    Review {
+        #[command(subcommand)]
+        command: cli::review::Command,
+    },
+    /// Inspect and answer questions from a running turn.
+    Question {
+        #[command(subcommand)]
+        command: cli::question::Command,
+    },
+    /// List, inspect or discard saved plans.
+    Plans {
+        #[command(subcommand)]
+        command: cli::plans::Command,
+    },
+    /// Delegate a scoped task and inspect child sessions.
+    Agents {
+        #[command(subcommand)]
+        command: cli::agents::Command,
+    },
+    /// Inspect the tools available under the current configuration and workspace.
+    Tools {
+        #[command(subcommand)]
+        command: cli::tools::Command,
+    },
+    /// Inspect configured MCP servers and connection status.
+    Mcp {
+        /// Inspect servers using a saved conversation's choices.
+        #[arg(long, global = true)]
+        session: Option<Uuid>,
+        #[command(subcommand)]
+        command: cli::mcp::Command,
+    },
+    /// Manage local SKILL.md instructions and run them by name.
+    Skills {
+        #[command(subcommand)]
+        command: cli::skills::Command,
+    },
+    /// Manage user-authored notes scoped to this recipient and workspace.
+    Memory {
+        #[command(subcommand)]
+        command: memory::Command,
+    },
+    /// Check, back up or restore the local session database.
+    Store {
+        #[command(subcommand)]
+        command: cli::store::Command,
+    },
+    /// Print a completion script for a shell.
+    Completions {
+        /// The shell that will load the script.
+        shell: clap_complete::Shell,
+    },
+    /// Print the manual page, or write a page for every command.
+    Man {
+        /// Write one page per command into this directory.
+        #[arg(long, value_name = "DIRECTORY")]
+        dir: Option<PathBuf>,
+    },
+    /// Inspect local execution capabilities.
+    Doctor,
+}
+
+#[derive(Args)]
+struct RunArgs {
+    /// Send this prompt, or read it from stdin when omitted or set to '-'.
+    prompt: Option<String>,
+    /// Inspect and plan under read-only tool limits.
+    #[arg(long, conflicts_with = "steer")]
+    plan: bool,
+    /// Revise this saved plan using the prompt as feedback.
+    #[arg(long, value_name = "PLAN_ID", conflicts_with_all = ["plan", "steer", "attach", "output_schema"])]
+    revise_plan: Option<Uuid>,
+    /// Approve this saved plan and submit its execution turn.
+    #[arg(long, value_name = "PLAN_ID", conflicts_with_all = ["prompt", "plan", "revise_plan", "steer", "attach", "output_schema"])]
+    apply_plan: Option<Uuid>,
+    /// Apply a correction to this run at the next model boundary.
+    #[arg(long, value_name = "RUN_ID", requires = "resume", conflicts_with_all = ["output_schema", "attach"])]
+    steer: Option<Uuid>,
+    /// Validate the final response against a JSON Schema file.
+    #[arg(long, value_name = "PATH")]
+    output_schema: Option<PathBuf>,
+    #[command(flatten)]
+    delivery: Delivery,
+}
+
+impl RunArgs {
+    fn invocation(self) -> Result<(Invocation, Delivery)> {
+        let plan = self
+            .revise_plan
+            .map(PlanLink::Revise)
+            .or(self.apply_plan.map(PlanLink::Apply));
+        let planning = self.plan || self.revise_plan.is_some();
+        let prompt = match self.prompt {
+            _ if self.apply_plan.is_some() => String::new(),
+            Some(prompt) if prompt != "-" => prompt,
+            _ => read_prompt()?,
+        };
+        let output_schema = self
+            .output_schema
+            .as_deref()
+            .map(alsvith_local::output::read_output_schema)
+            .transpose()?;
+        Ok((
+            Invocation {
+                prompt,
+                output_schema,
+                steer_run: self.steer,
+                planning: planning.then(Planning::default),
+                plan,
+                ..Invocation::default()
+            },
+            self.delivery,
+        ))
+    }
+}
+
+#[derive(Args)]
+struct InvokeArgs {
+    /// The name of a configured prompt, skill, or workflow command.
+    name: String,
+    /// Optional text to pass to the command.
+    argument: Option<String>,
+    #[command(flatten)]
+    delivery: Delivery,
+}
+
+#[derive(Args)]
+struct Delivery {
+    #[command(flatten)]
+    output: RunOutput,
+    /// Continue a local session.
+    #[arg(long)]
+    resume: Option<Uuid>,
+    /// Reuse a request ID to inspect or run an already admitted prompt.
+    #[arg(long)]
+    request_id: Option<Uuid>,
+    /// Save the prompt in the queue for later execution.
+    #[arg(long, conflicts_with_all = ["review", "wait_for_review"])]
+    enqueue: bool,
+    /// Admit the request for the local queue supervisor to run.
+    #[arg(long, conflicts_with_all = ["enqueue", "review", "wait_for_review"])]
+    background: bool,
+    /// Send a selected text file from the workspace with this turn.
+    #[arg(long, value_name = "PATH")]
+    attach: Vec<PathBuf>,
+}
+
+#[derive(Args, Clone, Copy)]
+struct RunOutput {
+    /// Emit NDJSON events.
+    #[arg(long)]
+    json: bool,
+    /// Allow manual action reviews in the attached terminal.
+    #[arg(long, conflicts_with = "json")]
+    review: bool,
+    /// Wait for reviews and model questions answered by another local client.
+    #[arg(long, conflicts_with = "review")]
+    wait_for_review: bool,
+}
+
+fn main() -> ExitCode {
+    cli::build::report_crashes();
+    let cli = Cli::parse();
+    match dispatch(cli) {
+        Ok(code) => ExitCode::from(code),
+        Err(error) => {
+            eprintln!("{}", safe_text(&format!("{error:#}")));
+            ExitCode::from(2)
+        }
+    }
+}
+
+#[tokio::main]
+async fn dispatch(cli: Cli) -> Result<u8> {
+    #[cfg(unix)]
+    if let Some(path) = cli.socket {
+        return cli::client::dispatch(&path, cli.command).await;
+    }
+    let config_file = cli.config.unwrap_or_else(config_path);
+    let data_dir = cli.data_dir.unwrap_or_else(data_path);
+    let options = Options {
+        profile: cli.profile,
+        agent: cli.agent,
+        policy: cli.policy,
+        provider: cli.connection,
+        model: cli.model,
+        effort: cli.effort,
+        discovered_context_window: None,
+        workspace: if cli.no_workspace {
+            WorkspaceSelection::Personal
+        } else {
+            cli.workspace.map_or(
+                WorkspaceSelection::Configured,
+                WorkspaceSelection::Directory,
+            )
+        },
+        share_workspace: if cli.share_workspace {
+            Some(true)
+        } else {
+            cli.no_share_workspace.then_some(false)
+        },
+        trust_project: cli.trust_project,
+        tool_selection: Default::default(),
+        session_extensions: Default::default(),
+        skill_overrides: SkillOverrides::from_flags(
+            cli.enable_skill_group,
+            cli.disable_skill_group,
+        )?,
+    };
+    match cli.command {
+        Some(Command::Setup) => setup::run(&config_file, &data_dir).await?,
+        Some(Command::Auth { command }) => auth::run(&config_file, &data_dir, command).await?,
+        Some(Command::Doctor) => {
+            println!("Version: {}", cli::build::VERSION);
+            println!("OS: {}", std::env::consts::OS);
+            println!(
+                "Configuration: {}",
+                safe_text(&config_file.display().to_string())
+            );
+            println!("Sessions: {}", safe_text(&data_dir.display().to_string()));
+            println!(
+                "Contained process execution: {}",
+                if sandbox_available().await {
+                    "available"
+                } else {
+                    "unavailable"
+                }
+            );
+        }
+        Some(Command::Config {
+            command: ConfigCommand::Edit { from },
+        }) => cli::config::edit(config_file, from, &options).await?,
+        Some(Command::Config { command }) => cli::config::inspect(config_file, command, &options)?,
+        Some(Command::Compact { session }) => {
+            let engine =
+                load_for_delivery(config_file, data_dir, &options, cli.ask_key, Some(session))
+                    .await?;
+            return cli::context::compact(&engine, session).await;
+        }
+        Some(Command::Sessions { command }) => {
+            return session_command(
+                Store::open(&data_dir)?,
+                command,
+                config_file,
+                &options,
+                cli.ask_key,
+            )
+            .await;
+        }
+        Some(Command::Checkpoints { command }) => {
+            let store = Store::open(&data_dir)?;
+            let config = LoadedConfig::load(config_file)?;
+            cli::checkpoints::run(&store, &config, &options, command).await?;
+        }
+        Some(Command::Queue {
+            command: QueueCommand::Run { session, output },
+        }) => {
+            let engine = load_for_queue_session(
+                config_file,
+                Store::open(&data_dir)?,
+                &options,
+                cli.ask_key,
+                session,
+            )
+            .await?;
+            return cli::turn::run_queued(engine, session, output).await;
+        }
+        Some(Command::Queue {
+            command: QueueCommand::Recover { request, output },
+        }) => {
+            let store = Store::open(&data_dir)?;
+            let session = store.request(request).await?.session_id;
+            let engine =
+                load_for_queue_session(config_file, store, &options, cli.ask_key, session).await?;
+            return cli::turn::recover(engine, session, request, output).await;
+        }
+        Some(Command::Queue {
+            command: QueueCommand::Serve { listen, worker },
+        }) => {
+            let engine = Engine::load_for_supervisor(
+                Arc::new(LoadedConfig::load(config_file)?),
+                Store::open(&data_dir)?,
+                &options,
+                ephemeral_key(cli.ask_key)?,
+            )
+            .await?;
+            cli::background::serve(engine, &options, &worker, listen).await?;
+        }
+        Some(Command::Queue { command }) => {
+            cli::queue::inspect_queue(Store::open(&data_dir)?, command).await?;
+        }
+        Some(Command::Goals {
+            command: cli::goals::GoalCommand::Start(start),
+        }) => {
+            let engine = load(config_file, data_dir, &options, cli.ask_key).await?;
+            cli::goals::start(&engine, start).await?;
+        }
+        Some(Command::Goals {
+            command: cli::goals::GoalCommand::Assign { id, json },
+        }) => {
+            let engine = load(config_file, data_dir, &options, cli.ask_key).await?;
+            cli::goals::assign(&engine, id, json).await?;
+        }
+        Some(Command::Goals {
+            command: cli::goals::GoalCommand::Complete { id, evidence },
+        }) => {
+            let store = Store::open(&data_dir)?;
+            if store.goal_requires_verified_acceptance(id).await? {
+                let engine = load(config_file, data_dir, &options, cli.ask_key).await?;
+                cli::goals::accept_verified(&engine, id, evidence).await?;
+            } else {
+                cli::goals::inspect(store, cli::goals::GoalCommand::Complete { id, evidence })
+                    .await?;
+            }
+        }
+        Some(Command::Goals { command }) => {
+            cli::goals::inspect(Store::open(&data_dir)?, command).await?;
+        }
+        Some(Command::Workflows { command }) => {
+            cli::workflows::run(command, config_file, data_dir, &options, cli.ask_key).await?;
+        }
+        Some(Command::Schedules { command }) => {
+            cli::schedules::run(command, config_file, data_dir, &options, cli.ask_key).await?;
+        }
+        Some(Command::Review { command }) => {
+            let sessions = alsvith_local::service::SessionService::new(Store::open(&data_dir)?);
+            cli::review::run(cli::review::Access::Local(&sessions), command).await?;
+        }
+        Some(Command::Question { command }) => {
+            let sessions = alsvith_local::service::SessionService::new(Store::open(&data_dir)?);
+            cli::question::run(cli::question::Access::Local(&sessions), command).await?;
+        }
+        Some(Command::Plans { command }) => {
+            let sessions = alsvith_local::service::SessionService::new(Store::open(&data_dir)?);
+            cli::plans::run(cli::plans::Access::Local(&sessions), command).await?;
+        }
+        Some(Command::Agents { command }) => {
+            return cli::agents::run(command, config_file, data_dir, &options, cli.ask_key).await;
+        }
+        Some(Command::Tools { command }) => {
+            let engine = load(config_file, data_dir, &options, cli.ask_key).await?;
+            cli::tools::inspect(&engine, command)?;
+        }
+        Some(Command::Mcp { session, command }) => {
+            let engine =
+                load_for_delivery(config_file, data_dir, &options, cli.ask_key, session).await?;
+            cli::mcp::inspect(&engine, command)?;
+        }
+        Some(Command::Skills { command }) => {
+            return cli::skills::run(command, config_file, data_dir, &options, cli.ask_key).await;
+        }
+        Some(Command::Memory { command }) => {
+            let engine = load(config_file, data_dir, &options, cli.ask_key).await?;
+            memory::run(&engine, command).await?;
+        }
+        Some(Command::Store { command }) => return cli::store::run(&data_dir, command).await,
+        Some(Command::Completions { shell }) => {
+            cli::shell::completions(<Cli as clap::CommandFactory>::command(), shell)?;
+        }
+        Some(Command::Man { dir }) => {
+            cli::shell::manual(<Cli as clap::CommandFactory>::command(), dir)?;
+        }
+        Some(Command::Run(args)) => {
+            let (invocation, mut delivery) = args.invocation()?;
+            if let Some(plan) = invocation.plan
+                && delivery.resume.is_none()
+            {
+                let sessions = alsvith_local::service::SessionService::new(Store::open(&data_dir)?);
+                delivery.resume =
+                    Some(sessions.plan(plan.draft()).await?.summary.target.session_id);
+            }
+            let engine = load_for_delivery(
+                config_file,
+                data_dir,
+                &options,
+                cli.ask_key,
+                delivery.resume,
+            )
+            .await?;
+            return one_turn(engine, invocation, delivery).await;
+        }
+        Some(Command::Invoke(args)) => {
+            let engine = load_for_delivery(
+                config_file,
+                data_dir,
+                &options,
+                cli.ask_key,
+                args.delivery.resume,
+            )
+            .await?;
+            let command = engine.command(&args.name, args.argument.as_deref().unwrap_or(""))?;
+            cli::skills::emit_warnings(&command.warnings);
+            return one_turn(engine, command.invocation, args.delivery).await;
+        }
+        None => {
+            ensure!(
+                io::stdin().is_terminal() && io::stdout().is_terminal(),
+                "use `alsvth run` when piping input or output"
+            );
+            let config = LoadedConfig::load(config_file.clone())?;
+            if config.settings.providers.is_empty() && !tui::configure(&config, &data_dir).await? {
+                return Ok(0);
+            }
+            let engine = load(config_file, data_dir, &options, cli.ask_key).await?;
+            tui::run(engine, options, cli.ask_key).await?;
+        }
+    }
+    Ok(0)
+}
+
+async fn load(
+    config_file: PathBuf,
+    data_dir: PathBuf,
+    options: &Options,
+    ask_key: bool,
+) -> Result<Engine> {
+    let config = Arc::new(LoadedConfig::load(config_file)?);
+    load_engine(config, data_dir, options, ask_key).await
+}
+
+async fn load_engine(
+    config: Arc<LoadedConfig>,
+    data_dir: PathBuf,
+    options: &Options,
+    ask_key: bool,
+) -> Result<Engine> {
+    Engine::load(
+        config,
+        Store::open(&data_dir)?,
+        options,
+        ephemeral_key(ask_key)?,
+    )
+    .await
+}
+
+async fn load_for_delivery(
+    config_file: PathBuf,
+    data_dir: PathBuf,
+    options: &Options,
+    ask_key: bool,
+    resume: Option<Uuid>,
+) -> Result<Engine> {
+    let Some(session) = resume else {
+        return load(config_file, data_dir, options, ask_key).await;
+    };
+    let config = Arc::new(LoadedConfig::load(config_file)?);
+    Engine::load_for_resume(
+        config,
+        Store::open(&data_dir)?,
+        options,
+        ephemeral_key(ask_key)?,
+        session,
+    )
+    .await
+}
+
+async fn load_for_queue_session(
+    config_file: PathBuf,
+    store: Store,
+    options: &Options,
+    ask_key: bool,
+    session: Uuid,
+) -> Result<Engine> {
+    let config = Arc::new(LoadedConfig::load(config_file)?);
+    Engine::load_for_queued_session(config, store, options, ephemeral_key(ask_key)?, session).await
+}
+
+fn ephemeral_key(ask_key: bool) -> Result<Option<String>> {
+    Ok(ask_key
+        .then(|| rpassword::prompt_password("API key for this invocation (hidden): "))
+        .transpose()?)
+}
+
+fn read_prompt() -> Result<String> {
+    ensure!(
+        !io::stdin().is_terminal(),
+        "provide a prompt argument or pipe UTF-8 prompt text"
+    );
+    let mut input = String::new();
+    io::stdin()
+        .take(256 * 1024 + 1)
+        .read_to_string(&mut input)?;
+    ensure!(input.len() <= 256 * 1024, "prompt exceeds 256 KiB");
+    Ok(input)
+}

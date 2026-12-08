@@ -1,0 +1,136 @@
+# Models, reasoning, and context
+
+## Configure an endpoint
+
+Set a name under `providers` and select it from a profile. Use the model ID and context limit provided by your endpoint.
+
+```lua
+return {
+  providers = {
+    local_model = {
+      kind = "openai_compatible",
+      base_url = "http://127.0.0.1:11434/v1",
+      model = "your-local-model",
+      context_window = 16384,
+      tool_mode = "compatible",
+    },
+  },
+  profiles = {
+    general = { provider = "local_model" },
+  },
+}
+```
+
+Set `tool_mode = "compatible"` for an OpenAI-compatible endpoint that supports tool calls. Add `credential = "env:PROVIDER_API_KEY"` when a privately configured endpoint requires a key. Set `stream_usage = true` when this endpoint supports Chat Completions stream usage. Set `structured_output = "json_object"` to request a JSON object with local schema validation. [Choose how a schema reaches the model](#choose-how-a-schema-reaches-the-model) Use `/provider` to connect a saved account through the wizard. [Provider setup](../get-started/providers.md) · [Request limits and execution](execution.md)
+
+## Providers
+
+Each `providers.NAME` defines an inference connection. Set `profiles.NAME.provider` or `--connection NAME` to select it. The provider wizard can save a managed connection and a matching profile.
+
+| Field | Value and default | Effect |
+| --- | --- | --- |
+| `kind` | Required provider protocol | Choose from the protocols below. |
+| `model` | Required exact model ID | Select the model sent to the endpoint. |
+| `base_url` | URL, protocol default when omitted | Override the endpoint for supported protocols. Compatible endpoints require it. ChatGPT OAuth, OpenRouter, and Gemini OAuth use their official endpoints. |
+| `credential` | Secret reference or saved registration | Use `env:NAME` or `keyring:NAME` for a key. Sign in to create managed account references. |
+| `context_window` | Integer in tokens, 32,768 fallback | Bound the model context. Compatible endpoints require an explicit value. |
+| `tool_mode` | `"compatible"` for compatible endpoints | Enable function tools when the endpoint implements compatible tool calls. Native protocols use their own tool behavior. |
+| `stream_usage` | Boolean, `false` | Request usage in streaming Chat Completions responses. Applies to compatible endpoints. |
+| `structured_output` | `"auto"`, `"schema"`, `"final"`, or `"json_object"`. Default `"auto"` | How a requested output schema reaches the model. Alsvith validates the result locally in every mode. |
+| `reasoning_efforts` | Optional list of levels | Select which non-default levels the model offers. Set a distinct level once. |
+| `reasoning_summary` | `"off"`, `"auto"`, `"concise"`, or `"detailed"`. Default `"off"` | Request summaries on Responses connections. Anthropic and Gemini accept `"auto"`. |
+| `reasoning_token_budget` | Integer starting at −1, Gemini only | Set a numeric thinking budget in place of named effort levels. Gemini interprets the configured value. |
+| `sampling` | Table of `temperature`, `top_p`, `top_k`, and `seed`. Unset by default | Send sampling controls with each request. Omitted fields keep the provider's defaults. |
+| `idle_timeout_seconds` | 1–3600, 300 by default | Treat the request as stalled when the endpoint sends nothing for this long. Raise it for a local model that loads slowly. |
+| `prompt_caching` | `true` or `false`, on by default for `anthropic` | Mark the instructions, tools, and conversation so Anthropic bills repeated input at its cached rate. |
+| `pricing` | Map from exact model IDs to price tables | Enable estimated charge and cost budgets. |
+
+| Protocol | `kind` |
+| --- | --- |
+| OpenAI Responses API | `"openai_responses"` |
+| Registered ChatGPT account | `"chatgpt_oauth"` |
+| OpenRouter | `"openrouter"` |
+| Anthropic Messages | `"anthropic"` |
+| Gemini API and Google OAuth | `"gemini"` |
+| Chat Completions endpoint, including local models | `"openai_compatible"` |
+
+A price table supplies `input` and `output` in USD per million tokens. `cache_read` and `cache_write` are optional and use the input price when omitted. Budgeted cost estimates reserve usage before each request and settle with provider reporting when available. [Configure prices and usage](execution.md#set-a-usage-or-cost-limit)
+
+## Set sampling controls
+
+Add `sampling` to a provider entry to fix its randomness. Each field is optional, and Alsvith sends only the ones you set.
+
+```lua
+providers = {
+  drafting = {
+    kind = "openai_compatible",
+    base_url = "http://127.0.0.1:11434/v1",
+    model = "your-local-model",
+    context_window = 16384,
+    sampling = { temperature = 0.2, top_p = 0.9, seed = 7 },
+  },
+}
+```
+
+| Field | Range | Accepted by |
+| --- | --- | --- |
+| `temperature` | 0 to 2, or 0 to 1 for Anthropic | Every protocol except ChatGPT OAuth |
+| `top_p` | Above 0, up to 1 | Every protocol except ChatGPT OAuth |
+| `top_k` | 1 or more | Chat Completions endpoints, OpenRouter, Anthropic, and Gemini |
+| `seed` | Integer | Chat Completions endpoints, OpenRouter, and Gemini |
+
+`alsvth config check` rejects a field the protocol cannot send. A provider can still refuse a control for one model. Current Claude models return an error for `temperature`, `top_p`, and `top_k`, so leave `sampling` unset for them. To use different settings for the same endpoint, define a second provider entry and select it from another profile.
+
+## Choose how a schema reaches the model
+
+`--output-schema` asks for a final response that matches a JSON Schema. Many endpoints hold every token of a reply to the schema, so a model that receives the schema together with tools answers at once and never calls a tool. `structured_output` sets how Alsvith avoids that.
+
+| Mode | Requests |
+| --- | --- |
+| `"schema"` | Every request carries the schema in the provider's native field. Use it where the endpoint accepts a schema beside tool calls. |
+| `"final"` | While tools are offered, the schema is described in the instructions and the request carries no format. When the model's answer does not match, Alsvith sends one more request with the native schema and no tools. A request without tools carries the schema directly. |
+| `"json_object"` | A compatible endpoint is asked for a JSON object, without the schema. |
+| `"auto"` | `"schema"` for `openai_responses`, `chatgpt_oauth`, and `anthropic`. `"final"` for `openrouter`, `openai_compatible`, and `gemini`. |
+
+The extra request in `"final"` mode counts toward the turn's usage and spending. A response that still does not match fails the turn, and no part of it enters the transcript.
+
+## Reuse cached input
+
+Each request repeats the instructions, tool list, and conversation so far. Anthropic bills that repeated input at a lower rate when a request marks it, and Alsvith marks it by default for `anthropic` connections. The first request pays a higher rate to store the input, and requests that follow within five minutes read it at the cached rate. A long tool loop or conversation costs much less as a result.
+
+Set `prompt_caching = false` on a connection that mostly sends unrelated single prompts, such as a batch script, where the stored input is rarely read again. OpenAI and Gemini endpoints cache repeated input without a request setting. `alsvth sessions usage SESSION_ID` shows the cached input each request read and wrote.
+
+## Choose reasoning effort
+
+`/effort` lists levels for the selected model. Choose one directly with `/effort high` or restore its automatic choice with `/effort default`. Set a global default with `defaults.effort`, an agent's choice with `agents.NAME.effort`, or override it for an invocation with `--effort LEVEL`.
+
+Use `providers.NAME.reasoning_efforts` to declare named provider levels. Gemini models with a numeric thinking budget can use `reasoning_token_budget`. Request a summary with `reasoning_summary = "auto"` on a supported model, and use `ui.presentation.reasoning.expanded` to expand summaries by default. Context inspection shows the effective model and effort.
+
+## Reasoning
+
+`"default"` leaves the effort to the provider. Explicit selections are `"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"`, and `"max"` where supported. `/effort` lists the selected model's available levels. `--effort` overrides `agents.NAME.effort`, which overrides `defaults.effort`.
+
+## Select instruction sources
+
+`agents.NAME.context.sources` orders agent instructions, workspace guidance, saved memory, and applied skills. Its shipped order is `{ "agent", "workspace", "memory", "skill" }`. Use the sources you want and set `max_instruction_bytes` to bound the assembled instructions. Agent instructions can include `instructions` and a `system_prompt_file`. Use `workspace.instructions` to select workspace guidance files. Explicit text attachments use the workspace scope and the active path rules.
+
+Use `/remember TITLE | TEXT` to save a note and `/memory` to inspect the notes for the current recipient and workspace. The CLI supports `alsvth memory save TITLE TEXT`. When the memory source is active, `agents.NAME.memory = "relevant"` includes matching notes. The default uses manual selection. [Memory commands](../commands/local.md#alsvth-memory)
+
+## Manage long conversations
+
+Open `/context` to see the context summary and usage for the active session. As room runs low, Alsvith can summarize older turns and reuse the recorded summary. Select `context.compaction.mode = "prune"` for whole-turn pruning. Set `keep_recent_turns` to control how much recent history stays verbatim.
+
+Use `/compact` or `alsvth compact SESSION_ID` on a settled conversation to request a summary. The transcript remains available for browsing and search. The default policy can send excerpts of long tool results when the model window is tight. Set `context.tool_results = "full"` if the model must receive complete retained results, and use a larger context window or narrower tool requests when they do not fit. [Conversations](../guides/conversations.md)
+
+## Context and compaction
+
+| Key under `agents.NAME.context` | Value and default | Effect |
+| --- | --- | --- |
+| `sources` | Ordered list of `"agent"`, `"workspace"`, `"memory"`, and `"skill"`. Default uses that order | Assemble the allowed instructions and sourced text in this order. |
+| `max_instruction_bytes` | 1,024–65,536, default 65,536 | Byte limit for the assembled instruction block. |
+| `tool_results` | `"excerpt"` or `"full"`. Default `"excerpt"` | Permit shortened tool output in a tight model window or require full retained output. |
+| `compaction.mode` | `"summarize"` or `"prune"`. Default `"summarize"` | Replace older context with a recorded summary or omit whole older turns. |
+| `compaction.summary_tokens` | 128–2,048, default 512 | Maximum model output for a summary. |
+| `compaction.wall_seconds` | 1–180, default 30 | Time allowance for generating a summary. |
+| `compaction.keep_recent_turns` | 1–64, default 2 | Preserve this many recent turns in the compaction window. |
+| `compaction.instructions` | Text, up to 4,096 bytes | Instructions sent to the summarizing model. Use `config defaults` for the shipped prompt. |

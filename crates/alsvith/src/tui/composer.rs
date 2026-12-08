@@ -1,0 +1,366 @@
+use std::{collections::VecDeque, ops::Range};
+
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
+
+const LIMIT: usize = 256 * 1024;
+
+#[derive(Clone, Default)]
+struct Revision {
+    text: String,
+    cursor: usize,
+}
+
+#[derive(Default)]
+pub(super) struct Editor {
+    value: Revision,
+    undo: VecDeque<Revision>,
+    redo: VecDeque<Revision>,
+    history: Vec<String>,
+    recall: Option<(usize, Revision)>,
+    pub normal: bool,
+}
+
+pub(super) struct Composition {
+    pub rows: Vec<String>,
+    pub cursor: (usize, usize),
+}
+
+impl Editor {
+    pub(super) fn text(&self) -> &str {
+        &self.value.text
+    }
+
+    pub(super) fn take(&mut self) -> String {
+        self.undo.clear();
+        self.redo.clear();
+        self.recall = None;
+        std::mem::take(&mut self.value).text
+    }
+
+    pub(super) fn set(&mut self, text: String) {
+        self.save();
+        self.value = Revision {
+            cursor: text.len(),
+            text,
+        };
+    }
+
+    pub(super) fn insert(&mut self, text: &str) {
+        self.replace(self.value.cursor..self.value.cursor, text);
+    }
+
+    pub(super) fn replace(&mut self, range: Range<usize>, text: &str) {
+        let room = LIMIT.saturating_sub(self.value.text.len() - range.len());
+        let piece = &text[..text.floor_char_boundary(room.min(text.len()))];
+        if range.is_empty() && piece.is_empty() {
+            return;
+        }
+        let end = range.start + piece.len();
+        self.save();
+        self.value.text.replace_range(range, piece);
+        // Inserting a combining character can merge the edit with its neighbor.
+        self.value.cursor = boundary_at_or_after(&self.value.text, end);
+    }
+
+    pub(super) fn backspace(&mut self) {
+        self.replace(
+            previous(&self.value.text, self.value.cursor)..self.value.cursor,
+            "",
+        );
+    }
+
+    pub(super) fn delete(&mut self) {
+        self.replace(
+            self.value.cursor..next(&self.value.text, self.value.cursor),
+            "",
+        );
+    }
+
+    pub(super) fn left(&mut self) {
+        self.value.cursor = previous(&self.value.text, self.value.cursor);
+    }
+    pub(super) fn right(&mut self) {
+        self.value.cursor = next(&self.value.text, self.value.cursor);
+    }
+
+    pub(super) fn word_left(&mut self) {
+        let prefix = &self.value.text[..self.value.cursor];
+        self.value.cursor = prefix
+            .unicode_word_indices()
+            .next_back()
+            .map_or(0, |(start, _)| start);
+    }
+
+    pub(super) fn word_right(&mut self) {
+        let start = self.value.cursor;
+        self.value.cursor = self.value.text[start..]
+            .unicode_word_indices()
+            .next()
+            .map_or(self.value.text.len(), |(offset, word)| {
+                start + offset + word.len()
+            });
+    }
+
+    pub(super) fn home(&mut self) {
+        self.value.cursor = self.value.text[..self.value.cursor]
+            .rfind('\n')
+            .map_or(0, |at| at + 1);
+    }
+
+    pub(super) fn end(&mut self) {
+        self.value.cursor = self.value.text[self.value.cursor..]
+            .find('\n')
+            .map_or(self.value.text.len(), |at| self.value.cursor + at);
+    }
+
+    pub(super) fn vertical(&mut self, direction: isize, width: usize) -> bool {
+        let (rows, (row, column)) = self.layout(width);
+        let Some(target) = row
+            .checked_add_signed(direction)
+            .and_then(|index| rows.get(index))
+        else {
+            return false;
+        };
+        self.value.cursor = target
+            .points
+            .iter()
+            .take_while(|(cell, _)| *cell <= column)
+            .last()
+            .map_or(target.start, |(_, byte)| *byte);
+        true
+    }
+
+    pub(super) fn undo(&mut self) {
+        if let Some(prior) = self.undo.pop_back() {
+            push_revision(&mut self.redo, std::mem::replace(&mut self.value, prior));
+        }
+    }
+
+    pub(super) fn redo(&mut self) {
+        if let Some(next) = self.redo.pop_back() {
+            push_revision(&mut self.undo, std::mem::replace(&mut self.value, next));
+        }
+    }
+
+    fn save(&mut self) {
+        self.redo.clear();
+        push_revision(&mut self.undo, self.value.clone());
+    }
+
+    pub(super) fn remember(&mut self, value: &str) {
+        if value.is_empty() || self.history.last().is_some_and(|last| last == value) {
+            return;
+        }
+        self.history.push(value.to_owned());
+        while self.history.len() > 100
+            || self.history.iter().map(String::len).sum::<usize>() > 2 * 1024 * 1024
+        {
+            self.history.remove(0);
+        }
+    }
+
+    pub(super) fn history(&self) -> impl Iterator<Item = &str> {
+        self.history.iter().rev().map(String::as_str)
+    }
+
+    pub(super) fn clear_history(&mut self) {
+        self.history.clear();
+        self.recall = None;
+    }
+
+    pub(super) fn history_previous(&mut self) {
+        let count = self.history.len();
+        if count == 0 {
+            return;
+        }
+        let (index, draft) = self
+            .recall
+            .take()
+            .unwrap_or_else(|| (count, self.value.clone()));
+        let index = index.saturating_sub(1);
+        let text = self.history[index].clone();
+        self.value = Revision {
+            cursor: text.len(),
+            text,
+        };
+        self.recall = Some((index, draft));
+    }
+
+    pub(super) fn history_next(&mut self) {
+        let Some((index, draft)) = self.recall.take() else {
+            return;
+        };
+        if let Some(text) = self.history.get(index + 1).cloned() {
+            self.value = Revision {
+                cursor: text.len(),
+                text,
+            };
+            self.recall = Some((index + 1, draft));
+        } else {
+            self.value = draft;
+        }
+    }
+
+    pub(super) fn completion_word(&self) -> Option<(Range<usize>, &str)> {
+        let prefix = &self.value.text[..self.value.cursor];
+        let start = prefix
+            .char_indices()
+            .rfind(|(_, character)| character.is_whitespace())
+            .map_or(0, |(at, character)| at + character.len_utf8());
+        let word = &prefix[start..];
+        if word.starts_with('@') {
+            Some((start..self.value.cursor, word))
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn slash_word(&self) -> Option<(Range<usize>, &str)> {
+        let query = self.value.text[..self.value.cursor].strip_prefix('/')?;
+        if query
+            .bytes()
+            .any(|byte| !byte.is_ascii_alphanumeric() && byte != b'-' && byte != b'_')
+        {
+            return None;
+        }
+        let end = self
+            .value
+            .text
+            .find(char::is_whitespace)
+            .unwrap_or(self.value.text.len());
+        Some((0..end, query))
+    }
+
+    pub(super) fn composition(&self, width: usize, max_rows: usize) -> Composition {
+        let (rows, (row, column)) = self.layout(width);
+        let start = row.saturating_sub(max_rows.saturating_sub(1));
+        let rows = rows
+            .into_iter()
+            .skip(start)
+            .take(max_rows)
+            .map(|row| row.text)
+            .collect();
+        Composition {
+            rows,
+            cursor: (row - start, column.min(width.saturating_sub(1))),
+        }
+    }
+
+    fn layout(&self, width: usize) -> (Vec<Line>, (usize, usize)) {
+        let width = width.max(1);
+        let mut rows = Vec::new();
+        let mut line = Line::new(0);
+        let mut caret = (0, 0);
+        for (byte, grapheme) in self.value.text.grapheme_indices(true) {
+            let span = if grapheme == "\t" {
+                4 - line.width % 4
+            } else {
+                grapheme.width()
+            };
+            if grapheme != "\n" && line.width > 0 && line.width + span > width {
+                rows.push(std::mem::replace(&mut line, Line::new(byte)));
+            }
+            if byte == self.value.cursor {
+                caret = (rows.len(), line.width);
+            }
+            if grapheme == "\n" {
+                rows.push(std::mem::replace(&mut line, Line::new(byte + 1)));
+                continue;
+            }
+            if grapheme == "\t" {
+                line.text.push_str(&" ".repeat(span));
+            } else {
+                line.text.push_str(grapheme);
+            }
+            line.width += span;
+            line.points.push((line.width, byte + grapheme.len()));
+        }
+        if self.value.cursor == self.value.text.len() {
+            caret = (rows.len(), line.width);
+        }
+        rows.push(line);
+        (rows, caret)
+    }
+}
+
+struct Line {
+    start: usize,
+    text: String,
+    width: usize,
+    points: Vec<(usize, usize)>,
+}
+
+impl Line {
+    fn new(start: usize) -> Self {
+        Self {
+            start,
+            text: String::new(),
+            width: 0,
+            points: Vec::new(),
+        }
+    }
+}
+
+fn push_revision(list: &mut VecDeque<Revision>, revision: Revision) {
+    list.push_back(revision);
+    while list.len() > 64
+        || list.iter().map(|entry| entry.text.len()).sum::<usize>() > 2 * 1024 * 1024
+    {
+        list.pop_front();
+    }
+}
+
+fn previous(value: &str, at: usize) -> usize {
+    value
+        .grapheme_indices(true)
+        .take_while(|(index, _)| *index < at)
+        .last()
+        .map_or(0, |(index, _)| index)
+}
+
+fn next(value: &str, at: usize) -> usize {
+    value
+        .grapheme_indices(true)
+        .find(|(index, _)| *index > at)
+        .map_or(value.len(), |(index, _)| index)
+}
+
+fn boundary_at_or_after(value: &str, at: usize) -> usize {
+    value
+        .grapheme_indices(true)
+        .find(|(index, _)| *index >= at)
+        .map_or(value.len(), |(index, _)| index)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edits_complete_graphemes_in_the_middle() {
+        let mut edit = Editor::default();
+        edit.insert("x👩🏽‍💻z");
+        edit.left();
+        edit.backspace();
+        edit.insert("e\u{301}");
+        assert_eq!(edit.text(), "xe\u{301}z");
+        edit.undo();
+        assert_eq!(edit.text(), "xz");
+        edit.redo();
+        assert_eq!(edit.text(), "xe\u{301}z");
+    }
+
+    #[test]
+    fn history_round_trip_preserves_draft_and_wrapped_movement() {
+        let mut edit = Editor::default();
+        edit.remember("first");
+        edit.insert("ab界\ncd");
+        edit.history_previous();
+        assert_eq!(edit.text(), "first");
+        edit.history_next();
+        assert!(edit.vertical(-1, 8));
+        edit.insert("x");
+        assert_eq!(edit.text(), "abx界\ncd");
+    }
+}

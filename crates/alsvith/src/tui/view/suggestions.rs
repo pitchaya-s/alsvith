@@ -1,0 +1,67 @@
+use alsvith_local::config::presentation::CommandSuggestions;
+use ratatui::{
+    style::Modifier,
+    text::{Line, Span},
+};
+
+use super::{Palette, clipped, inline};
+use crate::tui::commands::CommandMenu;
+
+pub(super) fn rows(
+    menu: &CommandMenu<'_>,
+    settings: &CommandSuggestions,
+    room: usize,
+    width: usize,
+    palette: Palette,
+) -> Vec<Line<'static>> {
+    if room == 0 || width == 0 {
+        return Vec::new();
+    }
+    if menu.rows.is_empty() {
+        return if settings.empty_text.is_empty() {
+            Vec::new()
+        } else {
+            vec![Line::styled(
+                clipped(&settings.empty_text, width),
+                palette.quiet(),
+            )]
+        };
+    }
+
+    let total = menu.rows.len();
+    let visible = total.min(usize::from(settings.max_rows.max(1))).min(room);
+    let show_position = visible < total && room > 1;
+    let visible = visible.min(room - usize::from(show_position));
+    let start = menu.selected.saturating_sub(visible - 1);
+    let window = &menu.rows[start..start + visible];
+    let name_width = window
+        .iter()
+        .map(|command| command.name.len() + 1)
+        .max()
+        .unwrap_or_default()
+        .min(if width >= 30 { width / 2 } else { width });
+    let mut rows = Vec::with_capacity(visible + usize::from(show_position));
+    for (index, command) in window.iter().enumerate() {
+        let name = clipped(&format!("/{}", command.name), name_width);
+        let style = if start + index == menu.selected {
+            palette.heading().add_modifier(Modifier::REVERSED)
+        } else {
+            palette.heading()
+        };
+        let padding = name_width - name.len() + 2;
+        let mut spans = vec![Span::styled(name, style)];
+        if width > name_width + 2 {
+            spans.push(Span::raw(" ".repeat(padding)));
+            spans.push(Span::styled(
+                clipped(&inline(command.label), width - name_width - 2),
+                palette.quiet(),
+            ));
+        }
+        rows.push(Line::from(spans));
+    }
+    if show_position {
+        let position = format!("{}/{total}", menu.selected + 1);
+        rows.push(Line::styled(clipped(&position, width), palette.quiet()));
+    }
+    rows
+}

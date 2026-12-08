@@ -1,0 +1,410 @@
+local function view_keys()
+  return {
+    up = { action = "view.scroll", args = { direction = "previous" } },
+    down = "view.scroll",
+    pageup = { action = "view.scroll", args = { direction = "previous", steps = 10 } },
+    pagedown = { action = "view.scroll", args = { steps = 10 } },
+    wheelup = { action = "view.scroll", args = { direction = "previous", steps = 3 } },
+    wheeldown = { action = "view.scroll", args = { steps = 3 } },
+    escape = "view.dismiss",
+  }
+end
+
+local review_keys = view_keys()
+review_keys["ctrl+y"] = "review.approve"
+review_keys["ctrl+r"] = "review.remember"
+review_keys["ctrl+n"] = "review.decline"
+local detail_keys = view_keys()
+detail_keys.f3 = "panel.focus"
+local question_keys = view_keys()
+question_keys.up = { action = "question.move", args = { direction = "previous" } }
+question_keys.down = "question.move"
+question_keys.enter = "question.accept"
+question_keys.tab = "question.mode"
+question_keys["shift+tab"] = "question.previous"
+question_keys.space = "question.toggle"
+question_keys["ctrl+j"] = "question.newline"
+question_keys["ctrl+n"] = "question.skip"
+local plan_keys = view_keys()
+plan_keys.f3 = "panel.focus"
+plan_keys["ctrl+y"] = "plan.apply"
+plan_keys["ctrl+n"] = "plan.discard"
+plan_keys.r = "plan.revise"
+plan_keys.enter = "plan.submit_revision"
+plan_keys["ctrl+j"] = "editor.newline"
+plan_keys["ctrl+z"] = "editor.undo"
+plan_keys["alt+z"] = "editor.redo"
+
+return {
+  ui = {
+    theme = "terminal",
+    layout = "conversation",
+    input = "standard",
+    mouse = true,
+    reading_width = alsvith.null,
+    composer_lines = 7,
+    picker = { sort_by = "relevance", placement = "fullscreen" },
+    reviews = { auto_open = "local" },
+    questions = { auto_open = "local" },
+    status = {
+      left = { "policy", "archive", "imported", "workspace", "profile" },
+      center = { "run" },
+      right = { "model", "effort", "context", "tasks" },
+    },
+    keys = {
+      global = {
+        f1 = "commands.open",
+        f2 = "review.open",
+        f3 = "panel.focus",
+        f4 = "question.open",
+        ["ctrl+p"] = "commands.open",
+        ["ctrl+r"] = "history.open",
+        ["ctrl+t"] = "tasks.open",
+        ["alt+up"] = "history.previous",
+        ["alt+down"] = "history.next",
+        ["ctrl+z"] = "editor.undo",
+        ["alt+z"] = "editor.redo",
+        ["shift+enter"] = "editor.newline",
+        ["ctrl+j"] = "editor.newline",
+        ["alt+e"] = "editor.external",
+        ["alt+y"] = "transcript.copy",
+        rightclick = "transcript.copy",
+        tab = "policy.cycle",
+        ["ctrl+space"] = "editor.complete_or_focus",
+        wheelup = "transcript.scroll_up",
+        wheeldown = "transcript.scroll_down",
+        pageup = "transcript.page_up",
+        pagedown = "transcript.page_down",
+        ["alt+pageup"] = "transcript.older_page",
+        ["alt+pagedown"] = "transcript.newer_page",
+        ["ctrl+end"] = "transcript.follow",
+      },
+      insert = {
+        enter = "editor.submit",
+      },
+      suggestions = {
+        up = "suggestions.previous",
+        down = "suggestions.next",
+        pageup = "suggestions.page_previous",
+        pagedown = "suggestions.page_next",
+        escape = "suggestions.dismiss",
+      },
+      picker = {
+        f3 = "panel.focus",
+        up = { action = "picker.move", args = { direction = "previous" } },
+        down = "picker.move",
+        pageup = { action = "picker.move", args = { direction = "previous", steps = 8 } },
+        pagedown = { action = "picker.move", args = { steps = 8 } },
+        wheelup = { action = "picker.move", args = { direction = "previous" } },
+        wheeldown = "picker.move",
+        escape = "picker.dismiss",
+        enter = "picker.accept",
+        tab = "picker.accept",
+        backspace = "picker.delete_query_char",
+        ["ctrl+u"] = "picker.clear_query",
+      },
+      pickers = {
+        workspaces = { tab = "none" },
+        sessions = { ["ctrl+e"] = "picker.organize" },
+        branches = { ["ctrl+e"] = "picker.organize" },
+        tasks = { ["ctrl+x"] = "picker.cancel" },
+        queue = { ["ctrl+x"] = "picker.cancel" },
+        grants = { ["ctrl+x"] = "picker.cancel" },
+        checkpoints = { ["ctrl+t"] = "picker.toggle" },
+        tools = { space = "picker.toggle" },
+        mcp = { space = "picker.toggle", ["ctrl+e"] = "picker.edit", ["ctrl+r"] = "picker.reconnect" },
+        skills = { space = "picker.toggle", ["ctrl+e"] = "picker.edit" },
+      },
+      review = review_keys,
+      question = question_keys,
+      plan = plan_keys,
+      organization = {
+        escape = "view.dismiss",
+        enter = "organization.save",
+        tab = "organization.next",
+        ["shift+tab"] = "organization.previous",
+        space = "organization.toggle_archive",
+      },
+      detail = detail_keys,
+      normal = {
+        enter = "editor.submit",
+      },
+      transcript = {
+        enter = "transcript.toggle",
+        space = "transcript.toggle",
+        j = "transcript.next",
+        down = "transcript.next",
+        k = "transcript.previous",
+        up = "transcript.previous",
+        g = "transcript.first",
+        home = "transcript.first",
+        ["end"] = "transcript.follow",
+        o = "transcript.open_source",
+        y = "transcript.copy",
+      },
+    },
+    actions = {
+      new = {
+        action = "session.new",
+        label = "Start a conversation",
+      },
+      sessions = {
+        action = "sessions.open",
+        label = "Search or resume sessions",
+      },
+      archives = {
+        action = "sessions.open",
+        label = "Find archived conversations",
+        args = { archive = "archived" },
+      },
+      organize = {
+        action = "session.organize",
+        label = "Edit the conversation title, folder and tags",
+      },
+      rename = {
+        action = "session.rename",
+        label = "Rename the conversation",
+      },
+      archive = {
+        action = "session.archive",
+        label = "Archive the conversation",
+      },
+      unarchive = {
+        action = "session.unarchive",
+        label = "Return the conversation to active lists",
+      },
+      resume = {
+        action = "session.resume",
+        label = "Resume by session ID",
+        takes_argument = true,
+      },
+      export = {
+        action = "session.export",
+        label = "Save conversation text and details to a new bundle file",
+        takes_argument = true,
+      },
+      import = {
+        action = "session.import",
+        label = "Open a conversation bundle with the current settings",
+        takes_argument = true,
+      },
+      branch = {
+        action = "session.branch",
+        label = "Branch the current conversation",
+      },
+      fork = {
+        action = "session.fork",
+        label = "Branch before an earlier turn and edit its prompt",
+      },
+      rewind = {
+        action = "session.rewind",
+        label = "Review undoing saved workspace edits from an earlier turn",
+        args = { sort_by = "source_order" },
+      },
+      ["rewind-all"] = {
+        action = "session.rewind",
+        label = "Review rewinding the conversation and saved workspace edits together",
+        args = { sort_by = "source_order", include_conversation = true },
+      },
+      redo = {
+        action = "session.redo",
+        label = "Review restoring the latest rewind",
+      },
+      ["rewind-chat"] = {
+        action = "session.timeline",
+        label = "Rewind this conversation to an earlier prompt",
+        args = { conversation = "turns", sort_by = "source_order", stage_prompt = true },
+      },
+      timeline = {
+        action = "session.timeline",
+        label = "Browse earlier views of this conversation",
+        args = { conversation = "saved", sort_by = "source_order" },
+      },
+      branches = {
+        action = "session.branches",
+        label = "Browse related conversations",
+        args = { sort_by = "source_order" },
+      },
+      provider = {
+        action = "provider.open",
+        label = "Switch or connect a model provider",
+      },
+      model = {
+        action = "model.open",
+        label = "Switch models or enter a model ID",
+      },
+      effort = {
+        action = "effort.open",
+        label = "Set reasoning effort",
+      },
+      layout = {
+        action = "layout.open",
+        label = "Choose a terminal layout",
+      },
+      profile = {
+        action = "profile.open",
+        label = "Load a profile",
+      },
+      agents = {
+        action = "agents.open",
+        args = { profile_first = true },
+        label = "Choose an agent",
+        aliases = { "agent" },
+      },
+      policy = {
+        action = "policy.open",
+        label = "Change tool approvals",
+      },
+      tasks = {
+        action = "tasks.open",
+        label = "Inspect concurrent work",
+      },
+      review = {
+        action = "review.open",
+        label = "Review pending tool actions",
+      },
+      grants = {
+        action = "grants.open",
+        label = "Inspect or revoke saved approvals",
+      },
+      edits = {
+        action = "edits.open",
+        label = "Find and restore saved workspace edits",
+      },
+      checkpoint = {
+        action = "checkpoint.save",
+        label = "Save a named workspace checkpoint",
+        takes_argument = true,
+      },
+      checkpoints = {
+        action = "checkpoints.open",
+        label = "Review and restore workspace checkpoints",
+        args = { sort_by = "source_order" },
+      },
+      questions = {
+        action = "question.open",
+        label = "Answer pending model questions",
+      },
+      queue = {
+        action = "queue.open",
+        label = "Inspect, withdraw, or start queued requests",
+      },
+      steer = {
+        action = "session.steer",
+        label = "Send a correction to the running turn",
+      },
+      plan = {
+        action = "session.plan",
+        label = "Plan a task with read-only tools",
+        takes_argument = true,
+      },
+      plans = {
+        action = "plan.open",
+        label = "Inspect, revise or approve a saved plan",
+      },
+      background = {
+        action = "editor.submit",
+        args = { delivery = "background" },
+        label = "Send a turn to the supervisor",
+        takes_argument = true,
+      },
+      pause = {
+        action = "session.pause",
+        label = "Pause at the next execution boundary",
+      },
+      continue = {
+        action = "session.continue",
+        label = "Resume the paused turn",
+      },
+      context = {
+        action = "context.open",
+        label = "Inspect context and sources",
+      },
+      compact = {
+        action = "context.compact",
+        label = "Summarize earlier conversation context",
+      },
+      tools = {
+        action = "tools.open",
+        label = "Inspect tools and permission decisions",
+      },
+      mcps = {
+        action = "mcp.open",
+        label = "Manage MCP connections for this session",
+      },
+      skills = {
+        action = "skills.open",
+        label = "Browse installed skills",
+      },
+      skill = {
+        action = "skill.use",
+        label = "Apply a skill to the next turn",
+        takes_argument = true,
+      },
+      workspace = {
+        action = "workspace.open",
+        label = "Select a folder and workspace sharing",
+      },
+      attach = {
+        action = "source.attach",
+        label = "Attach a workspace text file",
+      },
+      ["clear-attachments"] = {
+        action = "source.clear",
+        label = "Clear selected attachments",
+      },
+      history = {
+        action = "history.open",
+        label = "Search prompt history",
+      },
+      reload = {
+        action = "config.reload",
+        label = "Apply validated settings",
+      },
+      quit = {
+        action = "application.quit",
+        label = "Exit the terminal",
+      },
+      commands = {
+        action = "commands.open",
+        label = "Open command palette",
+      },
+      edit = {
+        action = "editor.external",
+        label = "Edit the draft in your external editor",
+      },
+      copy = {
+        action = "transcript.copy",
+        label = "Copy the selected transcript entry",
+      },
+      memory = {
+        action = "memory.open",
+        label = "Open scoped local notes",
+      },
+      remember = {
+        action = "memory.save",
+        label = "Save a note as title | content",
+        takes_argument = true,
+      },
+    },
+    hooks = {
+      {
+        on = "run_completed",
+        visibility = "background",
+        effect = {
+          kind = "notice",
+          text = "Finished in background",
+        },
+      },
+    },
+  },
+  themes = {
+    terminal = {
+      accent = "#86D4C2",
+      warning = "#F1C27B",
+      success = "#8FD3A2",
+      composer_background = "#202B38",
+      composer_foreground = "#E7EDF5",
+    },
+  },
+}

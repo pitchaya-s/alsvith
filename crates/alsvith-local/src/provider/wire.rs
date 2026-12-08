@@ -1,0 +1,350 @@
+use std::collections::BTreeMap;
+
+use alsvith_core::{
+    Call, Completion, Inference, MAX_REASONING_SUMMARY_BYTES, ModelContextOverflow, ModelDelta,
+    ModelReply, Usage,
+};
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+
+use crate::config::{ProviderConfig, ProviderKind, StructuredOutputMode};
+
+mod anthropic;
+mod chat;
+mod gemini;
+mod output;
+mod rejection;
+mod responses;
+mod sampling;
+
+pub(super) use rejection::context_overflow;
+pub(super) use responses::completed_responses;
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum Protocol {
+    Responses,
+    ChatCompletions,
+    Messages,
+    GenerateContent,
+}
+
+impl From<ProviderKind> for Protocol {
+    fn from(kind: ProviderKind) -> Self {
+        match kind {
+            ProviderKind::OpenaiResponses | ProviderKind::ChatgptOauth => Self::Responses,
+            ProviderKind::OpenaiCompatible | ProviderKind::Openrouter => Self::ChatCompletions,
+            ProviderKind::Anthropic => Self::Messages,
+            ProviderKind::Gemini => Self::GenerateContent,
+        }
+    }
+}
+
+pub(super) fn request(
+    config: &ProviderConfig,
+    inference: Inference<'_>,
+) -> Result<(String, Value)> {
+    config.validate_effort(inference.effort)?;
+    let protocol = Protocol::from(config.kind);
+    let model = &config.model;
+    let (route, mut body) = match protocol {
+        Protocol::Responses => ("responses".into(), responses::request(config, inference)?),
+        Protocol::ChatCompletions => ("chat/completions".into(), chat::request(model, inference)),
+        Protocol::Messages => (
+            "messages".into(),
+            anthropic::request(model, inference, config.prompt_caching.unwrap_or(true))?,
+        ),
+        Protocol::GenerateContent => (
+            format!(
+                "models/{}:streamGenerateContent",
+                model.trim_start_matches("models/")
+            ),
+            gemini::request(inference),
+        ),
+    };
+    if let Some(schema) = inference.output_schema {
+        match config.structured_mode() {
+            // The caller withholds the schema while a deferred format is still pending.
+            StructuredOutputMode::Auto
+            | StructuredOutputMode::Schema
+            | StructuredOutputMode::Final => output::apply(protocol, &mut body, schema),
+            StructuredOutputMode::JsonObject => {
+                body["response_format"] = json!({"type":"json_object"});
+            }
+        }
+    }
+    if config.stream_usage {
+        body["stream_options"] = json!({"include_usage":true});
+    }
+    sampling::apply(protocol, &mut body, &config.sampling);
+    if !inference.effort.is_default() {
+        let effort = inference.effort.as_str();
+        match config.kind {
+            ProviderKind::OpenaiResponses
+            | ProviderKind::ChatgptOauth
+            | ProviderKind::Openrouter => {
+                body["reasoning"] = json!({ "effort": effort });
+            }
+            ProviderKind::OpenaiCompatible => body["reasoning_effort"] = json!(effort),
+            ProviderKind::Anthropic => {
+                body["output_config"]["effort"] = json!(effort);
+                body["thinking"]["type"] = json!("adaptive");
+            }
+            ProviderKind::Gemini => {
+                body["generationConfig"]["thinkingConfig"]["thinkingLevel"] =
+                    json!(effort.to_ascii_uppercase());
+            }
+        }
+    }
+    if let Some(budget) = config.reasoning_token_budget {
+        body["generationConfig"]["thinkingConfig"]["thinkingBudget"] = json!(budget);
+    }
+    if let Some(summary) = config.reasoning_summary.mode() {
+        match protocol {
+            Protocol::Responses => body["reasoning"]["summary"] = json!(summary),
+            Protocol::GenerateContent => {
+                body["generationConfig"]["thinkingConfig"]["includeThoughts"] = json!(true);
+            }
+            Protocol::Messages => {
+                body["thinking"] = json!({"type":"adaptive", "display":"summarized"});
+            }
+            Protocol::ChatCompletions => {}
+        }
+    }
+    Ok((route, body))
+}
+
+fn add_block(messages: &mut Vec<Value>, role: &str, container: &str, block: Value) {
+    if let Some(blocks) = messages
+        .last_mut()
+        .filter(|last| last["role"] == role)
+        .and_then(|last| last[container].as_array_mut())
+    {
+        blocks.push(block);
+    } else {
+        let mut message = json!({"role":role});
+        message[container] = json!([block]);
+        messages.push(message);
+    }
+}
+
+fn result_text(result: &alsvith_core::ToolResult) -> String {
+    json!({"status":result.status, "output":result.content, "source":result.source}).to_string()
+}
+
+#[derive(Default)]
+struct PartialCall {
+    id: String,
+    name: String,
+    arguments: String,
+    initial: Option<Value>,
+    closed: bool,
+}
+
+impl PartialCall {
+    fn progress(&self, index: u64, emit: &mut impl FnMut(ModelDelta<'_>)) {
+        emit(ModelDelta::ToolCallProgress {
+            index,
+            name: &self.name,
+            argument_bytes: self.arguments.len(),
+        });
+    }
+}
+
+pub(super) struct Decoder {
+    protocol: Protocol,
+    structured: bool,
+    response: Completion,
+    reasoning_summary: String,
+    summary_part: Option<(u64, u64)>,
+    anthropic_content: anthropic::Content,
+    partial: BTreeMap<u64, PartialCall>,
+    stop: Option<String>,
+    terminal_frame: bool,
+    input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+    thought_tokens: Option<u64>,
+    cache_read_tokens: Option<u64>,
+    cache_write_tokens: Option<u64>,
+    output_started: bool,
+}
+
+impl Decoder {
+    pub(super) fn new(kind: ProviderKind, structured: bool) -> Self {
+        Self {
+            protocol: kind.into(),
+            structured,
+            response: Completion::default(),
+            reasoning_summary: String::new(),
+            summary_part: None,
+            anthropic_content: anthropic::Content::default(),
+            partial: BTreeMap::new(),
+            stop: None,
+            terminal_frame: false,
+            input_tokens: None,
+            output_tokens: None,
+            thought_tokens: None,
+            cache_read_tokens: None,
+            cache_write_tokens: None,
+            output_started: false,
+        }
+    }
+
+    pub(super) fn done(&mut self) {
+        if self.protocol == Protocol::ChatCompletions {
+            self.terminal_frame = true;
+        }
+    }
+
+    pub(super) fn can_finish(&self) -> bool {
+        self.terminal_frame
+    }
+
+    /// Whether the stream has produced no text, summary or tool call so far.
+    pub(super) fn silent(&self) -> bool {
+        !self.output_started
+            && self.partial.is_empty()
+            && self.response.calls.is_empty()
+            && self.stop.is_none()
+    }
+
+    pub(super) fn push(
+        &mut self,
+        value: &Value,
+        mut emit: impl FnMut(ModelDelta<'_>),
+    ) -> Result<()> {
+        if let Some(error) = rejection::stream_error(value) {
+            if context_overflow(self.protocol, error) {
+                ensure!(
+                    !self.output_started
+                        && self.partial.is_empty()
+                        && self.response.calls.is_empty(),
+                    "model reported context overflow after starting its response"
+                );
+                return Err(ModelContextOverflow.into());
+            }
+            bail!("model stream returned an error");
+        }
+        match self.protocol {
+            Protocol::Responses => self.push_responses(value, &mut emit)?,
+            Protocol::ChatCompletions => self.push_chat(value, &mut emit)?,
+            Protocol::Messages => self.push_anthropic(value, &mut emit)?,
+            Protocol::GenerateContent => self.push_gemini(value, &mut emit)?,
+        }
+        ensure!(
+            self.response.text.len() <= 256 * 1024 && self.partial.len() <= 128,
+            "model output exceeds limits"
+        );
+        Ok(())
+    }
+
+    fn text(&mut self, text: &str, emit: &mut impl FnMut(ModelDelta<'_>)) {
+        self.output_started |= !text.is_empty();
+        self.response.text.push_str(text);
+        emit(ModelDelta::Text(text));
+    }
+
+    fn summary(&mut self, text: &str, emit: &mut impl FnMut(ModelDelta<'_>)) {
+        let summary = append_summary(&mut self.reasoning_summary, text);
+        if !summary.is_empty() {
+            self.output_started = true;
+            emit(ModelDelta::ReasoningSummary(summary));
+        }
+    }
+
+    pub(super) fn finish(mut self) -> Result<ModelReply> {
+        let valid = match self.protocol {
+            Protocol::Responses => responses::is_complete(&self),
+            Protocol::ChatCompletions => chat::is_complete(&self),
+            Protocol::Messages => anthropic::is_complete(&self),
+            Protocol::GenerateContent => gemini::is_complete(&self),
+        };
+        if !valid {
+            bail!(match self.stop.as_deref() {
+                Some("length" | "max_tokens" | "MAX_TOKENS") => {
+                    "model used its output token budget before completing".to_owned()
+                }
+                // A provider's own reason helps only when it is a plain identifier.
+                Some(reason)
+                    if !reason.is_empty()
+                        && reason.len() <= 40
+                        && reason
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_') =>
+                {
+                    format!(
+                        "model stream ended without a supported complete response (stop reason: {reason})"
+                    )
+                }
+                _ => "model stream ended without a supported complete response".to_owned(),
+            });
+        }
+        for (_, call) in self.partial {
+            ensure!(
+                !call.id.is_empty() && !call.name.is_empty(),
+                "incomplete model tool call"
+            );
+            let arguments = if call.arguments.is_empty() {
+                call.initial.unwrap_or_else(|| json!({}))
+            } else {
+                parse_args(&call.arguments)?
+            };
+            self.response.calls.push(Call {
+                id: call.id,
+                name: call.name,
+                arguments,
+                continuation: None,
+            });
+        }
+        if self.protocol == Protocol::Messages
+            && let Some(call) = self.response.calls.first_mut()
+        {
+            call.continuation = self.anthropic_content.continuation()?;
+        }
+        let output_tokens = self
+            .output_tokens
+            .or_else(|| self.thought_tokens.map(|_| 0))
+            .map(|tokens| tokens.saturating_add(self.thought_tokens.unwrap_or_default()));
+        if let (Some(input_tokens), Some(output_tokens)) = (self.input_tokens, output_tokens) {
+            let cache_read_tokens = self.cache_read_tokens.unwrap_or_default();
+            let cache_write_tokens = self.cache_write_tokens.unwrap_or_default();
+            let input_tokens = if self.protocol == Protocol::Messages {
+                input_tokens
+                    .saturating_add(cache_read_tokens)
+                    .saturating_add(cache_write_tokens)
+            } else {
+                input_tokens
+            };
+            self.response.usage = Some(Usage {
+                input_tokens,
+                output_tokens,
+                cache_read_tokens,
+                cache_write_tokens,
+            });
+        }
+        Ok(ModelReply {
+            completion: self.response,
+            reasoning_summary: self.reasoning_summary,
+        })
+    }
+}
+
+fn append_summary<'a>(summary: &mut String, text: &'a str) -> &'a str {
+    let available = MAX_REASONING_SUMMARY_BYTES.saturating_sub(summary.len());
+    let fragment = &text[..text.floor_char_boundary(available)];
+    summary.push_str(fragment);
+    fragment
+}
+
+fn required<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
+    value[key]
+        .as_str()
+        .with_context(|| format!("model stream omitted {key}"))
+}
+
+fn parse_args(text: &str) -> Result<Value> {
+    serde_json::from_str(text)
+        .map_err(|_| anyhow::anyhow!("model returned invalid tool argument JSON"))
+}

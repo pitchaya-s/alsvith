@@ -1,0 +1,424 @@
+use alsvith_local::engine::Invocation;
+use alsvith_local::session::Scheduling;
+use crossterm::event::{
+    KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use ratatui::layout::Position;
+
+use crate::safe_text;
+
+use super::{Controller, Modal, Page};
+use crate::tui::{
+    composer::Editor,
+    keys::{self, Focus},
+    picker::{Kind, Selection},
+};
+
+impl Controller {
+    pub(crate) fn paste(&mut self, text: &str) {
+        let clean = safe_text(&text.replace("\r\n", "\n").replace('\r', "\n"));
+        if let Some(modal) = &mut self.modal {
+            if let Modal::Organization(page) = modal {
+                page.paste(&clean);
+                return;
+            }
+            if let Modal::Question(page) = modal
+                && !page.sending
+                && let Some(form) = &mut page.form
+            {
+                form.insert(&clean);
+            }
+            return;
+        }
+        if self.page_has_focus() {
+            if let Some(Page::Plan(page)) = self.page.as_mut() {
+                page.paste(&clean);
+                return;
+            }
+            if let Some(Page::Pick(picker)) = self.page.as_mut() {
+                let line = clean.lines().next().unwrap_or("");
+                let room = 240usize.saturating_sub(picker.query.len());
+                picker
+                    .query
+                    .push_str(&line[..line.floor_char_boundary(room.min(line.len()))]);
+                self.query_changed();
+            }
+        } else {
+            let session = self.session_mut();
+            session.focus = Focus::Editor;
+            session.editor.insert(&clean);
+            session.command_cursor.sync(&session.editor);
+        }
+    }
+
+    pub(crate) fn mouse(&mut self, mouse: MouseEvent) -> Option<bool> {
+        if !self.mouse_enabled() {
+            return None;
+        }
+        let position = Position::new(mouse.column, mouse.row);
+        let click =
+            mouse.modifiers.is_empty() && mouse.kind == MouseEventKind::Down(MouseButton::Left);
+        if click
+            && self.page.is_none()
+            && self.modal.is_none()
+            && let Some(view) = self.viewports()
+            && let Some(shortcut) = view
+                .shortcuts
+                .iter()
+                .find(|item| item.area.contains(position))
+        {
+            let name = shortcut.name.clone();
+            self.focus_conversation(Focus::Editor);
+            let quit = self.choose(Selection::Command(name), None);
+            let session = self.session_mut();
+            session.command_cursor.sync(&session.editor);
+            return Some(quit);
+        }
+        if let Some(view) = self.viewports()
+            && let Some(dock) = view.dock
+        {
+            if dock.contains(position) {
+                if click {
+                    self.panel_focused = true;
+                    return Some(false);
+                }
+                return self.panel_mouse(mouse);
+            }
+            let in_transcript = view
+                .transcript
+                .as_ref()
+                .is_some_and(|pane| pane.contains(position));
+            if click {
+                let focus = if view.composer.is_some_and(|pane| pane.contains(position)) {
+                    Focus::Editor
+                } else if in_transcript {
+                    Focus::Transcript
+                } else {
+                    return None;
+                };
+                self.focus_conversation(focus);
+                return Some(false);
+            }
+            if !in_transcript {
+                return None;
+            }
+        } else if self.page_has_focus() {
+            return self.panel_mouse(mouse);
+        }
+        let chord = keys::mouse_chord(mouse)?;
+        if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Right)) {
+            let session = self.session();
+            let settings = &session.engine.config.settings.ui.keys;
+            if keys::binding(&chord, settings, session.focus, session.editor.normal)
+                .is_some_and(|binding| binding.action() == "transcript.copy")
+            {
+                return self.copy_at(mouse.column, mouse.row);
+            }
+        }
+        let quit = self.bound_action(Some(&chord), false)?;
+        let session = self.session_mut();
+        session.command_cursor.sync(&session.editor);
+        Some(quit)
+    }
+
+    fn panel_mouse(&mut self, mouse: MouseEvent) -> Option<bool> {
+        let chord = keys::mouse_chord(mouse)?;
+        if self.modal.is_none() && matches!(self.page, Some(Page::Pick(_))) {
+            self.picker_binding(&chord)
+        } else {
+            self.overlay_binding(&chord, None).then_some(false)
+        }
+    }
+
+    pub(crate) fn key(&mut self, key: KeyEvent, width: u16, height: u16) -> bool {
+        let quit = self.handle_key(key, width, height);
+        let session = self.session_mut();
+        session.command_cursor.sync(&session.editor);
+        quit
+    }
+
+    fn handle_key(&mut self, key: KeyEvent, width: u16, height: u16) -> bool {
+        if key.kind == KeyEventKind::Release {
+            return false;
+        }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('c') {
+            if self.cancel_restore() || self.dismiss_organization() {
+                return false;
+            }
+            if let Some(task) = &self.session().task {
+                task.cancel.cancel();
+            } else if self.modal.is_some() {
+                self.dismiss_modal();
+            } else if self.page.is_some() {
+                self.dismiss();
+            } else if !self.leave_submap() {
+                return self.request_quit();
+            }
+            return false;
+        }
+        if self.page_has_focus() {
+            if matches!(self.modal, Some(Modal::Organization(_))) {
+                self.organization_key(key, width, height);
+                return false;
+            }
+            if matches!(self.modal, Some(Modal::Question(_))) {
+                self.question_key(key, width, height);
+                return false;
+            }
+            if self.modal.is_none() && matches!(self.page, Some(Page::Pick(_))) {
+                return self.picker_key(key);
+            }
+            if self.modal.is_none() && matches!(self.page, Some(Page::Plan(_))) {
+                let press = (key.kind == KeyEventKind::Press).then_some((width, height));
+                self.plan_key(key, press, width);
+                return false;
+            }
+            if let Some(chord) = keys::chord(key) {
+                let press = (key.kind == KeyEventKind::Press).then_some((width, height));
+                self.overlay_binding(&chord, press);
+            }
+            return false;
+        }
+        if ctrl && key.code == KeyCode::Char('d') {
+            return self.request_quit();
+        }
+        if let Some(quit) = self.bound_action(keys::chord(key).as_deref(), key.code == KeyCode::Esc)
+        {
+            return quit;
+        }
+        let session = self.session();
+        let editor_width = self
+            .viewports()
+            .and_then(|view| view.editor_width())
+            .unwrap_or_else(|| {
+                let available = width.saturating_sub(2);
+                let limit = session.engine.config.settings.ui.reading_width;
+                usize::from(available.min(limit.unwrap_or(available)).max(1))
+            });
+        if self.session().focus != Focus::Editor {
+            if key.code == KeyCode::Esc {
+                self.session_mut().focus = Focus::Editor;
+            }
+            return false;
+        }
+        self.editor_key(key, editor_width);
+        false
+    }
+
+    fn bound_action(&mut self, chord: Option<&str>, escape: bool) -> Option<bool> {
+        if let Some(quit) = self.submap_binding(chord, escape) {
+            return Some(quit);
+        }
+        let chord = chord?;
+        if self.command_menu_key(chord) {
+            return Some(false);
+        }
+        let session = self.session();
+        let action = keys::binding(
+            chord,
+            &session.engine.config.settings.ui.keys,
+            session.focus,
+            session.editor.normal,
+        )?
+        .to_owned();
+        Some(self.action(action.action(), action.args(), ""))
+    }
+
+    pub(super) fn editor_key(&mut self, key: KeyEvent, width: usize) {
+        let session = self.session_mut();
+        let vim = session.engine.config.settings.ui.input == "vim";
+        edit_key(&mut session.editor, key, width, vim);
+    }
+
+    pub(super) fn choose(
+        &mut self,
+        choice: Selection,
+        completion: Option<std::ops::Range<usize>>,
+    ) -> bool {
+        match choice {
+            Selection::Command(name)
+                if completion.is_some()
+                    || self
+                        .session()
+                        .engine
+                        .config
+                        .settings
+                        .ui
+                        .action_binding(&name)
+                        .is_some_and(|binding| binding.takes_argument) =>
+            {
+                if let Some(range) = completion {
+                    self.replace_command(range, &name);
+                } else {
+                    self.session_mut().editor.set(format!("/{name} "));
+                }
+            }
+            Selection::Command(name) => return self.slash(&name, ""),
+            Selection::Task(id) | Selection::Session(id) => self.open_session(id),
+            Selection::Fork(sequence) => self.branch(Some(sequence)),
+            Selection::Rewind {
+                before,
+                conversation,
+                stage_prompt,
+            } => self.open_restore(
+                alsvith_local::workspace::RestoreTarget::Before {
+                    before,
+                    conversation,
+                },
+                stage_prompt,
+            ),
+            Selection::ActivityTask(task) => self.open_activity_task(task, None),
+            Selection::ObserveTask(task) => self.open_session(task.session_id),
+            Selection::Review(target) => self.open_review(target, None),
+            Selection::Grant(grant) => self.inspect_grant(grant),
+            Selection::Edit(edit) => self.open_saved_edit(edit),
+            Selection::Checkpoint(id) => self.select_checkpoint(id),
+            Selection::Conversation(target) => self.select_conversation(target),
+            Selection::Question(target) => self.open_question(target),
+            Selection::Plan(_) => return false,
+            Selection::SearchResult { session, sequence } => {
+                self.open_session_at(session, Some(sequence))
+            }
+            Selection::RunQueue => self.start_queue(),
+            Selection::RecoverRequest(receipt) => self.recover_turn(receipt),
+            Selection::RetrySave => self.retry_admission(),
+            Selection::Request(receipt) => self.inspect_request(&receipt),
+            Selection::Draft(text) => {
+                self.session_mut().editor.set(text);
+                self.session_mut().focus = Focus::Editor;
+            }
+            Selection::Profile(profile) => self.select_profile(&profile),
+            Selection::Agent { name, .. } => self.select_agent(&name),
+            Selection::Policy(policy) => self.select_policy(&policy),
+            Selection::Effort(level) => self.select_effort(level),
+            Selection::Layout(name) => self.select_layout(name),
+            Selection::Provider(id) => self.select_provider(&id),
+            Selection::ConnectProvider => self.connect_provider(),
+            Selection::Model { id, window } => self.select_model(&id, window),
+            Selection::Workspace { path, share } => self.select_workspace(path, share),
+            Selection::Tool(name) => self.inspect_tool(&name),
+            Selection::McpServer(name) => self.inspect_mcp(&name),
+            Selection::Skill {
+                selector, enabled, ..
+            } => {
+                if enabled {
+                    self.prepare_skill(&selector);
+                } else {
+                    self.set_notice("Open /skills and press Space to enable this skill".into());
+                }
+            }
+            Selection::SkillGroup { name, enabled } => {
+                if enabled {
+                    self.prepare_skill(&format!("@{name}"));
+                } else {
+                    self.set_notice(format!("Open /skills and press Space to enable @{name}"));
+                }
+            }
+            Selection::Attachment(path) => {
+                if let Some(range) = completion {
+                    self.session_mut().editor.replace(range, "");
+                }
+                self.attach(path);
+            }
+        }
+        false
+    }
+
+    pub(super) fn complete(&mut self) -> bool {
+        if self.complete_command_suggestion(false) {
+            return true;
+        }
+        let editor = &self.session().editor;
+        if let Some((range, query)) = editor.slash_word() {
+            self.open_picker(Kind::Commands, query.to_owned(), Some(range), None, None);
+            return true;
+        }
+        let Some((range, word)) = editor.completion_word() else {
+            return false;
+        };
+        let query = word[1..].to_owned();
+        self.open_picker(Kind::Files, query, Some(range), None, None);
+        true
+    }
+
+    pub(super) fn submit_editor(&mut self, scheduling: Scheduling) -> bool {
+        if self.session().editor.text().trim().is_empty() || self.complete_command_suggestion(true)
+        {
+            return false;
+        }
+        let text = self.session_mut().editor.take();
+        if let Some(slash) = text.strip_prefix('/') {
+            let (name, args) = slash.split_once(char::is_whitespace).unwrap_or((slash, ""));
+            return self.slash(name, args.trim_start());
+        }
+        self.queue_or_start(Invocation {
+            prompt: text,
+            scheduling,
+            ..Invocation::default()
+        });
+        false
+    }
+}
+
+pub(super) fn edit_key(editor: &mut Editor, key: KeyEvent, width: usize, vim: bool) {
+    let control = key
+        .modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+    if vim && editor.normal {
+        match key.code {
+            KeyCode::Char('i') => editor.normal = false,
+            KeyCode::Char('a') => {
+                editor.right();
+                editor.normal = false;
+            }
+            KeyCode::Char('h') | KeyCode::Left => editor.left(),
+            KeyCode::Char('l') | KeyCode::Right => editor.right(),
+            KeyCode::Char('j') | KeyCode::Down => {
+                editor.vertical(1, width);
+            }
+            KeyCode::Char('k') | KeyCode::Up => {
+                editor.vertical(-1, width);
+            }
+            KeyCode::Char('b') => editor.word_left(),
+            KeyCode::Char('w') => editor.word_right(),
+            KeyCode::Char('0') | KeyCode::Home => editor.home(),
+            KeyCode::Char('$') | KeyCode::End => editor.end(),
+            KeyCode::Char('x') | KeyCode::Delete => editor.delete(),
+            KeyCode::Char('u') => editor.undo(),
+            KeyCode::Char('/') => {
+                editor.normal = false;
+                editor.insert("/");
+            }
+            _ => {}
+        }
+        return;
+    }
+    match key.code {
+        KeyCode::Esc if vim => editor.normal = true,
+        KeyCode::Char('a') if control => editor.home(),
+        KeyCode::Char('e') if control => editor.end(),
+        KeyCode::Left if control => editor.word_left(),
+        KeyCode::Right if control => editor.word_right(),
+        KeyCode::Left => editor.left(),
+        KeyCode::Right => editor.right(),
+        KeyCode::Up => {
+            if !editor.vertical(-1, width) {
+                editor.history_previous();
+            }
+        }
+        KeyCode::Down => {
+            if !editor.vertical(1, width) {
+                editor.history_next();
+            }
+        }
+        KeyCode::Home => editor.home(),
+        KeyCode::End => editor.end(),
+        KeyCode::Delete => editor.delete(),
+        KeyCode::Backspace => editor.backspace(),
+        KeyCode::Char(ch) if !control && !ch.is_control() => {
+            editor.insert(&safe_text(ch.encode_utf8(&mut [0; 4])))
+        }
+        _ => {}
+    }
+}

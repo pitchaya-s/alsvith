@@ -1,0 +1,89 @@
+use std::{collections::BTreeMap, sync::OnceLock};
+
+use serde::Deserialize;
+
+use crate::config::lua;
+
+use super::{
+    CommandSuggestions, Component, ComposerPresentation, Labels, Markdown, Presentation, Reasoning,
+    Slot, StatusComponents, Template, ToolRenderer, UserMessage, Welcome,
+};
+
+pub const DEFAULT_PRESENTATION_LUA: &str = include_str!("../../../defaults/presentation.lua");
+
+impl Default for Presentation {
+    fn default() -> Self {
+        #[derive(Deserialize)]
+        struct Defaults {
+            ui: UiDefaults,
+        }
+
+        #[derive(Deserialize)]
+        struct UiDefaults {
+            presentation: BuiltinPresentation,
+        }
+
+        // Read the complete shipped declaration without entering the user override path.
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct BuiltinPresentation {
+            slots: Vec<Slot>,
+            header: Vec<String>,
+            status: StatusComponents,
+            components: BTreeMap<String, Component>,
+            tool_title: Template,
+            labels: Labels,
+            markdown: Markdown,
+            welcome: Welcome,
+            composer: ComposerPresentation,
+            reasoning: Reasoning,
+            user_message: UserMessage,
+            renderers: BTreeMap<String, ToolRenderer>,
+            command_suggestions: CommandSuggestions,
+        }
+
+        static DEFAULT: OnceLock<Presentation> = OnceLock::new();
+        DEFAULT
+            .get_or_init(|| {
+                let defaults: Defaults =
+                    lua::read(DEFAULT_PRESENTATION_LUA, "bundled presentation")
+                        .expect("embedded presentation declaration parses");
+                let BuiltinPresentation {
+                    slots,
+                    header,
+                    status,
+                    components,
+                    tool_title,
+                    labels,
+                    markdown,
+                    welcome,
+                    composer,
+                    reasoning,
+                    user_message,
+                    renderers,
+                    command_suggestions,
+                } = defaults.ui.presentation;
+                let presentation = Self {
+                    slots,
+                    header,
+                    status,
+                    components,
+                    tool_title,
+                    labels,
+                    markdown,
+                    welcome,
+                    composer,
+                    reasoning,
+                    user_message,
+                    renderers,
+                    command_suggestions,
+                    clipboard_toast: Default::default(),
+                };
+                presentation
+                    .validate()
+                    .expect("embedded presentation declaration is valid");
+                presentation
+            })
+            .clone()
+    }
+}
