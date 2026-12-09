@@ -134,7 +134,17 @@ return {
       ["system_prompt_file"] = alsvith.null,
     },
   },
-  ["commands"] = {},
+  ["commands"] = {
+    ["init"] = {
+      ["aliases"] = alsvith.array({}),
+      ["description"] = "Write or update the workspace guide for agents",
+      ["enabled"] = true,
+      ["kind"] = "prompt",
+      ["prompt"] = "Write or update AGENTS.md at the root of this workspace so that an agent new to the project can work in it.\n\nRead the project first: its README, its build and test configuration, and enough of the source to see how it is laid out. Then record what a newcomer cannot find quickly by reading the code:\n\n- what the project is for and how it is laid out\n- the exact commands to build, test, lint and run it\n- the conventions its code and its commits follow\n- anything that must not be done\n\nKeep the file short and specific to this project, and leave out generic advice. When AGENTS.md already exists, keep what is still accurate and correct the rest.",
+      ["skill"] = alsvith.null,
+      ["workflow"] = alsvith.null,
+    },
+  },
   ["custom_tools"] = {},
   ["defaults"] = {
     ["effort"] = "default",

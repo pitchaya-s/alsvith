@@ -211,3 +211,77 @@ fn a_long_or_unreadable_workspace_guide_never_blocks_the_turn() {
     let sent = requests[0].body["messages"][0]["content"].as_str().unwrap();
     assert!(!sent.contains("AGENTS.md"));
 }
+
+/// Invoke `/init` under the given `commands` settings and return the prompt the model received.
+fn init_prompt(commands: &str, argument: &[&str]) -> String {
+    let (fixture, server) = Fixture::new(vec![chat_text("Done.")]);
+    write_init_config(&fixture, commands);
+    successful(
+        fixture
+            .app()
+            .arg("--workspace")
+            .arg(fixture.workspace())
+            .args(["invoke", "init"])
+            .args(argument)
+            .output()
+            .unwrap(),
+    );
+    let requests = server.join().unwrap();
+    let messages = requests[0].body["messages"].as_array().unwrap();
+    messages.last().unwrap()["content"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn write_init_config(fixture: &Fixture, commands: &str) {
+    fs::write(
+        fixture.root.path().join("config.lua"),
+        format!(
+            r#"return {{
+  providers = {{ fixture = {{
+    kind = 'openai_compatible', model = 'fixture-model', tool_mode = 'compatible',
+    base_url = '{}', context_window = 65536,
+  }} }},
+  agents = {{ general = {{ instructions = 'Answer briefly.', budgets = {{ wall_seconds = 15 }} }} }},
+  profiles = {{ general = {{ agent = 'general', provider = 'fixture' }} }},
+  commands = {{ {commands} }},
+  workflows = {{ outline = {{ steps = {{ {{ prompt = 'Outline the guide.' }} }} }} }},
+}}
+"#,
+            fixture.endpoint
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn the_shipped_init_command_asks_for_the_guide_and_gives_way_to_a_user_command() {
+    let shipped = init_prompt("", &[]);
+    assert!(
+        shipped.starts_with("Write or update AGENTS.md at the root of this workspace"),
+        "{shipped}"
+    );
+    let focused = init_prompt("", &["Cover the release process."]);
+    assert_eq!(focused, format!("{shipped}\n\nCover the release process."));
+
+    // A command that names no kind adjusts the shipped one and keeps its prompt.
+    let described = init_prompt("init = { description = 'Refresh the guide' }", &[]);
+    assert_eq!(described, shipped);
+
+    // A command that names its kind replaces the shipped one, prompt included.
+    let replaced = init_prompt("init = { kind = 'workflow', workflow = 'outline' }", &[]);
+    assert_eq!(replaced, "Outline the guide.");
+
+    let (fixture, server) = Fixture::new(Vec::new());
+    server.join().unwrap();
+    write_init_config(&fixture, "init = { enabled = false }");
+    successful(fixture.app().args(["config", "check"]).output().unwrap());
+    let refused = fixture.app().args(["invoke", "init"]).output().unwrap();
+    assert!(!refused.status.success());
+    let message = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        message.contains("unknown or disabled command \"init\""),
+        "{message}"
+    );
+}

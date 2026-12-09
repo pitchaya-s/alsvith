@@ -14,6 +14,18 @@ Use `commands.NAME` to make a prompt, skill, or sequential workflow available as
 | `aliases` | Additional names for the same invocation, empty by default. |
 | `enabled` | Boolean, `true` by default. Expose the command and aliases. |
 
+Alsvith ships one command. `/init` asks the model to read the workspace and write or update `AGENTS.md`, the [workspace guide](workspace.md#workspace-guidance) that later conversations receive. Text after the command is added to the prompt, as in `/init cover the release process`. The model writes the file with the tools and policy of the current profile, so an edit still waits for your approval when the policy asks for one.
+
+A command of yours that sets `kind` replaces the shipped command of the same name. One that leaves `kind` out changes only the fields it names.
+
+```lua
+return {
+  commands = {
+    init = { enabled = false },
+  },
+}
+```
+
 ## Sequential workflows
 
 Set `workflows.NAME.steps` to an ordered list of 1–16 tables. Each step has a `prompt` string. Stages execute in the same conversation under the selected agent, tool list, and turn budget.

@@ -277,6 +277,7 @@ impl LoadedConfig {
                     defaults.remove("policy");
                 }
             }
+            replace_redefined_commands(&mut value, &overlay);
             merge(&mut value, overlay);
         }
         inheritance::resolve_presets(&mut value, &mut sources)?;
@@ -627,6 +628,19 @@ fn merge(base: &mut Value, overlay: Value) {
             }
         }
         (base, overlay) => *base = overlay,
+    }
+}
+
+/// A user command that names its `kind` replaces the shipped command of the same name, so
+/// the fields of the shipped kind do not carry over. One without `kind` adjusts it.
+fn replace_redefined_commands(base: &mut Value, overlay: &Value) {
+    let shipped = base.get_mut("commands").and_then(Value::as_object_mut);
+    let own = overlay.get("commands").and_then(Value::as_object);
+    if let (Some(shipped), Some(own)) = (shipped, own) {
+        shipped.retain(|name, _| {
+            own.get(name)
+                .is_none_or(|entry| entry.get("kind").is_none())
+        });
     }
 }
 
