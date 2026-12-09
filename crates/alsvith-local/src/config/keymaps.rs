@@ -20,7 +20,44 @@ pub struct Keys {
     pub organization: BTreeMap<String, KeyBinding>,
     pub detail: BTreeMap<String, KeyBinding>,
     pub suggestions: BTreeMap<String, String>,
+    /// Editing keys in a text field while typing.
+    pub editing: BTreeMap<String, Edit>,
+    /// Editing keys in the composer's Vim-style normal mode.
+    pub editing_normal: BTreeMap<String, Edit>,
     pub submaps: BTreeMap<String, Submap>,
+}
+
+/// What an editing key does to the text field that holds the cursor.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Edit {
+    None,
+    Left,
+    Right,
+    /// Moves up a row, or to the previous prompt from the first row.
+    Up,
+    /// Moves down a row, or to the next prompt from the last row.
+    Down,
+    WordLeft,
+    WordRight,
+    LineStart,
+    LineEnd,
+    DeleteLeft,
+    DeleteRight,
+    DeleteWordLeft,
+    DeleteWordRight,
+    /// Deletes back to the previous whitespace, taking punctuation with the word.
+    DeleteToWhitespace,
+    DeleteToLineStart,
+    DeleteToLineEnd,
+    Undo,
+    /// Leaves insert mode when `ui.input` is `"vim"`.
+    NormalMode,
+    InsertMode,
+    /// Enters insert mode after the character under the cursor.
+    Append,
+    /// Enters insert mode and starts a slash command.
+    StartCommand,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -154,6 +191,22 @@ impl Keys {
                 "invalid suggestion key action {action:?} for {chord:?}"
             );
         }
+        for chord in self.editing.keys() {
+            ensure!(
+                valid_chord(chord) && !mouse_chord(chord),
+                "unsupported or reserved keybinding {chord:?} in ui.keys.editing"
+            );
+            ensure!(
+                !types_text(chord),
+                "keybinding {chord:?} in ui.keys.editing would stop that character from being typed. Add ctrl or alt"
+            );
+        }
+        for chord in self.editing_normal.keys() {
+            ensure!(
+                valid_chord(chord) && !mouse_chord(chord),
+                "unsupported or reserved keybinding {chord:?} in ui.keys.editing_normal"
+            );
+        }
         validate_view_keys("review", &self.review)?;
         validate_view_keys("question", &self.question)?;
         validate_view_keys("plan", &self.plan)?;
@@ -236,6 +289,19 @@ fn validate_view_keys(scope: &str, bindings: &BTreeMap<String, KeyBinding>) -> R
     Ok(())
 }
 
+fn mouse_chord(chord: &str) -> bool {
+    matches!(
+        chord.rsplit('+').next(),
+        Some("wheelup" | "wheeldown" | "rightclick")
+    )
+}
+
+/// Whether the chord is a character key that neither Ctrl nor Alt modifies.
+fn types_text(chord: &str) -> bool {
+    let (modifiers, key) = chord.rsplit_once('+').unwrap_or(("", chord));
+    (key == "space" || key.chars().count() == 1) && matches!(modifiers, "" | "shift")
+}
+
 fn valid_chord(chord: &str) -> bool {
     if matches!(chord, "ctrl+c" | "ctrl+d") {
         return false;
@@ -287,6 +353,34 @@ fn valid_chord(chord: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editing_keys_must_leave_typed_characters_alone() -> Result<()> {
+        let read = |editing: &str| -> Result<Keys> {
+            crate::config::read_lua(&format!("return {{ {editing} }}"), "test keymaps")
+        };
+        read(r#"editing = { ["ctrl+o"] = "line_start", ["alt+space"] = "none", f5 = "undo" }"#)?
+            .validate(&BTreeSet::new())?;
+        read(r#"editing_normal = { g = "line_start", ["shift+g"] = "line_end" }"#)?
+            .validate(&BTreeSet::new())?;
+        for (editing, expected) in [
+            (r#"editing = { g = "line_start" }"#, "from being typed"),
+            (
+                r#"editing = { ["shift+space"] = "left" }"#,
+                "from being typed",
+            ),
+            (r#"editing = { wheelup = "up" }"#, "ui.keys.editing"),
+            (
+                r#"editing_normal = { ["ctrl+d"] = "down" }"#,
+                "ui.keys.editing_normal",
+            ),
+        ] {
+            let error = read(editing)?.validate(&BTreeSet::new()).unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+        assert!(read(r#"editing = { ["ctrl+o"] = "line.start" }"#).is_err());
+        Ok(())
+    }
 
     #[test]
     fn validates_nested_submap_references_and_reserves_control_keys() -> Result<()> {

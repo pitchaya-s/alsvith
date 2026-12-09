@@ -169,9 +169,10 @@ impl Controller {
         width: u16,
         height: u16,
     ) {
-        let bindings = &self.session().engine.config.settings.ui.keys.organization;
+        let engine = self.session().engine.clone();
+        let bindings = &engine.config.settings.ui.keys;
         let action = keys::chord(key)
-            .and_then(|chord| bindings.get(&chord))
+            .and_then(|chord| bindings.organization.get(&chord))
             .map(|binding| binding.action().to_owned());
         if action.as_deref() == Some("view.dismiss") {
             self.dismiss_organization();
@@ -207,6 +208,7 @@ impl Controller {
                         editor,
                         key,
                         usize::from(width.min(78).saturating_sub(14)),
+                        bindings,
                         false,
                     );
                 }

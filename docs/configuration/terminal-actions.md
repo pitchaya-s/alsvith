@@ -17,6 +17,8 @@ All keymaps live under `ui.keys`. Set a key to an action string or to `{ action 
 | `organization` | Session labels, folders, tags, and archive form. |
 | `detail` | Read-only detail views. |
 | `suggestions` | Inline command and file suggestions while the menu is open. Its entries take action strings. |
+| `editing` | Cursor movement and deletion while you type in the composer, a plan revision, or a session organization field. Its entries take [edit names](#editing-keys). |
+| `editing_normal` | The same edits in the composer's Vim-style normal mode. |
 | `submaps.NAME` | A named set of keys entered with `submap.enter.NAME`. |
 
 Picker names are `commands`, `sessions`, `history`, `forks`, `rewinds`, `timeline`, `branches`, `tasks`, `reviews`, `grants`, `edits`, `checkpoints`, `questions`, `plans`, `queue`, `providers`, `models`, `effort`, `layouts`, `profiles`, `agents`, `policies`, `files`, `workspaces`, `tools`, `mcp`, and `skills`.
@@ -103,5 +105,35 @@ Picker arguments cover commands, sessions, tasks, queue, history, tools, MCP, sk
 | Plan | `plan.apply`, `plan.discard`, `plan.revise`, `plan.submit_revision` apply, discard, or revise a draft. `editor.newline`, `editor.undo`, and `editor.redo` apply to revision text. |
 | Organization | `organization.next`, `organization.previous` move between fields. `organization.toggle_archive` flips the archive state and `organization.save` commits changes. |
 | Inline suggestions | `suggestions.previous`, `suggestions.next`, `suggestions.page_previous`, `suggestions.page_next` move the highlight. `suggestions.accept` puts the highlighted row in the draft and `suggestions.dismiss` closes the menu. |
+
+### Editing keys
+
+`ui.keys.editing` and `ui.keys.editing_normal` map a key to one edit. A key bound in `global`, `insert`, or `normal` runs that action instead.
+
+| Edits | Behavior |
+| --- | --- |
+| `left`, `right`, `word_left`, `word_right`, `line_start`, `line_end` | Move the cursor. |
+| `up`, `down` | Move one row. From the first or last row, step to the previous or next stored prompt. |
+| `delete_left`, `delete_right`, `delete_word_left`, `delete_word_right` | Delete a character or a word beside the cursor. |
+| `delete_to_whitespace` | Delete back to the previous space, taking punctuation with the word. |
+| `delete_to_line_start`, `delete_to_line_end` | Delete to the edge of the line. At the edge, join the neighboring line. |
+| `undo` | Undo the last change to the draft. |
+| `normal_mode`, `insert_mode`, `append`, `start_command` | Change the Vim-style mode. `append` enters insert mode after the cursor and `start_command` enters it with a `/`. `normal_mode` applies only with `ui.input = "vim"`. |
+| `none` | Mask a shipped key. |
+
+A key in `editing` needs Ctrl or Alt when it would otherwise type a character.
+
+```lua
+return {
+  ui = {
+    keys = {
+      editing = {
+        ["ctrl+u"] = "none",
+        ["ctrl+o"] = "delete_to_line_start",
+      },
+    },
+  },
+}
+```
 
 Focused detail and form keymaps can use `view.scroll` and `view.dismiss`. Plan and detail keymaps can also bind `panel.focus`. The executable ships a complete starting keymap. [Shipped terminal keys](../guides/terminal-keys.md)

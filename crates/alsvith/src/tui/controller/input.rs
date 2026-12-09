@@ -1,3 +1,4 @@
+use alsvith_local::config::{Edit, Keys};
 use alsvith_local::engine::Invocation;
 use alsvith_local::session::Scheduling;
 use crossterm::event::{
@@ -224,8 +225,8 @@ impl Controller {
 
     pub(super) fn editor_key(&mut self, key: KeyEvent, width: usize) {
         let session = self.session_mut();
-        let vim = session.engine.config.settings.ui.input == "vim";
-        edit_key(&mut session.editor, key, width, vim);
+        let ui = &session.engine.config.settings.ui;
+        edit_key(&mut session.editor, key, width, &ui.keys, ui.input == "vim");
     }
 
     pub(super) fn choose(
@@ -358,73 +359,176 @@ impl Controller {
     }
 }
 
-pub(super) fn edit_key(editor: &mut Editor, key: KeyEvent, width: usize, vim: bool) {
-    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-    let alt = key.modifiers.contains(KeyModifiers::ALT);
-    let control = ctrl || alt;
-    if vim && editor.normal {
-        match key.code {
-            KeyCode::Char('i') => editor.normal = false,
-            KeyCode::Char('a') => {
-                editor.right();
-                editor.normal = false;
-            }
-            KeyCode::Char('h') | KeyCode::Left => editor.left(),
-            KeyCode::Char('l') | KeyCode::Right => editor.right(),
-            KeyCode::Char('j') | KeyCode::Down => {
-                editor.vertical(1, width);
-            }
-            KeyCode::Char('k') | KeyCode::Up => {
-                editor.vertical(-1, width);
-            }
-            KeyCode::Char('b') => editor.word_left(),
-            KeyCode::Char('w') => editor.word_right(),
-            KeyCode::Char('0') | KeyCode::Home => editor.home(),
-            KeyCode::Char('$') | KeyCode::End => editor.end(),
-            KeyCode::Char('x') | KeyCode::Delete => editor.delete(),
-            KeyCode::Char('u') => editor.undo(),
-            KeyCode::Char('/') => {
-                editor.normal = false;
-                editor.insert("/");
-            }
-            _ => {}
+/// Applies a key to a text field: the edit that `ui.keys.editing` binds to it, or the character
+/// it types. `vim` says whether the field has the Vim-style normal mode, whose keys come from
+/// `ui.keys.editing_normal`.
+pub(super) fn edit_key(editor: &mut Editor, key: KeyEvent, width: usize, keys: &Keys, vim: bool) {
+    let normal = vim && editor.normal;
+    let bindings = if normal {
+        &keys.editing_normal
+    } else {
+        &keys.editing
+    };
+    let bound = keys::editing_chord(key).and_then(|chord| bindings.get(&chord).copied());
+    let Some(edit) = bound else {
+        let modified = key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        if let KeyCode::Char(ch) = key.code
+            && !normal
+            && !modified
+            && !ch.is_control()
+        {
+            editor.insert(&safe_text(ch.encode_utf8(&mut [0; 4])));
         }
         return;
-    }
-    match key.code {
-        KeyCode::Esc if vim => editor.normal = true,
-        KeyCode::Char('a') if control => editor.home(),
-        KeyCode::Char('e') if control => editor.end(),
-        KeyCode::Char('u') if ctrl => editor.delete_to_line_start(),
-        KeyCode::Char('k') if ctrl => editor.delete_to_line_end(),
-        KeyCode::Char('w') if ctrl => editor.delete_to_whitespace(),
-        KeyCode::Char('h') if ctrl => editor.backspace(),
-        KeyCode::Char('b') if alt => editor.word_left(),
-        KeyCode::Char('f') if alt => editor.word_right(),
-        KeyCode::Char('d') if alt => editor.delete_word_right(),
-        KeyCode::Backspace if control => editor.delete_word_left(),
-        KeyCode::Delete if control => editor.delete_word_right(),
-        KeyCode::Left if control => editor.word_left(),
-        KeyCode::Right if control => editor.word_right(),
-        KeyCode::Left => editor.left(),
-        KeyCode::Right => editor.right(),
-        KeyCode::Up => {
+    };
+    match edit {
+        Edit::None => {}
+        Edit::Left => editor.left(),
+        Edit::Right => editor.right(),
+        Edit::Up => {
             if !editor.vertical(-1, width) {
                 editor.history_previous();
             }
         }
-        KeyCode::Down => {
+        Edit::Down => {
             if !editor.vertical(1, width) {
                 editor.history_next();
             }
         }
-        KeyCode::Home => editor.home(),
-        KeyCode::End => editor.end(),
-        KeyCode::Delete => editor.delete(),
-        KeyCode::Backspace => editor.backspace(),
-        KeyCode::Char(ch) if !control && !ch.is_control() => {
-            editor.insert(&safe_text(ch.encode_utf8(&mut [0; 4])))
+        Edit::WordLeft => editor.word_left(),
+        Edit::WordRight => editor.word_right(),
+        Edit::LineStart => editor.home(),
+        Edit::LineEnd => editor.end(),
+        Edit::DeleteLeft => editor.backspace(),
+        Edit::DeleteRight => editor.delete(),
+        Edit::DeleteWordLeft => editor.delete_word_left(),
+        Edit::DeleteWordRight => editor.delete_word_right(),
+        Edit::DeleteToWhitespace => editor.delete_to_whitespace(),
+        Edit::DeleteToLineStart => editor.delete_to_line_start(),
+        Edit::DeleteToLineEnd => editor.delete_to_line_end(),
+        Edit::Undo => editor.undo(),
+        Edit::NormalMode => editor.normal = vim,
+        Edit::InsertMode => editor.normal = false,
+        Edit::Append => {
+            editor.right();
+            editor.normal = false;
         }
-        _ => {}
+        Edit::StartCommand => {
+            editor.normal = false;
+            editor.insert("/");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alsvith_local::config::Settings;
+
+    use super::*;
+
+    fn press(editor: &mut Editor, keys: &Keys, vim: bool, code: KeyCode, modifiers: KeyModifiers) {
+        edit_key(editor, KeyEvent::new(code, modifiers), 80, keys, vim);
+    }
+
+    #[test]
+    fn editing_keys_follow_the_configured_keymaps() {
+        let mut keys = Settings::bundled_defaults().unwrap().ui.keys;
+        let mut editor = Editor::default();
+        editor.insert("alpha beta");
+        press(
+            &mut editor,
+            &keys,
+            false,
+            KeyCode::Char('w'),
+            KeyModifiers::CONTROL,
+        );
+        assert_eq!(editor.text(), "alpha ");
+        press(
+            &mut editor,
+            &keys,
+            false,
+            KeyCode::Char('B'),
+            KeyModifiers::SHIFT,
+        );
+        assert_eq!(editor.text(), "alpha B");
+
+        keys.editing.insert("ctrl+w".into(), Edit::None);
+        keys.editing
+            .insert("ctrl+o".into(), Edit::DeleteToLineStart);
+        press(
+            &mut editor,
+            &keys,
+            false,
+            KeyCode::Char('w'),
+            KeyModifiers::CONTROL,
+        );
+        assert_eq!(editor.text(), "alpha B");
+        press(
+            &mut editor,
+            &keys,
+            false,
+            KeyCode::Char('o'),
+            KeyModifiers::CONTROL,
+        );
+        assert_eq!(editor.text(), "");
+    }
+
+    #[test]
+    fn normal_mode_keys_apply_only_to_a_vim_field() {
+        let keys = Settings::bundled_defaults().unwrap().ui.keys;
+        let mut editor = Editor::default();
+        editor.insert("ab");
+        press(&mut editor, &keys, false, KeyCode::Esc, KeyModifiers::NONE);
+        assert!(!editor.normal);
+        press(&mut editor, &keys, true, KeyCode::Esc, KeyModifiers::NONE);
+        assert!(editor.normal);
+
+        press(
+            &mut editor,
+            &keys,
+            true,
+            KeyCode::Char('0'),
+            KeyModifiers::NONE,
+        );
+        press(
+            &mut editor,
+            &keys,
+            true,
+            KeyCode::Char('x'),
+            KeyModifiers::NONE,
+        );
+        press(
+            &mut editor,
+            &keys,
+            true,
+            KeyCode::Char('q'),
+            KeyModifiers::NONE,
+        );
+        assert_eq!(editor.text(), "b");
+        press(
+            &mut editor,
+            &keys,
+            true,
+            KeyCode::Char('$'),
+            KeyModifiers::SHIFT,
+        );
+        press(
+            &mut editor,
+            &keys,
+            true,
+            KeyCode::Char('i'),
+            KeyModifiers::NONE,
+        );
+        press(
+            &mut editor,
+            &keys,
+            true,
+            KeyCode::Char('c'),
+            KeyModifiers::NONE,
+        );
+        assert_eq!(editor.text(), "bc");
+        assert!(!editor.normal);
     }
 }

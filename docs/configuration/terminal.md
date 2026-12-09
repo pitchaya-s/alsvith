@@ -29,7 +29,7 @@ return {
 
 Pickers share `args.query`, `args.sort_by`, and `args.placement`. Sort by `"relevance"`, `"name"`, or `"source_order"`. Use `ui.picker` to set shared defaults. `agents.open` accepts `"all"`, `"profile"`, and `"outside"` scopes. For a binding that cycles agents outside the roster, use `{ action = "agents.cycle", args = { scope = "outside" } }`. Add `direction = "previous"` to cycle in reverse.
 
-Use `ui.keys` for global and focused bindings, including editor modes, picker controls and review keys. Set `ui.input = "vim"` for the shipped Vim-style editor mode. Bind `"none"` to mask an inherited key. Set `ui.mouse = false` to let the terminal handle mouse input. For prompt, skill, or sequential workflow commands, use `commands`. For example, define `commands.NAME = { kind = "prompt", prompt = "Summarize the decision and next action." }`. [Shipped commands and keys](../guides/terminal-keys.md)
+Use `ui.keys` for global and focused bindings, including editor modes, editing keys, picker controls and review keys. Set `ui.input = "vim"` for the shipped Vim-style editor mode. Bind `"none"` to mask an inherited key. Set `ui.mouse = false` to let the terminal handle mouse input. For prompt, skill, or sequential workflow commands, use `commands`. For example, define `commands.NAME = { kind = "prompt", prompt = "Summarize the decision and next action." }`. [Shipped commands and keys](../guides/terminal-keys.md)
 
 ## Enter a key submap
 

@@ -50,7 +50,7 @@ pub use context::{ContextPolicy, ContextSource};
 pub use delegation::DelegationPolicy;
 pub use diff::SettingChange;
 pub use extensions::{ExtensionEdit, ExtensionSection, ProfileExtensions, SessionExtensions};
-pub use keymaps::{KeyBinding, Keys, PickerContext, Submap, SubmapMode};
+pub use keymaps::{Edit, KeyBinding, Keys, PickerContext, Submap, SubmapMode};
 pub use layout::{BUILTIN_LAYOUTS, GridLayout, PanelPlacement, Track};
 pub(crate) use lua::read as read_lua;
 pub use managed::{ManagedConnections, connections_path};

@@ -7,7 +7,7 @@ ALT = "\x1b"
 
 
 def composer_journeys(root, port):
-    for scenario in (file_references, line_editing_keys):
+    for scenario in (file_references, line_editing_keys, rebound_editing_keys):
         scenario(root, port)
         print(f"{scenario.__name__} passed in a terminal")
 
@@ -77,3 +77,31 @@ def line_editing_keys(root, port):
         terminal.send("six\r")
         wait_for(terminal, "Fixture response.")
         assert Fixture.requests[-1]["messages"][-1]["content"].strip() == "zero four five\nsix"
+
+
+def rebound_editing_keys(root, port):
+    def configure(settings):
+        settings["ui"] = {
+            "input": "vim",
+            "keys": {
+                "editing": {"ctrl+u": "none", "ctrl+o": "delete_to_line_start"},
+                "editing_normal": {"x": "none", "q": "delete_right"},
+            },
+        }
+
+    with Journey(root, "rebound_editing_keys", port, configure).attended("Ask a question") as terminal:
+        terminal.send("keep this")
+        terminal.sendcontrol("u")
+        terminal.send(" text")
+        wait_for(terminal, "> keep this text")
+        terminal.sendcontrol("o")
+        wait_for(terminal, "keep this text", present=False)
+
+        terminal.send("abc")
+        terminal.send("\x1b")
+        wait_for(terminal, "Normal mode")
+        terminal.send("0xq")
+        wait_for(terminal, "> bc")
+        terminal.send("ia\r")
+        wait_for(terminal, "Fixture response.")
+        assert Fixture.requests[-1]["messages"][-1]["content"].strip() == "abc"

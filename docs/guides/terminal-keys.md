@@ -120,6 +120,8 @@ These are the shipped shortcuts. The focused composer, transcript, picker, or fo
 | Ctrl+C | Interrupt a running turn or restore operation. |
 | Ctrl+D | Request exit from the conversation view. |
 
+The cursor and deletion keys come from `ui.keys.editing`, and the Vim-style normal mode keys from `ui.keys.editing_normal`. [Editing keys](../configuration/terminal-actions.md#editing-keys)
+
 With the transcript focused, use Up or K for the previous entry and Down or J for the next entry. Home or G jumps to the beginning, End follows the latest reply, Enter or Space toggles the selected detail, O opens its source, and Y copies it. [Terminal controls](terminal.md)
 
 ### Pickers and inline suggestions

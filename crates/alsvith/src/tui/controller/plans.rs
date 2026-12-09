@@ -234,7 +234,8 @@ impl Controller {
         {
             return;
         }
-        let settings = &self.session().engine.config.settings.ui;
+        let engine = self.session().engine.clone();
+        let settings = &engine.config.settings.ui;
         let width = self
             .viewports()
             .and_then(|view| view.dock)
@@ -245,7 +246,7 @@ impl Controller {
             && page.editing
             && !page.sending
         {
-            edit_key(&mut page.notes, key, width, false);
+            edit_key(&mut page.notes, key, width, &settings.keys, false);
         }
     }
 

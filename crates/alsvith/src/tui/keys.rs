@@ -180,6 +180,15 @@ pub(super) fn chord(key: KeyEvent) -> Option<String> {
     Some(modified(&name, key.modifiers))
 }
 
+/// The chord an editing keymap is asked for. A shifted symbol is named by the symbol alone,
+/// because only some terminals report Shift with it.
+pub(super) fn editing_chord(mut key: KeyEvent) -> Option<String> {
+    if matches!(key.code, KeyCode::Char(character) if !character.is_alphabetic()) {
+        key.modifiers.remove(KeyModifiers::SHIFT);
+    }
+    chord(key)
+}
+
 pub(super) fn mouse_chord(mouse: MouseEvent) -> Option<String> {
     let name = match mouse.kind {
         MouseEventKind::ScrollUp => "wheelup",
