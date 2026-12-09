@@ -31,7 +31,17 @@ fn history(history: &[Message]) -> Vec<Value> {
     let mut call_ids = BTreeMap::new();
     for message in history {
         match message {
-            Message::User { text } => add_block(&mut input, "user", "parts", json!({"text":text})),
+            Message::User { text, images } => {
+                for image in images {
+                    add_block(
+                        &mut input,
+                        "user",
+                        "parts",
+                        json!({"inlineData":{"mimeType":image.media_type, "data":image.data}}),
+                    );
+                }
+                add_block(&mut input, "user", "parts", json!({"text":text}));
+            }
             Message::Assistant { response } => {
                 if !response.text.is_empty() {
                     add_block(&mut input, "model", "parts", json!({"text":response.text}));

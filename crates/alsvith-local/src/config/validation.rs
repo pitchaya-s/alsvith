@@ -24,6 +24,7 @@ impl Settings {
         self.ui.onboarding.validate()?;
         self.ui.picker.validate()?;
         self.ui.shell.validate()?;
+        self.ui.paste.validate()?;
         self.skills.validate()?;
         ensure!(
             self.custom_tools.len() <= 32,

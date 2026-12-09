@@ -11,6 +11,7 @@ use crate::safe_text;
 use super::{Controller, Modal, Page};
 use crate::tui::{
     composer::Editor,
+    dropped,
     keys::{self, Focus},
     picker::{Kind, Selection},
     shell,
@@ -48,9 +49,55 @@ impl Controller {
         } else {
             let session = self.session_mut();
             session.focus = Focus::Editor;
-            session.editor.insert(&clean);
+            if !self.attach_dropped(&clean) {
+                self.session_mut().editor.insert(&clean);
+            }
             self.sync_suggestions();
         }
+    }
+
+    /// Attaches the files a paste names when it names only workspace files whose extension
+    /// `ui.paste.attach_extensions` lists, as a terminal pastes files dropped on it.
+    fn attach_dropped(&mut self, text: &str) -> bool {
+        let session = self.session();
+        let settings = &session.engine.config.settings.ui.paste;
+        let Some(paths) = dropped::paths(text) else {
+            return false;
+        };
+        let Some(root) = session
+            .engine
+            .workspace
+            .as_deref()
+            .and_then(|root| std::fs::canonicalize(root).ok())
+        else {
+            return false;
+        };
+        let mut inside = Vec::with_capacity(paths.len());
+        for path in paths {
+            let Ok(full) = std::fs::canonicalize(&path) else {
+                return false;
+            };
+            match full.strip_prefix(&root) {
+                Ok(relative) if full.is_file() && settings.attaches(&path) => {
+                    inside.push(relative.to_path_buf());
+                }
+                _ => return false,
+            }
+        }
+        for path in inside {
+            let editor = &mut self.session_mut().editor;
+            if editor
+                .before_cursor()
+                .chars()
+                .next_back()
+                .is_some_and(|last| !last.is_whitespace())
+            {
+                editor.insert(" ");
+            }
+            let end = editor.before_cursor().len();
+            self.mention(end..end, path);
+        }
+        true
     }
 
     pub(crate) fn mouse(&mut self, mouse: MouseEvent) -> Option<bool> {

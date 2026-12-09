@@ -281,6 +281,7 @@ async fn session_lock_and_incomplete_effect_survive_opening_a_new_store() {
     for body in [
         EventBody::UserMessage {
             text: "Findable fixture".into(),
+            images: Vec::new(),
         },
         EventBody::ToolStarted {
             id: effect,

@@ -17,6 +17,94 @@ use crate::{
 };
 
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
+/// The most pictures one prompt carries.
+pub const MAX_PROMPT_IMAGES: usize = 8;
+/// The largest picture file, in bytes.
+pub const MAX_IMAGE_FILE_BYTES: usize = 5 * 1024 * 1024;
+/// The largest picture in its base64 form.
+pub const MAX_IMAGE_BYTES: usize = MAX_IMAGE_FILE_BYTES.div_ceil(3) * 4;
+/// The bytes a picture counts for when the context is measured. Providers charge a picture by
+/// its size in pixels rather than its encoded length. This covers a typical screenshot at the
+/// context budget's three bytes per token.
+pub(crate) const IMAGE_CONTEXT_BYTES: usize = 4 * 1024;
+const IMAGE_MEDIA_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+/// A picture sent with a user message.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Image {
+    /// One of `image/png`, `image/jpeg`, `image/gif` and `image/webp`.
+    pub media_type: String,
+    /// The image file in standard base64.
+    pub data: String,
+}
+
+impl Image {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            IMAGE_MEDIA_TYPES.contains(&self.media_type.as_str()),
+            "pictures must be PNG, JPEG, GIF or WebP"
+        );
+        let digits = self.data.trim_end_matches('=');
+        ensure!(
+            !digits.is_empty()
+                && self.data.len() <= MAX_IMAGE_BYTES
+                && self.data.len().is_multiple_of(4)
+                && self.data.len() - digits.len() <= 2
+                && digits
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/'),
+            "a picture must be base64 data of a file up to 5 MiB"
+        );
+        Ok(())
+    }
+
+    /// The size of the picture file that the base64 data encodes.
+    pub fn file_bytes(&self) -> usize {
+        let padding = self
+            .data
+            .bytes()
+            .rev()
+            .take_while(|&byte| byte == b'=')
+            .count();
+        (self.data.len() / 4 * 3).saturating_sub(padding)
+    }
+
+    /// The `data:` URL that some providers take in place of separate fields.
+    pub fn data_url(&self) -> String {
+        format!("data:{};base64,{}", self.media_type, self.data)
+    }
+}
+
+/// What a turn starts from: the prompt text and the pictures that go with it.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Prompt {
+    pub text: String,
+    pub images: Vec<Image>,
+}
+
+impl From<String> for Prompt {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            images: Vec::new(),
+        }
+    }
+}
+
+impl From<&str> for Prompt {
+    fn from(text: &str) -> Self {
+        text.to_owned().into()
+    }
+}
+
+impl From<Prompt> for Message {
+    fn from(prompt: Prompt) -> Self {
+        Message::User {
+            text: prompt.text,
+            images: prompt.images,
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct Completion {
@@ -92,9 +180,49 @@ fn zero(value: &u64) -> bool {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "role", rename_all = "snake_case")]
 pub enum Message {
-    User { text: String },
-    Assistant { response: Completion },
-    Tool { result: ToolResult },
+    User {
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<Image>,
+    },
+    Assistant {
+        response: Completion,
+    },
+    Tool {
+        result: ToolResult,
+    },
+}
+
+impl Message {
+    /// A user message of text alone.
+    pub fn user(text: impl Into<String>) -> Self {
+        Message::User {
+            text: text.into(),
+            images: Vec::new(),
+        }
+    }
+
+    pub fn images(&self) -> &[Image] {
+        match self {
+            Message::User { images, .. } => images,
+            _ => &[],
+        }
+    }
+}
+
+/// The bytes that messages fill in a request, with each picture counted as
+/// `IMAGE_CONTEXT_BYTES` instead of its encoded length.
+pub(crate) fn context_bytes(messages: &[Message]) -> Result<usize> {
+    let encoded = encoded_bytes(messages)?;
+    let images = messages.iter().flat_map(Message::images);
+    Ok(images.fold(encoded, |bytes, image| {
+        bytes - image.data.len() + IMAGE_CONTEXT_BYTES
+    }))
+}
+
+/// `context_bytes` for one message, without the brackets of a list.
+pub(crate) fn message_bytes(message: &Message) -> Result<usize> {
+    Ok(context_bytes(std::slice::from_ref(message))? - 2)
 }
 
 pub struct RecordedMessage {
@@ -229,4 +357,66 @@ pub trait Model: Send + Sync {
         emit: ModelSink<'_>,
         cancel: CancellationToken,
     ) -> Result<ModelReply>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_counts_for_its_context_cost_and_not_its_encoded_length() -> Result<()> {
+        let picture = Image {
+            media_type: "image/png".into(),
+            data: "A".repeat(400_000),
+        };
+        let text_only = [Message::user("Describe the chart.")];
+        let with_picture = [Message::User {
+            text: "Describe the chart.".into(),
+            images: vec![picture.clone(), picture],
+        }];
+        let base = context_bytes(&text_only)?;
+        let measured = context_bytes(&with_picture)?;
+        assert!(measured > base + 2 * IMAGE_CONTEXT_BYTES);
+        assert!(measured < base + 2 * IMAGE_CONTEXT_BYTES + 256);
+        assert_eq!(message_bytes(&with_picture[0])?, measured - 2);
+        Ok(())
+    }
+
+    #[test]
+    fn a_picture_reports_the_size_of_the_file_it_encodes() {
+        let picture = |data: &str| Image {
+            media_type: "image/gif".into(),
+            data: data.into(),
+        };
+        assert_eq!(picture("R0lGODlh").file_bytes(), 6);
+        assert_eq!(picture("R0lGODk=").file_bytes(), 5);
+        assert_eq!(picture("R0lGOA==").file_bytes(), 4);
+        assert_eq!(MAX_IMAGE_BYTES % 4, 0);
+        assert!(MAX_IMAGE_FILE_BYTES.div_ceil(3) * 4 <= MAX_IMAGE_BYTES);
+    }
+
+    #[test]
+    fn picture_data_must_be_padded_base64() {
+        let picture = |data: &str| Image {
+            media_type: "image/webp".into(),
+            data: data.into(),
+        };
+        for data in ["UklGRg==", "UklGRiQ=", "UklGRiQA", "a+/9"] {
+            assert!(picture(data).validate().is_ok(), "{data}");
+        }
+        for data in [
+            "", "====", "Ukl=RiQA", "UklGR===", "UklGRiQ", "Ukl GRiQ", "UklGRiQ-",
+        ] {
+            assert!(picture(data).validate().is_err(), "{data}");
+        }
+    }
+
+    #[test]
+    fn a_text_message_is_stored_without_an_empty_picture_list() -> Result<()> {
+        let stored = serde_json::to_value(Message::user("hello"))?;
+        assert_eq!(stored, serde_json::json!({"role":"user", "text":"hello"}));
+        let read: Message = serde_json::from_value(stored)?;
+        assert!(read.images().is_empty());
+        Ok(())
+    }
 }

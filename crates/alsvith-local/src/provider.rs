@@ -120,6 +120,11 @@ impl HttpModel {
         &self.configuration.model
     }
 
+    /// False when the connection entry says the model does not take pictures.
+    pub fn accepts_images(&self) -> bool {
+        self.configuration.images != Some(false)
+    }
+
     pub fn context_window(&self) -> usize {
         self.configuration.window()
     }
@@ -279,9 +284,7 @@ impl Model for HttpModel {
                 },
             });
         }
-        history.push(Message::User {
-            text: "Give your final answer again as a JSON value that matches the required schema. Reply with the JSON only.".into(),
-        });
+        history.push(Message::user("Give your final answer again as a JSON value that matches the required schema. Reply with the JSON only."));
         let mut reply = self
             .request_once(
                 Inference {

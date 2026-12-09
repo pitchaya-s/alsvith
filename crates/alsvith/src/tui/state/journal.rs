@@ -86,7 +86,7 @@ impl Session {
             EventBody::RunPaused | EventBody::RunResumed => {
                 task.paused = matches!(event.body, EventBody::RunPaused);
             }
-            EventBody::UserMessage { text } => task.label = first_line(user_prompt(text)),
+            EventBody::UserMessage { text, .. } => task.label = first_line(user_prompt(text)),
             _ => {}
         }
     }

@@ -287,7 +287,7 @@ pub(super) fn record_event(transaction: &Transaction<'_>, mut event: Event) -> R
 pub(super) fn write_event(database: &Connection, session: &str, event: &Event) -> Result<()> {
     let sequence = event.sequence.context("event is missing its sequence")?;
     match &event.body {
-        EventBody::UserMessage { text } | EventBody::UserSteering { text, .. } => {
+        EventBody::UserMessage { text, .. } | EventBody::UserSteering { text, .. } => {
             index(database, session, sequence, text)?;
         }
         EventBody::ModelFinished { response, .. } if !response.text.is_empty() => {
@@ -415,6 +415,7 @@ mod tests {
         let input = Event {
             body: EventBody::UserMessage {
                 text: "Atomic admission".into(),
+                images: Vec::new(),
             },
             ..start.clone()
         };

@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use alsvith_core::{
-    Call, Completion, Inference, MAX_REASONING_SUMMARY_BYTES, ModelContextOverflow, ModelDelta,
-    ModelReply, Usage,
+    Call, Completion, Inference, MAX_REASONING_SUMMARY_BYTES, Message, ModelContextOverflow,
+    ModelDelta, ModelReply, Usage,
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -47,6 +47,12 @@ pub(super) fn request(
     inference: Inference<'_>,
 ) -> Result<(String, Value)> {
     config.validate_effort(inference.effort)?;
+    let without_pictures;
+    let mut inference = inference;
+    if config.images == Some(false) && inference.history.iter().any(|m| !m.images().is_empty()) {
+        without_pictures = leave_out_pictures(inference.history);
+        inference.history = &without_pictures;
+    }
     let protocol = Protocol::from(config.kind);
     let model = &config.model;
     let (route, mut body) = match protocol {
@@ -114,6 +120,23 @@ pub(super) fn request(
         }
     }
     Ok((route, body))
+}
+
+/// Earlier pictures, for a model that does not take them, with a note in their place.
+fn leave_out_pictures(history: &[Message]) -> Vec<Message> {
+    history
+        .iter()
+        .map(|message| match message {
+            Message::User { text, images } if !images.is_empty() => Message::user(format!(
+                "{text}\n\n[{} left out of this request because this model does not take pictures.]",
+                match images.len() {
+                    1 => "1 picture was".to_owned(),
+                    count => format!("{count} pictures were"),
+                }
+            )),
+            message => message.clone(),
+        })
+        .collect()
 }
 
 fn add_block(messages: &mut Vec<Value>, role: &str, container: &str, block: Value) {

@@ -46,7 +46,12 @@ fn history(history: &[Message]) -> Vec<Value> {
     let mut input = Vec::new();
     for message in history {
         match message {
-            Message::User { text } => input.push(json!({"role":"user", "content":text})),
+            Message::User { text, images } if images.is_empty() => input.push(json!({"role":"user", "content":text})),
+            Message::User { text, images } => {
+                let mut content = vec![json!({"type":"input_text", "text":text})];
+                content.extend(images.iter().map(|image| json!({"type":"input_image", "image_url":image.data_url()})));
+                input.push(json!({"role":"user", "content":content}));
+            }
             Message::Assistant { response } => {
                 if !response.text.is_empty() { input.push(json!({"role":"assistant", "content":response.text})); }
                 input.extend(response.calls.iter().map(|call| {

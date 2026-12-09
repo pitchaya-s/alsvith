@@ -1,0 +1,143 @@
+//! Pictures attached to a turn and how each connection setting treats them.
+
+use super::*;
+
+/// The first bytes of a PNG file, enough for Alsvith to know it as a picture.
+const PNG: &[u8] =
+    b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89";
+
+fn picture_fixture(
+    replies: Vec<String>,
+    images: &str,
+) -> (Fixture, thread::JoinHandle<Vec<Request>>) {
+    let (fixture, server) = Fixture::new(replies);
+    let config = fixture.config("openai_compatible");
+    fs::write(
+        &config,
+        fs::read_to_string(&config).unwrap().replace(
+            "tool_mode = 'compatible',",
+            &format!("tool_mode = 'compatible', {images}"),
+        ),
+    )
+    .unwrap();
+    let workspace = fixture.workspace();
+    fs::write(workspace.join("chart.png"), PNG).unwrap();
+    fs::write(workspace.join("notes.md"), "The chart covers March.\n").unwrap();
+    (fixture, server)
+}
+
+#[cfg(unix)]
+#[test]
+fn an_attached_picture_reaches_the_model_beside_text_sources() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    let (fixture, server) = picture_fixture(vec![chat_text("Sales rose.")], "");
+    let workspace = fixture.workspace();
+    let output = fixture
+        .app()
+        .arg("--workspace")
+        .arg(&workspace)
+        .args([
+            "run",
+            "--json",
+            "--attach",
+            "chart.png",
+            "--attach",
+            "notes.md",
+        ])
+        .arg("What does the chart show?")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let projection = events(&output.stdout);
+    let id = projection[0]["session_id"].as_str().unwrap().to_owned();
+    let request = server.join().unwrap().remove(0);
+    let content = &request.body["messages"].as_array().unwrap().last().unwrap()["content"];
+    assert_eq!(content[0]["type"], "text");
+    let text = content[0]["text"].as_str().unwrap();
+    assert!(text.starts_with("What does the chart show?"), "{text}");
+    assert!(
+        text.contains(r#""chart.png" is picture 1 sent with this message."#),
+        "{text}"
+    );
+    assert!(text.contains("The chart covers March."), "{text}");
+    assert_eq!(
+        content[1]["image_url"]["url"],
+        format!("data:image/png;base64,{}", STANDARD.encode(PNG))
+    );
+    assert_eq!(content.as_array().unwrap().len(), 2);
+
+    let shown = successful(
+        fixture
+            .app()
+            .args(["sessions", "show", &id])
+            .output()
+            .unwrap(),
+    );
+    assert!(shown.contains("You (Picture chart.png)"), "{shown}");
+    let watched = successful(
+        fixture
+            .app()
+            .args(["sessions", "export", &id, "--include-content"])
+            .output()
+            .unwrap(),
+    );
+    let message = events(watched.as_bytes())
+        .into_iter()
+        .find(|event| event["event"] == "user_message")
+        .unwrap();
+    assert_eq!(
+        message["images"],
+        json!([{"media_type":"image/png", "bytes": PNG.len()}])
+    );
+    assert!(!watched.contains(&STANDARD.encode(PNG)));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_model_without_pictures_refuses_them_before_any_request() {
+    let (fixture, server) = picture_fixture(vec![], "images = false,");
+    let workspace = fixture.workspace();
+    let output = fixture
+        .app()
+        .arg("--workspace")
+        .arg(&workspace)
+        .args(["run", "--attach", "chart.png", "What does the chart show?"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains(r#"the model "fixture-model" does not take pictures"#),
+        "{error}"
+    );
+    drop(fixture);
+    assert!(server.join().unwrap().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_is_neither_text_nor_a_picture_is_refused() {
+    let (fixture, server) = picture_fixture(vec![], "");
+    let workspace = fixture.workspace();
+    fs::write(workspace.join("archive.bin"), b"\x00\x01\x02\xff\xfe").unwrap();
+    let output = fixture
+        .app()
+        .arg("--workspace")
+        .arg(&workspace)
+        .args(["run", "--attach", "archive.bin", "Open the archive."])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains("is neither UTF-8 text nor a PNG, JPEG, GIF or WebP picture"),
+        "{error}"
+    );
+    drop(fixture);
+    assert!(server.join().unwrap().is_empty());
+}

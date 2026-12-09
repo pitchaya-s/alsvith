@@ -176,7 +176,10 @@ mod tests {
                 session_id: id,
                 run_id: run,
                 sequence: None,
-                body: EventBody::UserMessage { text: title.into() },
+                body: EventBody::UserMessage {
+                    text: title.into(),
+                    images: Vec::new(),
+                },
             };
             owner.append(&event).await?;
             event.body = EventBody::ModelFinished {

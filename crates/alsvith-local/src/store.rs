@@ -442,6 +442,7 @@ mod tests {
                 sequence: None,
                 body: EventBody::UserMessage {
                     text: "Committed while reading".into(),
+                    images: Vec::new(),
                 },
             }),
         )
@@ -528,6 +529,7 @@ mod tests {
             sequence: None,
             body: EventBody::UserMessage {
                 text: "One durable event".into(),
+                images: Vec::new(),
             },
         };
         assert!(

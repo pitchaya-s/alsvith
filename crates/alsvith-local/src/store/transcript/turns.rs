@@ -80,7 +80,7 @@ fn collect_turns(
                 turn = None;
                 run_start = Some((event.run_id, sequence, planning));
             }
-            EventBody::UserMessage { text } => {
+            EventBody::UserMessage { text, .. } => {
                 let (start, planning) = preceding_start
                     .filter(|(run_id, _, _)| *run_id == event.run_id)
                     .map_or((sequence, false), |(_, start, planning)| (start, planning));

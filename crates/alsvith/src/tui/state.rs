@@ -238,7 +238,7 @@ impl Session {
             EventBody::RunRecovered { .. } => self.omitted = 0,
             EventBody::RunPaused => self.notice = "Paused".into(),
             EventBody::RunResumed => self.notice = "Resumed".into(),
-            EventBody::UserMessage { text } => {
+            EventBody::UserMessage { text, .. } => {
                 self.editor.remember(user_prompt(&text));
             }
             EventBody::UserSteering {

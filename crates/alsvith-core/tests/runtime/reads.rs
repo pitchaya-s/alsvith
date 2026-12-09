@@ -114,7 +114,7 @@ async fn sibling_reads_finish_in_reverse_order_and_commit_in_call_order() -> Res
     run.tools = &tools;
     let outcome = tokio::time::timeout(
         Duration::from_secs(2),
-        run.execute(vec![], "Read two notes".into()),
+        run.execute(vec![], "Read two notes"),
     )
     .await??;
     assert_eq!(outcome, RunOutcome::Completed(String::new()));
@@ -144,7 +144,7 @@ async fn cancellation_during_parallel_reads_settles_the_window_and_skips_the_wri
     run.tools = &tools;
     let outcome = tokio::time::timeout(
         Duration::from_secs(2),
-        run.execute(vec![], "Read notes and draft".into()),
+        run.execute(vec![], "Read notes and draft"),
     )
     .await??;
     assert_eq!(outcome, RunOutcome::Cancelled);

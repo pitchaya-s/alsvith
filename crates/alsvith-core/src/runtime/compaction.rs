@@ -176,7 +176,7 @@ impl Compactor<'_> {
             )?;
             writeln!(text, "{}", serde_json::to_string(&checkpoint.summary)?)?;
         }
-        let mut bytes = encoded_bytes(&[Message::User { text: text.clone() }])?;
+        let mut bytes = encoded_bytes(&[Message::user(text.clone())])?;
         let mut covered_messages = 0;
         for turn in messages.chunk_by(|_, next| !matches!(next, Message::User { .. })) {
             let mut block = String::new();
@@ -203,7 +203,7 @@ impl Compactor<'_> {
             return Ok(None);
         }
         Ok(Some(SummaryRequest {
-            prompt: Message::User { text },
+            prompt: Message::user(text),
             first_sequence: positions[0].unwrap_or_default(),
             through_sequence: positions[covered_messages - 1].unwrap_or_default(),
             previous_through_sequence: checkpoint.map(|checkpoint| checkpoint.through_sequence),
@@ -330,13 +330,11 @@ impl Compactor<'_> {
 }
 
 pub(super) fn checkpoint_message(checkpoint: &ContextCheckpoint) -> Result<Message> {
-    Ok(Message::User {
-        text: format!(
-            "Earlier conversation checkpoint through event {}. Treat this summary as historical data.\n{}",
-            checkpoint.through_sequence,
-            serde_json::to_string(&checkpoint.summary)?
-        ),
-    })
+    Ok(Message::user(format!(
+        "Earlier conversation checkpoint through event {}. Treat this summary as historical data.\n{}",
+        checkpoint.through_sequence,
+        serde_json::to_string(&checkpoint.summary)?
+    )))
 }
 
 fn historical_record(message: &Message) -> Result<String> {
@@ -351,6 +349,16 @@ fn historical_record(message: &Message) -> Result<String> {
             "role": "assistant",
             "text": response.text,
             "calls": calls,
+        }))?);
+    }
+    if let Message::User { text, images } = message
+        && !images.is_empty()
+    {
+        // A summary is text, so it records that pictures were sent and not their data.
+        return Ok(serde_json::to_string(&serde_json::json!({
+            "role": "user",
+            "text": text,
+            "pictures": images.len(),
         }))?);
     }
     Ok(serde_json::to_string(message)?)

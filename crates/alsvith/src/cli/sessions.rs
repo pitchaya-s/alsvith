@@ -12,7 +12,7 @@ use alsvith_local::{
     config::{ListScope, LoadedConfig},
     engine::Options,
     service::SessionService,
-    session::{ArchiveView, SessionEdit, SessionOrganization},
+    session::{ArchiveView, SessionEdit, SessionOrganization, pictures_line},
     store::{SessionFilter, Store, WorkspaceFilter},
     workspace::{RestoreTarget, prepare_restore},
 };
@@ -688,7 +688,10 @@ async fn follow_events(sessions: &SessionService, watch: Watch) -> Result<()> {
 
 fn show_event(event: Event) -> Result<()> {
     let text = match event.body {
-        EventBody::UserMessage { text } => format!("You\n{text}"),
+        EventBody::UserMessage { text, images } => match pictures_line(&text, images.len()) {
+            Some(pictures) => format!("You ({pictures})\n{text}"),
+            None => format!("You\n{text}"),
+        },
         EventBody::ModelFinished { response, .. } => format!("Assistant\n{}", response.text),
         EventBody::UserSteering {
             text,

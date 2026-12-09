@@ -46,6 +46,7 @@ return {
     composer_lines = 7,
     picker = { sort_by = "relevance", placement = "fullscreen", name_share = 60, show_keys = true },
     shell = { enabled = true, prefix = "!", pause = true },
+    paste = { attach_extensions = { "png", "jpg", "jpeg", "gif", "webp" } },
     reviews = { auto_open = "local" },
     questions = { auto_open = "local" },
     status = {

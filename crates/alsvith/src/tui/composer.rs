@@ -46,6 +46,10 @@ impl Editor {
         };
     }
 
+    pub(super) fn before_cursor(&self) -> &str {
+        &self.value.text[..self.value.cursor]
+    }
+
     pub(super) fn insert(&mut self, text: &str) {
         self.replace(self.value.cursor..self.value.cursor, text);
     }

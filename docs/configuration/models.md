@@ -43,6 +43,7 @@ Each `providers.NAME` defines an inference connection. Set `profiles.NAME.provid
 | `sampling` | Table of `temperature`, `top_p`, `top_k`, and `seed`. Unset by default | Send sampling controls with each request. Omitted fields keep the provider's defaults. |
 | `idle_timeout_seconds` | 1–3600, 300 by default | Treat the request as stalled when the endpoint sends nothing for this long. Raise it for a local model that loads slowly. |
 | `prompt_caching` | `true` or `false`, on by default for `anthropic` | Mark the instructions, tools, and conversation so Anthropic bills repeated input at its cached rate. |
+| `images` | `true` or `false`. Unset by default | Say whether the model takes pictures. Unset, attached pictures are sent and the provider decides. With `false`, a turn that attaches a picture is refused before any request, and pictures from earlier turns are replaced by a note saying they were left out. |
 | `pricing` | Map from exact model IDs to price tables | Enable estimated charge and cost budgets. |
 
 | Protocol | `kind` |

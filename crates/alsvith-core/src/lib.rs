@@ -19,13 +19,15 @@ pub use journal::{
     AnswerCommit, ContextUsage, Event, EventBody, EventSink, Journal, ModelPurpose, ToolBatchState,
 };
 pub use model::{
-    Completion, ContextCheckpoint, Inference, MAX_REASONING_SUMMARY_BYTES, Message, Model,
-    ModelContextOverflow, ModelDelta, ModelReply, ModelSink, ModelUnavailable, OutputContract,
-    RecordedMessage, RunHistory, Usage,
+    Completion, ContextCheckpoint, Image, Inference, MAX_IMAGE_BYTES, MAX_IMAGE_FILE_BYTES,
+    MAX_PROMPT_IMAGES, MAX_REASONING_SUMMARY_BYTES, Message, Model, ModelContextOverflow,
+    ModelDelta, ModelReply, ModelSink, ModelUnavailable, OutputContract, Prompt, RecordedMessage,
+    RunHistory, Usage,
 };
 pub use runtime::{
     Budget, CompactionMode, CompactionOutcome, CompactionPolicy, Compactor, Planning, Recovery,
-    RecoveryCheckpoint, Run, RunAllowance, RunOutcome, ToolResultContext, validate_prompt,
+    RecoveryCheckpoint, Run, RunAllowance, RunOutcome, ToolResultContext, validate_images,
+    validate_prompt,
 };
 pub use spending::{ModelSpend, SpendingHistory, SpendingSummary, TokenPrices, Usd};
 pub use tools::{

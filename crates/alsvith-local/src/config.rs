@@ -70,8 +70,8 @@ pub use sampling::Sampling;
 pub(crate) use tool_filter::list;
 pub use tool_filter::{SelectionDefault, ToolFilter};
 pub use ui::{
-    ActionBinding, Disclosure, PromptAutoOpen, PromptSettings, ShellEscape, Statusline, Theme,
-    UI_ACTIONS, Ui,
+    ActionBinding, Disclosure, PasteSettings, PromptAutoOpen, PromptSettings, ShellEscape,
+    Statusline, Theme, UI_ACTIONS, Ui,
 };
 pub use validation::validate_id;
 pub use workflow::{Workflow, WorkflowPlan};

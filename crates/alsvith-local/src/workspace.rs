@@ -161,15 +161,21 @@ impl Workspace {
     }
 
     pub(crate) fn read_selected(&self, path: &Path) -> Result<String> {
+        let bytes = self.read_selected_bytes(path, MAX_FILE_BYTES)?;
+        String::from_utf8(bytes).context("only UTF-8 text files are supported")
+    }
+
+    /// Reads a file the user chose, up to `limit` bytes, whatever its contents.
+    pub(crate) fn read_selected_bytes(&self, path: &Path, limit: usize) -> Result<Vec<u8>> {
         ensure!(
             self.path_read(path) != Rule::Deny,
             "workspace path {:?} is denied for reading",
             path.display().to_string()
         );
         let stored = self
-            .read_anchored(path)?
+            .read_anchored_with_limit(path, limit)?
             .with_context(|| format!("{} does not exist", path.display()))?;
-        String::from_utf8(stored.bytes).context("only UTF-8 text files are supported")
+        Ok(stored.bytes)
     }
 
     pub fn read_version(&self, path: &Path) -> Result<Option<Version>> {

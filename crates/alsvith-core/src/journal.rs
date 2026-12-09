@@ -56,6 +56,8 @@ pub enum EventBody {
     },
     UserMessage {
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<crate::Image>,
     },
     UserSteering {
         request_id: Uuid,

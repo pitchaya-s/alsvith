@@ -192,7 +192,7 @@ async fn planning_blocks_an_edit_even_when_the_registry_allows_it() -> Result<()
     let reviewer = ReviewAs(Decision::Approve);
     let mut run = case.run(&reviewer);
     run.planning = Some(Planning::default());
-    let outcome = run.execute(Vec::new(), "Plan an edit".into()).await?;
+    let outcome = run.execute(Vec::new(), "Plan an edit").await?;
     assert_eq!(outcome, RunOutcome::Completed("A plan".into()));
     assert_eq!(case.registry.prepared.load(Ordering::SeqCst), 1);
     assert!(!case.registry.ran.load(Ordering::SeqCst));
@@ -281,7 +281,7 @@ async fn mutating_effect_requires_review_under_ask() {
     let mut case = Case::new(vec![completion()]);
     case.registry.permit = Rule::Ask;
     let run = case.run(&ReviewAs(Decision::Unavailable));
-    let outcome = run.execute(vec![], "edit the note".into()).await.unwrap();
+    let outcome = run.execute(vec![], "edit the note").await.unwrap();
     assert!(matches!(outcome, RunOutcome::Blocked(_)));
     assert!(!case.registry.ran.load(Ordering::SeqCst));
     let events = case.registry.journal.0.lock().unwrap();
@@ -308,7 +308,7 @@ async fn accepted_group_reaches_the_model_with_every_committed_result_in_order()
     ]);
     let outcome = case
         .run(&ReviewAs(Decision::Approve))
-        .execute(vec![], "save the note".into())
+        .execute(vec![], "save the note")
         .await
         .unwrap();
     assert_eq!(outcome, RunOutcome::Completed("saved".into()));
@@ -347,7 +347,7 @@ async fn a_scope_change_during_review_prevents_execution() {
     let reviewer = RevokingReview(&case.registry);
     let outcome = case
         .run(&reviewer)
-        .execute(vec![], "save the note".into())
+        .execute(vec![], "save the note")
         .await
         .unwrap();
     assert_eq!(outcome, RunOutcome::Blocked("scope was revoked".into()));
@@ -370,7 +370,7 @@ async fn cancellation_interrupts_an_outstanding_approval() {
     case.registry.permit = Rule::Ask;
     let review = WaitingReview(Notify::new());
     let run = case.run(&review);
-    let (outcome, _) = tokio::join!(run.execute(vec![], "edit".into()), async {
+    let (outcome, _) = tokio::join!(run.execute(vec![], "edit"), async {
         review.0.notified().await;
         case.cancel.cancel();
     },);
@@ -406,9 +406,7 @@ async fn context_budget_removes_whole_earlier_turns() {
     let mut run = case.run(&ReviewAs(Decision::Unavailable));
     run.context_window = 4096;
     let history = vec![
-        Message::User {
-            text: "earlier ".repeat(2000),
-        },
+        Message::user("earlier ".repeat(2000)),
         Message::Assistant {
             response: Completion {
                 text: "earlier answer".into(),
@@ -417,7 +415,7 @@ async fn context_budget_removes_whole_earlier_turns() {
         },
     ];
     assert!(matches!(
-        run.execute(history, "next question".into()).await.unwrap(),
+        run.execute(history, "next question").await.unwrap(),
         RunOutcome::Completed(_)
     ));
     assert_eq!(case.history_lengths(), [1]);
@@ -470,7 +468,7 @@ async fn cancellation_between_calls_keeps_the_receipt_and_settles_the_rest_in_or
         }
     });
     assert_eq!(
-        run.execute(vec![], "edit".into()).await.unwrap(),
+        run.execute(vec![], "edit").await.unwrap(),
         RunOutcome::Cancelled
     );
     assert_eq!(case.history_lengths(), [1]);
@@ -496,7 +494,7 @@ async fn a_group_over_budget_is_settled_without_preparing_any_action() {
     let mut run = case.run(&ReviewAs(Decision::Approve));
     run.budget.tool_calls = 2;
     assert!(matches!(
-        run.execute(vec![], "edit".into()).await.unwrap(),
+        run.execute(vec![], "edit").await.unwrap(),
         RunOutcome::Failed(_)
     ));
     assert_eq!(case.registry.prepared.load(Ordering::SeqCst), 0);
@@ -516,7 +514,7 @@ async fn cancellation_during_an_effect_preserves_uncertainty_and_skips_siblings(
     let mut case = Case::new(vec![tool_group()]);
     case.registry.waiting_for_effect = Some(waiting.clone());
     let run = case.run(&ReviewAs(Decision::Approve));
-    let (outcome, _) = tokio::join!(run.execute(vec![], "edit".into()), async {
+    let (outcome, _) = tokio::join!(run.execute(vec![], "edit"), async {
         waiting.notified().await;
         case.cancel.cancel();
     });
@@ -580,7 +578,7 @@ async fn an_intent_write_failure_prevents_dispatch() {
     };
     let mut run = case.run(&ReviewAs(Decision::Approve));
     run.journal = &journal;
-    let error = run.execute(vec![], "edit".into()).await.unwrap_err();
+    let error = run.execute(vec![], "edit").await.unwrap_err();
     assert!(
         error
             .to_string()
@@ -599,7 +597,7 @@ async fn a_receipt_write_failure_fences_the_group_and_reports_the_effect_id() {
     };
     let mut run = case.run(&ReviewAs(Decision::Approve));
     run.journal = &journal;
-    let outcome = run.execute(vec![], "edit".into()).await.unwrap();
+    let outcome = run.execute(vec![], "edit").await.unwrap();
     assert!(case.registry.ran.load(Ordering::SeqCst));
     assert_eq!(case.registry.prepared.load(Ordering::SeqCst), 1);
     let events = case.registry.journal.0.lock().unwrap();
@@ -629,7 +627,7 @@ async fn a_terminal_write_failure_still_reports_the_unrecorded_effect_id() {
     };
     let mut run = case.run(&ReviewAs(Decision::Approve));
     run.journal = &journal;
-    let error = run.execute(vec![], "edit".into()).await.unwrap_err();
+    let error = run.execute(vec![], "edit").await.unwrap_err();
     let events = case.registry.journal.0.lock().unwrap();
     let intent = execution_intent(&events);
     assert!(error.to_string().contains(&intent.to_string()));
@@ -649,7 +647,7 @@ async fn a_scope_change_at_inference_start_keeps_context_local() {
         }
     });
     assert_eq!(
-        run.execute(vec![], "private prompt".into()).await.unwrap(),
+        run.execute(vec![], "private prompt").await.unwrap(),
         RunOutcome::Blocked("scope was revoked".into())
     );
     assert!(case.history_lengths().is_empty());
@@ -666,7 +664,7 @@ async fn a_scope_change_after_recording_intent_settles_it_without_dispatch() {
         }
     });
     assert_eq!(
-        run.execute(vec![], "edit".into()).await.unwrap(),
+        run.execute(vec![], "edit").await.unwrap(),
         RunOutcome::Blocked("scope was revoked".into())
     );
     assert!(!case.registry.ran.load(Ordering::SeqCst));
@@ -689,7 +687,7 @@ async fn cancellation_interrupts_a_pending_scope_validation() {
     case.registry.waiting_for_scope = Some(waiting.clone());
     let run = case.run(&ReviewAs(Decision::Approve));
     let (outcome, _) = tokio::time::timeout(std::time::Duration::from_secs(2), async {
-        tokio::join!(run.execute(vec![], "edit".into()), async {
+        tokio::join!(run.execute(vec![], "edit"), async {
             waiting.notified().await;
             case.cancel.cancel();
         })
@@ -716,9 +714,7 @@ fn historical_result(id: &str, name: &str, status: Status) -> Message {
 async fn resumed_context_keeps_complete_groups_and_omits_stale_receipts() {
     let earlier = vec![
         historical_result("orphan-at-start", "edit", Status::Completed),
-        Message::User {
-            text: "Earlier request".into(),
-        },
+        Message::user("Earlier request"),
         Message::Assistant {
             response: tool_group(),
         },
@@ -747,7 +743,7 @@ async fn resumed_context_keeps_complete_groups_and_omits_stale_receipts() {
     }]);
     let outcome = case
         .run(&ReviewAs(Decision::Unavailable))
-        .execute(earlier, "Next request".into())
+        .execute(earlier, "Next request")
         .await
         .unwrap();
     assert_eq!(outcome, RunOutcome::Completed("Answer".into()));
@@ -760,7 +756,7 @@ async fn resumed_context_keeps_complete_groups_and_omits_stale_receipts() {
         Message::Tool { result: second },
         Message::Tool { result: third },
         Message::Assistant { response: earlier },
-        Message::User { text }
+        Message::User { text, .. }
     ] if response.calls.len() == 3
         && first.call_id == "first" && first.status == Status::Completed
         && second.call_id == "second" && second.status == Status::Failed

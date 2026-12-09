@@ -265,7 +265,10 @@ mod tests {
     }
 
     fn user(text: &str) -> EventBody {
-        EventBody::UserMessage { text: text.into() }
+        EventBody::UserMessage {
+            text: text.into(),
+            images: Vec::new(),
+        }
     }
 
     fn model(text: &str, calls: Vec<Call>) -> EventBody {

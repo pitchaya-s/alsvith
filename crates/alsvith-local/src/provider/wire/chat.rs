@@ -31,7 +31,12 @@ pub(super) fn request(model: &str, inference: Inference<'_>) -> Value {
 
 fn history(history: &[Message]) -> Vec<Value> {
     history.iter().map(|message| match message {
-        Message::User { text } => json!({"role":"user","content":text}),
+        Message::User { text, images } if images.is_empty() => json!({"role":"user","content":text}),
+        Message::User { text, images } => {
+            let mut content = vec![json!({"type":"text","text":text})];
+            content.extend(images.iter().map(|image| json!({"type":"image_url","image_url":{"url":image.data_url()}})));
+            json!({"role":"user","content":content})
+        }
         Message::Assistant { response } if response.calls.is_empty() => json!({"role":"assistant","content":response.text}),
         Message::Assistant { response } => json!({
             "role":"assistant", "content":(!response.text.is_empty()).then_some(&response.text),

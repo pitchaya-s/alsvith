@@ -81,6 +81,23 @@ pub fn observation(event: Event, include_content: bool) -> Result<Observation> {
             }
             ("approval_required".into(), content)
         }
+        EventBody::UserMessage { text, images } => {
+            let mut content = Map::new();
+            if include_content {
+                // Watchers learn what was sent, not the picture data, so replies stay small.
+                content.insert("text".into(), Value::String(text));
+                if !images.is_empty() {
+                    let pictures = images.iter().map(|image| {
+                        serde_json::json!({
+                            "media_type": image.media_type,
+                            "bytes": image.file_bytes(),
+                        })
+                    });
+                    content.insert("images".into(), Value::Array(pictures.collect()));
+                }
+            }
+            ("user_message".into(), content)
+        }
         body => {
             let Value::Object(mut content) = serde_json::to_value(body)? else {
                 anyhow::bail!("event body must be an object");

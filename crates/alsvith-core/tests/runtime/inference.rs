@@ -100,13 +100,13 @@ async fn typed_retry_honors_retry_after_and_reuses_the_logical_step() {
     let mut run = case.run(&ReviewAs(Decision::Approve));
     run.model = &model;
     run.budget.steps = 1;
-    let outcome = run.execute(vec![], "question".into()).await.unwrap();
+    let outcome = run.execute(vec![], "question").await.unwrap();
     assert_eq!(outcome, RunOutcome::Completed("answer".into()));
     let attempts = model.attempts.lock().unwrap();
     assert_eq!(attempts.len(), 2);
     assert!(attempts[1].started.duration_since(attempts[0].started) >= retry_after);
     for attempt in attempts.iter() {
-        assert!(matches!(&attempt.history[..], [Message::User { text }] if text == "question"));
+        assert!(matches!(&attempt.history[..], [Message::User { text, .. }] if text == "question"));
     }
     let events = case.registry.journal.0.lock().unwrap();
     assert_eq!(
@@ -137,7 +137,7 @@ async fn unclassified_errors_and_errors_after_a_delta_never_retry() {
         let case = Case::new(vec![]);
         let mut run = case.run(&ReviewAs(Decision::Approve));
         run.model = &model;
-        let outcome = run.execute(vec![], "question".into()).await.unwrap();
+        let outcome = run.execute(vec![], "question").await.unwrap();
         assert!(matches!(outcome, RunOutcome::Failed(_)));
         assert_eq!(model.attempts.lock().unwrap().len(), 1);
         let events = case.registry.journal.0.lock().unwrap();
@@ -171,7 +171,7 @@ async fn a_zero_retry_budget_disables_typed_retries() {
     let mut run = case.run(&ReviewAs(Decision::Approve));
     run.model = &model;
     run.budget.model_retries = 0;
-    let outcome = run.execute(vec![], "question".into()).await.unwrap();
+    let outcome = run.execute(vec![], "question").await.unwrap();
     assert_eq!(
         outcome,
         RunOutcome::Failed("fixture temporarily unavailable".into())
@@ -195,7 +195,7 @@ async fn retries_share_one_turn_budget_and_never_replay_a_committed_effect() {
     let mut run = case.run(&ReviewAs(Decision::Approve));
     run.model = &model;
     run.budget.model_retries = 2;
-    let outcome = run.execute(vec![], "edit".into()).await.unwrap();
+    let outcome = run.execute(vec![], "edit").await.unwrap();
     assert_eq!(
         outcome,
         RunOutcome::Failed("fixture temporarily unavailable".into())
@@ -225,7 +225,7 @@ async fn retry_after_outside_the_turn_deadline_never_dispatches_another_request(
     let mut run = case.run(&ReviewAs(Decision::Approve));
     run.model = &model;
     run.budget.wall_seconds = 1;
-    let outcome = run.execute(vec![], "question".into()).await.unwrap();
+    let outcome = run.execute(vec![], "question").await.unwrap();
     assert!(matches!(outcome, RunOutcome::Failed(detail)
         if detail.contains("retry would exceed the turn time limit")
             && detail.contains("temporarily unavailable")
@@ -240,7 +240,7 @@ async fn a_retried_request_is_cancelled_at_the_original_deadline() {
     let mut run = case.run(&ReviewAs(Decision::Approve));
     run.model = &model;
     run.budget.wall_seconds = 1;
-    let outcome = run.execute(vec![], "question".into()).await.unwrap();
+    let outcome = run.execute(vec![], "question").await.unwrap();
     assert_eq!(
         outcome,
         RunOutcome::Failed("turn exceeded its time limit".into())
@@ -255,7 +255,7 @@ async fn cancellation_interrupts_retry_after() {
     let mut run = case.run(&ReviewAs(Decision::Approve));
     run.model = &model;
     let (outcome, _) = tokio::time::timeout(Duration::from_secs(2), async {
-        tokio::join!(run.execute(vec![], "question".into()), async {
+        tokio::join!(run.execute(vec![], "question"), async {
             model.returned.notified().await;
             case.cancel.cancel();
         })
@@ -272,7 +272,7 @@ async fn scope_revocation_in_backoff_prevents_retry() {
     let case = Case::new(vec![]);
     let mut run = case.run(&ReviewAs(Decision::Approve));
     run.model = &model;
-    let (outcome, _) = tokio::join!(run.execute(vec![], "question".into()), async {
+    let (outcome, _) = tokio::join!(run.execute(vec![], "question"), async {
         model.returned.notified().await;
         case.registry
             .changed
@@ -283,4 +283,73 @@ async fn scope_revocation_in_backoff_prevents_retry() {
         RunOutcome::Blocked("scope was revoked".into())
     );
     assert_eq!(model.attempts.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn pictures_reach_the_model_and_the_journal_with_their_prompt() {
+    let picture = Image {
+        media_type: "image/png".into(),
+        data: "iVBORw0KGgo=".into(),
+    };
+    let model = RetryModel::new([answer()]);
+    let case = Case::new(vec![]);
+    let mut run = case.run(&ReviewAs(Decision::Approve));
+    run.model = &model;
+    let prompt = Prompt {
+        text: "Describe the chart.".into(),
+        images: vec![picture.clone()],
+    };
+    let outcome = run.execute(vec![], prompt).await.unwrap();
+    assert_eq!(outcome, RunOutcome::Completed("answer".into()));
+    let attempts = model.attempts.lock().unwrap();
+    assert!(matches!(
+        &attempts[0].history[..],
+        [Message::User { text, images }] if text == "Describe the chart." && images == std::slice::from_ref(&picture)
+    ));
+    let events = case.registry.journal.0.lock().unwrap();
+    assert!(events.iter().any(|event| matches!(
+        &event.body,
+        EventBody::UserMessage { images, .. } if images == std::slice::from_ref(&picture)
+    )));
+}
+
+#[tokio::test]
+async fn a_prompt_with_too_many_or_malformed_pictures_does_not_start() {
+    let picture = |media_type: &str, data: &str| Image {
+        media_type: media_type.into(),
+        data: data.into(),
+    };
+    let case = Case::new(vec![]);
+    let run = case.run(&ReviewAs(Decision::Approve));
+    let attempt = |images: Vec<Image>| {
+        run.execute(
+            vec![],
+            Prompt {
+                text: "Describe these.".into(),
+                images,
+            },
+        )
+    };
+    let error = attempt(vec![
+        picture("image/png", "iVBORw0KGgo=");
+        MAX_PROMPT_IMAGES + 1
+    ])
+    .await
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("at most 8 pictures"),
+        "{error:#}"
+    );
+    let error = attempt(vec![picture("image/svg+xml", "PHN2Zy8+")])
+        .await
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("PNG, JPEG, GIF or WebP"),
+        "{error:#}"
+    );
+    let error = attempt(vec![picture("image/png", "not base64!")])
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("base64"), "{error:#}");
+    assert!(case.registry.journal.0.lock().unwrap().is_empty());
 }

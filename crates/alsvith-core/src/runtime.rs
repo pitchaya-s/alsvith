@@ -19,9 +19,9 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::{
-    Effect, Event, EventBody, EventSink, FinishObjection, Journal, MAX_REASONING_SUMMARY_BYTES,
-    Message, Model, ModelReply, ModelSpend, OutputContract, ReasoningEffort, Reviewer, RunHistory,
-    Tools,
+    Effect, Event, EventBody, EventSink, FinishObjection, Image, Journal, MAX_PROMPT_IMAGES,
+    MAX_REASONING_SUMMARY_BYTES, Message, Model, ModelReply, ModelSpend, OutputContract, Prompt,
+    ReasoningEffort, Reviewer, RunHistory, Tools,
 };
 
 pub use compaction::{CompactionMode, CompactionOutcome, CompactionPolicy, Compactor};
@@ -123,7 +123,11 @@ impl Run<'_> {
         }
     }
 
-    pub async fn execute(&self, history: Vec<Message>, prompt: String) -> Result<RunOutcome> {
+    pub async fn execute(
+        &self,
+        history: Vec<Message>,
+        prompt: impl Into<Prompt>,
+    ) -> Result<RunOutcome> {
         self.execute_with_id(Uuid::new_v4(), history, prompt).await
     }
 
@@ -131,7 +135,7 @@ impl Run<'_> {
         &self,
         id: Uuid,
         history: Vec<Message>,
-        prompt: String,
+        prompt: impl Into<Prompt>,
     ) -> Result<RunOutcome> {
         self.execute_with_output(id, history, prompt, None).await
     }
@@ -140,7 +144,7 @@ impl Run<'_> {
         &self,
         id: Uuid,
         history: Vec<Message>,
-        prompt: String,
+        prompt: impl Into<Prompt>,
         output: Option<&dyn OutputContract>,
     ) -> Result<RunOutcome> {
         self.execute_with_history(
@@ -157,7 +161,7 @@ impl Run<'_> {
         &self,
         id: Uuid,
         history: RunHistory,
-        prompt: String,
+        prompt: impl Into<Prompt>,
         output: Option<&dyn OutputContract>,
         compaction: &CompactionPolicy,
     ) -> Result<RunOutcome> {
@@ -174,15 +178,17 @@ impl Run<'_> {
         &self,
         id: Uuid,
         history: RunHistory,
-        prompt: String,
+        prompt: impl Into<Prompt>,
         output: Option<&dyn OutputContract>,
         compaction: &CompactionPolicy,
         allowance: &mut RunAllowance,
     ) -> Result<RunOutcome> {
+        let prompt = prompt.into();
         allowance.validate_for(self)?;
         self.budget.validate(self.context_window)?;
         compaction.validate()?;
-        validate_prompt(&prompt)?;
+        validate_prompt(&prompt.text)?;
+        validate_images(&prompt.images)?;
         let now = Instant::now();
         allowance.deadline = allowance
             .deadline
@@ -208,7 +214,8 @@ impl Run<'_> {
         let input = self.event(
             id,
             EventBody::UserMessage {
-                text: prompt.clone(),
+                text: prompt.text.clone(),
+                images: prompt.images.clone(),
             },
         );
         let sequences = self
@@ -510,4 +517,11 @@ pub fn validate_prompt(prompt: &str) -> Result<()> {
         bail!("prompt is empty or exceeds {MAX_PROMPT_BYTES} bytes");
     }
     Ok(())
+}
+
+pub fn validate_images(images: &[Image]) -> Result<()> {
+    if images.len() > MAX_PROMPT_IMAGES {
+        bail!("a prompt carries at most {MAX_PROMPT_IMAGES} pictures");
+    }
+    images.iter().try_for_each(Image::validate)
 }

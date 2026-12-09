@@ -2,7 +2,8 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ContextCheckpoint, Message, RecordedMessage, ToolResult, model::encoded_bytes,
+    ContextCheckpoint, Message, RecordedMessage, ToolResult,
+    model::{context_bytes, encoded_bytes, message_bytes},
     tools::valid_call_ids,
 };
 
@@ -86,7 +87,7 @@ pub(super) fn fit(
     let mut fitted = None;
     for (index, message) in history.iter().enumerate().rev() {
         let separator = usize::from(index + 1 < history.len());
-        total += encoded_bytes(message)? + separator;
+        total += message_bytes(message)? + separator;
         if total > max_bytes {
             break;
         }
@@ -121,7 +122,7 @@ pub(super) fn fit_with_checkpoint(
 ) -> Result<Option<FittedContext>> {
     if let Some(checkpoint) = checkpoint {
         let message = checkpoint_message(checkpoint)?;
-        let bytes = encoded_bytes(&message)? + 1;
+        let bytes = message_bytes(&message)? + 1;
         if let Some(remaining) = max_bytes.checked_sub(bytes)
             && let Some(mut fitted) = fit(history, active_start, remaining, tool_results)?
         {
@@ -144,7 +145,7 @@ fn fit_active_turn(
     omitted: usize,
     max_bytes: usize,
 ) -> Result<Option<FittedContext>> {
-    let mut bytes = encoded_bytes(active)?;
+    let mut bytes = context_bytes(active)?;
     let mut messages = Vec::with_capacity(active.len());
     let mut excerpted_tool_results = 0;
     let note_bytes = encoded_bytes(EXCERPT_NOTE)? - 2;
@@ -215,18 +216,14 @@ mod tests {
     #[test]
     fn a_steering_message_does_not_make_the_original_prompt_discardable() -> Result<()> {
         let history = [
-            Message::User {
-                text: "Original prompt".repeat(100),
-            },
+            Message::user("Original prompt".repeat(100)),
             Message::Assistant {
                 response: Completion {
                     text: "Initial draft".into(),
                     ..Completion::default()
                 },
             },
-            Message::User {
-                text: "Use one sentence.".into(),
-            },
+            Message::user("Use one sentence."),
         ];
         assert!(fit(&history, 0, 512, ToolResultContext::Excerpt)?.is_none());
         let fitted = fit(&history, 0, 4096, ToolResultContext::Excerpt)?.unwrap();
@@ -252,12 +249,8 @@ mod tests {
             },
         };
         let history = vec![
-            Message::User {
-                text: "Prior turn".into(),
-            },
-            Message::User {
-                text: "Compare the files".into(),
-            },
+            Message::user("Prior turn"),
+            Message::user("Compare the files"),
             Message::Assistant {
                 response: Completion {
                     calls: calls.into(),

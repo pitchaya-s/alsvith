@@ -24,6 +24,8 @@ mod config;
 mod context;
 #[path = "cli/guidance.rs"]
 mod guidance;
+#[path = "cli/pictures.rs"]
+mod pictures;
 #[cfg(target_os = "linux")]
 #[path = "cli/process.rs"]
 mod process;

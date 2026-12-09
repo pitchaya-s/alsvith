@@ -37,6 +37,14 @@ For work with several steps, the model can keep a to-do list with the `todo_upda
 
 Set `ui.tools.todo_update = "collapsed"` to keep only the heading, and change the row marks under `ui.presentation.todo`. To turn the list off for a profile, set `profiles.NAME.tools = { exclude = { "todo_update" } }`. [Presentation settings](../configuration/presentation.md#user-messages-reasoning-and-feedback)
 
+## Show the model a picture
+
+Attach a PNG, JPEG, GIF or WebP file from the workspace as you would a text file, with `@` and part of its name or with `/attach`. You can also drop the file on the terminal window: when a paste holds only the paths of pictures inside the workspace, Alsvith attaches them and names them in the draft instead of inserting the paths. The transcript lists the pictures under your message, such as `Picture screenshots/error.png`.
+
+Each picture can be up to 5 MiB, and a turn takes up to eight attachments of either kind. The model receives the picture itself along with its path. A provider usually rejects a request with pictures for a model that does not take them. Set `images = false` on that model's connection to have Alsvith refuse such a turn before sending it. [Connection settings](../configuration/models.md#providers)
+
+Set `ui.paste.attach_extensions` to the file types a paste attaches, or to `{}` to keep every pasted path as text. [Terminal options](../configuration/terminal.md#terminal-options)
+
 ## Run a command of your own
 
 Start a draft with `!` to run the rest of it in your shell, as in `!git status`. `/shell COMMAND` does the same. Alsvith steps aside while the command runs, so the command has the terminal to itself and shows its output, colors and prompts as it would in your shell. Press Enter when it ends to return to the conversation. The status line then says how the command ended.

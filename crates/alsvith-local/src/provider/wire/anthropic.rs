@@ -82,12 +82,25 @@ fn history(history: &[Message]) -> Result<Vec<Value>> {
     let mut input = Vec::new();
     for message in history {
         match message {
-            Message::User { text } => add_block(
-                &mut input,
-                "user",
-                "content",
-                json!({"type":"text", "text":text}),
-            ),
+            Message::User { text, images } => {
+                // Pictures go before the words that ask about them.
+                for image in images {
+                    add_block(
+                        &mut input,
+                        "user",
+                        "content",
+                        json!({"type":"image", "source":{
+                            "type":"base64", "media_type":image.media_type, "data":image.data,
+                        }}),
+                    );
+                }
+                add_block(
+                    &mut input,
+                    "user",
+                    "content",
+                    json!({"type":"text", "text":text}),
+                );
+            }
             Message::Assistant { response } => {
                 if let Some(blocks) = content::assistant_blocks(&response.calls)? {
                     for block in blocks {

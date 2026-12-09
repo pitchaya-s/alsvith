@@ -137,9 +137,7 @@ fn chatgpt_uses_the_hosted_tool_namespace_and_no_output_cap_field() -> Result<()
         needs_operator: false,
     }];
     let history = [
-        Message::User {
-            text: "read the fixture".into(),
-        },
+        Message::user("read the fixture"),
         Message::Assistant {
             response: Completion {
                 calls: vec![Call {
@@ -480,9 +478,7 @@ fn anthropic_requests_mark_the_stable_prefix_and_the_newest_block_for_caching() 
         continuation: None,
     };
     let history = [
-        Message::User {
-            text: "Summarize my notes.".into(),
-        },
+        Message::user("Summarize my notes."),
         Message::Assistant {
             response: Completion {
                 text: "Reading them.".into(),
@@ -579,5 +575,82 @@ fn anthropic_requests_mark_the_stable_prefix_and_the_newest_block_for_caching() 
             .contains("prompt_caching applies to Anthropic"),
         "{error}"
     );
+    Ok(())
+}
+
+#[test]
+fn pictures_use_each_protocol_content_shape_and_stay_out_when_the_model_lacks_them() -> Result<()> {
+    use alsvith_core::{Image, ReasoningEffort};
+
+    let image = Image {
+        media_type: "image/png".into(),
+        data: "iVBORw0KGgo=".into(),
+    };
+    let history = [Message::User {
+        text: "What does the chart show?".into(),
+        images: vec![image.clone()],
+    }];
+    let body = |kind, images: Option<bool>| {
+        let provider = ProviderConfig {
+            images,
+            ..ProviderConfig::new(kind, "fixture-model")
+        };
+        request(
+            &provider,
+            Inference {
+                instructions: "synthetic",
+                history: &history,
+                tools: &[],
+                max_output_tokens: 256,
+                effort: ReasoningEffort::default(),
+                output_schema: None,
+            },
+        )
+        .map(|(_, body)| body)
+    };
+
+    let chat = body(ProviderKind::OpenaiCompatible, None)?;
+    assert_eq!(
+        chat["messages"].as_array().unwrap().last().unwrap()["content"],
+        json!([
+            {"type":"text", "text":"What does the chart show?"},
+            {"type":"image_url", "image_url":{"url":"data:image/png;base64,iVBORw0KGgo="}},
+        ])
+    );
+    let responses = body(ProviderKind::OpenaiResponses, None)?;
+    assert_eq!(
+        responses["input"][0]["content"],
+        json!([
+            {"type":"input_text", "text":"What does the chart show?"},
+            {"type":"input_image", "image_url":"data:image/png;base64,iVBORw0KGgo="},
+        ])
+    );
+    let messages = body(ProviderKind::Anthropic, None)?;
+    assert_eq!(
+        messages["messages"][0]["content"][0],
+        json!({"type":"image", "source":{
+            "type":"base64", "media_type":"image/png", "data":"iVBORw0KGgo=",
+        }})
+    );
+    assert_eq!(
+        messages["messages"][0]["content"][1]["text"],
+        "What does the chart show?"
+    );
+    let gemini = body(ProviderKind::Gemini, None)?;
+    assert_eq!(
+        gemini["contents"][0]["parts"],
+        json!([
+            {"inlineData":{"mimeType":"image/png", "data":"iVBORw0KGgo="}},
+            {"text":"What does the chart show?"},
+        ])
+    );
+
+    let declined = body(ProviderKind::OpenaiCompatible, Some(false))?;
+    let declined = declined["messages"].as_array().unwrap().last().unwrap()["content"].clone();
+    assert_eq!(
+        declined,
+        "What does the chart show?\n\n[1 picture was left out of this request because this model does not take pictures.]"
+    );
+    assert!(!declined.to_string().contains("iVBOR"));
     Ok(())
 }

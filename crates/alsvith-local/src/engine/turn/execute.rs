@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use crate::session::QueuedTurn;
-use alsvith_core::{OutputContract, Rule, Run, RunHistory, RunOutcome, Tools};
+use alsvith_core::{OutputContract, Prompt, Rule, Run, RunHistory, RunOutcome, Tools};
 use anyhow::{Context, Result, ensure};
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -104,11 +104,13 @@ impl Engine {
             .map_or(self.agent.budgets, |grant| grant.budget);
         let memory = self.relevant_memory(&prompt).await?;
         let artifact_inputs = goal.as_ref().is_some_and(|goal| goal.artifact_inputs);
+        let mut images = Vec::new();
         if recovered.is_none() && (!attachments.is_empty() || artifact_inputs) {
             let sources = self
                 .turn_sources(owner, attachments, artifact_inputs)
                 .await?;
-            prompt.push_str(&sources);
+            prompt.push_str(&sources.text);
+            images = sources.images;
         }
         let instructions = self.context.assemble(
             &self.agent.context,
@@ -215,13 +217,21 @@ impl Engine {
                 .await?
         } else {
             let (id, prompt, output) = if completed == 0 {
-                (turn.request_id, prompt, output)
+                (
+                    turn.request_id,
+                    Prompt {
+                        text: prompt,
+                        images,
+                    },
+                    output,
+                )
             } else {
                 (
                     Uuid::new_v4(),
                     subsequent
                         .next()
-                        .context("workflow has no remaining stage")?,
+                        .context("workflow has no remaining stage")?
+                        .into(),
                     None,
                 )
             };

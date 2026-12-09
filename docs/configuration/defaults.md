@@ -1884,6 +1884,15 @@ return {
         },
       },
     },
+    ["paste"] = {
+      ["attach_extensions"] = {
+        "png",
+        "jpg",
+        "jpeg",
+        "gif",
+        "webp",
+      },
+    },
     ["picker"] = {
       ["name_share"] = 60,
       ["placement"] = "fullscreen",

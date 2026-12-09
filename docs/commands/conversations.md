@@ -18,7 +18,7 @@ These options apply to `run`, `invoke`, and `skills run`.
 | Option | Use |
 | --- | --- |
 | `--resume SESSION_ID` | Continue a saved session under its recipient and workspace scope. |
-| `--attach PATH` | Include a permitted workspace text source with the turn. Repeat to select more files. |
+| `--attach PATH` | Include a permitted workspace file with the turn: a text source, or a PNG, JPEG, GIF or WebP picture of up to 5 MiB. Repeat to select more files, up to eight. |
 | `--request-id UUID` | Reuse a caller-chosen request ID when retrying the same admission. |
 | `--enqueue` | Save an on-demand request. Use `queue run SESSION_ID` to start it. |
 | `--background` | Save work for a supervisor started with `queue serve`. |

@@ -104,6 +104,10 @@ class Fixture(http.server.BaseHTTPRequestHandler):
 
     def send_chat_reply(self, request):
         last = request["messages"][-1]
+        if last["role"] == "user" and isinstance(last["content"], list):
+            pictures = [part for part in last["content"] if part["type"] == "image_url"]
+            self.chat_choice({"content": f"Fixture saw {len(pictures)} picture(s)."})
+            return
         if last["content"] == "A slow background task":
             assert self.foreground_seen.wait(timeout=8)
         elif last["content"] == "Release the background task.":

@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use crate::{ActionResult, Completion, Event, EventBody, OutputContract, RunHistory, ToolResult};
+use crate::{
+    ActionResult, Completion, Event, EventBody, OutputContract, Prompt, RunHistory, ToolResult,
+};
 
 use self::replay::Replay;
 
@@ -17,7 +19,7 @@ use super::{
     context::turn::TurnContext,
     limits::{wall_deadline, wall_remaining},
     repetition::RepetitionGuard,
-    validate_prompt,
+    validate_images, validate_prompt,
 };
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -49,12 +51,12 @@ impl RecoveryCheckpoint {
 }
 
 pub(super) struct ActiveTurn {
-    pub(super) prompt: String,
+    pub(super) prompt: Prompt,
     pub(super) progress: Progress,
 }
 
 impl ActiveTurn {
-    pub(super) fn new(prompt: String) -> Self {
+    pub(super) fn new(prompt: Prompt) -> Self {
         Self {
             prompt,
             progress: Progress::default(),
@@ -175,11 +177,12 @@ impl Recovery {
             .all(|(&session, &run)| session == session_id && run == run_id),
             "run start or prompt belongs to a different execution"
         );
-        let EventBody::UserMessage { text } = input.body else {
+        let EventBody::UserMessage { text, images } = input.body else {
             bail!("recovery must begin with its original prompt");
         };
         validate_prompt(&text)?;
-        let mut active = ActiveTurn::new(text);
+        validate_images(&images)?;
+        let mut active = ActiveTurn::new(Prompt { text, images });
         let mut replay = Replay::default();
         for event in events {
             ensure!(

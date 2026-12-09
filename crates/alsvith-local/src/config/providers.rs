@@ -69,6 +69,11 @@ pub struct ProviderConfig {
     /// Whether Anthropic requests mark cache breakpoints. Unset means they do.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_caching: Option<bool>,
+    /// Whether the model takes pictures. Unset means requests carry them and the provider
+    /// decides. With `false`, a turn that attaches a picture is refused, and pictures from
+    /// earlier turns are left out of requests with a note in their place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub images: Option<bool>,
     /// Prices in USD per million tokens keyed by the exact provider model ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pricing: BTreeMap<String, TokenPrices>,
@@ -96,6 +101,7 @@ impl ProviderConfig {
             sampling: Sampling::default(),
             idle_timeout_seconds: None,
             prompt_caching: None,
+            images: None,
             pricing: BTreeMap::new(),
         }
     }

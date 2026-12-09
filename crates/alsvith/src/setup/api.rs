@@ -144,9 +144,7 @@ pub(crate) async fn api_provider_with(
             secret.as_ref().map(|(_, value)| value.clone()),
             data,
         )?;
-        let history = [Message::User {
-            text: "Reply with OK.".into(),
-        }];
+        let history = [Message::user("Reply with OK.")];
         let cancel = CancellationToken::new();
         ui.wait(&ui.prompt(Testing), &destination, async {
             tokio::time::timeout(

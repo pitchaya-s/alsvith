@@ -19,6 +19,7 @@ pub struct Ui {
     pub enhanced_keys: bool,
     pub editor: Option<Vec<String>>,
     pub shell: ShellEscape,
+    pub paste: PasteSettings,
     pub reading_width: Option<u16>,
     pub composer_lines: u16,
     pub keys: Keys,
@@ -44,6 +45,7 @@ impl Default for Ui {
             enhanced_keys: true,
             editor: None,
             shell: ShellEscape::default(),
+            paste: PasteSettings::default(),
             reading_width: None,
             composer_lines: 7,
             keys: Keys::default(),
@@ -106,6 +108,50 @@ impl ShellEscape {
             "ui.shell.command requires a bounded executable and arguments"
         );
         Ok(())
+    }
+}
+
+/// What a paste into the composer does besides inserting its text.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PasteSettings {
+    /// File name extensions that are attached when a paste names only such files in the
+    /// workspace, as a terminal does when files are dropped on it. Empty turns this off.
+    pub attach_extensions: Vec<String>,
+}
+
+impl Default for PasteSettings {
+    fn default() -> Self {
+        Self {
+            attach_extensions: ["png", "jpg", "jpeg", "gif", "webp"]
+                .map(String::from)
+                .into(),
+        }
+    }
+}
+
+impl PasteSettings {
+    pub(crate) fn validate(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.attach_extensions.len() <= 32
+                && self.attach_extensions.iter().all(|extension| {
+                    (1..=16).contains(&extension.len())
+                        && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
+                }),
+            "ui.paste.attach_extensions takes up to 32 extensions of letters and digits without the dot"
+        );
+        Ok(())
+    }
+
+    /// Whether a file with this name is attached when it is pasted.
+    pub fn attaches(&self, path: &std::path::Path) -> bool {
+        path.extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                self.attach_extensions
+                    .iter()
+                    .any(|listed| listed.eq_ignore_ascii_case(extension))
+            })
     }
 }
 
@@ -336,6 +382,28 @@ mod tests {
         assert!(with_command(&["fish", "--command"]).validate().is_ok());
         for argv in [&[][..], &[" ", "-c"], &["sh", "-c\n"]] {
             assert!(with_command(argv).validate().is_err(), "{argv:?}");
+        }
+    }
+
+    #[test]
+    fn pasted_files_are_attached_by_listed_extension_in_any_case() {
+        use std::path::Path;
+
+        let shipped = PasteSettings::default();
+        assert!(shipped.validate().is_ok());
+        assert!(shipped.attaches(Path::new("/work/Chart.PNG")));
+        assert!(shipped.attaches(Path::new("/work/photo.jpeg")));
+        assert!(!shipped.attaches(Path::new("/work/notes.md")));
+        assert!(!shipped.attaches(Path::new("/work/png")));
+        let off = PasteSettings {
+            attach_extensions: Vec::new(),
+        };
+        assert!(off.validate().is_ok() && !off.attaches(Path::new("/work/chart.png")));
+        for extensions in [vec![".png"], vec![""], vec!["tar.gz"], vec!["x"; 33]] {
+            let settings = PasteSettings {
+                attach_extensions: extensions.iter().map(|e| (*e).to_owned()).collect(),
+            };
+            assert!(settings.validate().is_err(), "{extensions:?}");
         }
     }
 }

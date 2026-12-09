@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::{
     CompactionMode, CompactionOutcome, CompactionPolicy, Completion, ContextCheckpoint, EventBody,
-    Message, Run, RunHistory, RunOutcome, ToolResult,
+    Message, Prompt, Run, RunHistory, RunOutcome, ToolResult,
 };
 
 use super::{FittedContext, ToolResultContext, fit_with_checkpoint, settled_history};
@@ -26,7 +26,7 @@ pub(in crate::runtime) struct TurnContext<'a> {
 impl<'a> TurnContext<'a> {
     pub(in crate::runtime) fn new(
         history: RunHistory,
-        prompt: String,
+        prompt: Prompt,
         input_bytes: usize,
         tool_results: ToolResultContext,
         policy: &'a CompactionPolicy,
@@ -36,7 +36,7 @@ impl<'a> TurnContext<'a> {
             .into_iter()
             .map(|record| (record.sequence, record.message))
             .unzip();
-        messages.push(Message::User { text: prompt });
+        messages.push(prompt.into());
         let summarize = policy.mode == CompactionMode::Summarize;
         Self {
             messages,
@@ -178,6 +178,6 @@ impl<'a> TurnContext<'a> {
     }
 
     pub(in crate::runtime) fn record_steering(&mut self, text: String) {
-        self.messages.push(Message::User { text });
+        self.messages.push(Message::user(text));
     }
 }
