@@ -192,6 +192,7 @@ impl Controller {
                     target: EditorTarget::Draft,
                 });
             }
+            "shell.run" => self.run_shell(selection),
             "editor.newline" => {
                 self.session_mut().focus = Focus::Editor;
                 self.session_mut().editor.insert("\n");

@@ -23,6 +23,7 @@ impl Settings {
         self.ui.presentation.validate()?;
         self.ui.onboarding.validate()?;
         self.ui.picker.validate()?;
+        self.ui.shell.validate()?;
         self.skills.validate()?;
         ensure!(
             self.custom_tools.len() <= 32,

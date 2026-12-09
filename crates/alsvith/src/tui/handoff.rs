@@ -13,18 +13,19 @@ use ratatui::{DefaultTerminal, Terminal, backend::CrosstermBackend};
 
 use super::window;
 
-pub(super) async fn edit(
+/// Hands the real terminal to `work`, then takes it back and paints from scratch.
+/// `purpose` names what the terminal was lent to, for an error on the way out or back.
+pub(super) async fn lend<T>(
     terminal: &mut DefaultTerminal,
-    text: String,
-    command: Option<Vec<String>>,
-    filename: &'static str,
     enhanced_keys: bool,
-) -> Result<Result<String>> {
+    purpose: &str,
+    work: impl Future<Output = T>,
+) -> Result<T> {
     window::release()
         .and_then(|()| execute!(io::stdout(), LeaveAlternateScreen))
-        .context("suspend the terminal for the editor")?;
+        .with_context(|| format!("suspend the terminal for {purpose}"))?;
     disable_raw_mode()?;
-    let result = crate::tui::external::edit(text, command, filename).await;
+    let result = work.await;
     enable_raw_mode()?;
     execute!(
         io::stdout(),
@@ -33,7 +34,7 @@ pub(super) async fn edit(
         MoveTo(0, 0),
     )
     .and_then(|()| window::claim(enhanced_keys))
-    .context("return to the terminal from the editor")?;
+    .with_context(|| format!("return to the terminal from {purpose}"))?;
     // A new full-screen buffer can paint from scratch without a cursor-position query.
     *terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     Ok(result)

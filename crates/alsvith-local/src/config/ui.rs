@@ -18,6 +18,7 @@ pub struct Ui {
     pub mouse: bool,
     pub enhanced_keys: bool,
     pub editor: Option<Vec<String>>,
+    pub shell: ShellEscape,
     pub reading_width: Option<u16>,
     pub composer_lines: u16,
     pub keys: Keys,
@@ -42,6 +43,7 @@ impl Default for Ui {
             mouse: true,
             enhanced_keys: true,
             editor: None,
+            shell: ShellEscape::default(),
             reading_width: None,
             composer_lines: 7,
             keys: Keys::default(),
@@ -55,6 +57,55 @@ impl Default for Ui {
             status: Statusline::default(),
             tools: BTreeMap::new(),
         }
+    }
+}
+
+/// Running a command of the user's own from the composer.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ShellEscape {
+    pub enabled: bool,
+    /// The start of a draft that marks the rest as a command.
+    pub prefix: String,
+    /// The program and leading arguments that take the command as their last argument.
+    /// Without it the login shell runs the command.
+    pub command: Option<Vec<String>>,
+    /// Wait for Enter after the command so that its output can be read.
+    pub pause: bool,
+}
+
+impl Default for ShellEscape {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            prefix: "!".into(),
+            command: None,
+            pause: true,
+        }
+    }
+}
+
+impl ShellEscape {
+    pub(crate) fn validate(&self) -> anyhow::Result<()> {
+        let prefix = &self.prefix;
+        anyhow::ensure!(
+            !prefix.is_empty()
+                && prefix.len() <= 8
+                && !prefix.starts_with(|first: char| first.is_whitespace() || "/@".contains(first))
+                && !prefix.chars().any(char::is_control),
+            "ui.shell.prefix needs 1 to 8 bytes that start with neither a space, `/` nor `@`"
+        );
+        anyhow::ensure!(
+            self.command.as_ref().is_none_or(|argv| {
+                (1..=32).contains(&argv.len())
+                    && !argv[0].trim().is_empty()
+                    && argv
+                        .iter()
+                        .all(|part| part.len() <= 4096 && !part.chars().any(char::is_control))
+            }),
+            "ui.shell.command requires a bounded executable and arguments"
+        );
+        Ok(())
     }
 }
 
@@ -211,6 +262,7 @@ pub const UI_ACTIONS: &[&str] = &[
     "config.reload",
     "application.quit",
     "editor.external",
+    "shell.run",
     "transcript.copy",
     "editor.complete_or_focus",
     "editor.submit",
@@ -255,3 +307,35 @@ pub(super) const SUGGESTION_ACTIONS: &[&str] = &[
     "suggestions.accept",
     "suggestions.dismiss",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shell_prefix_cannot_shadow_commands_or_file_references() {
+        let with_prefix = |prefix: &str| ShellEscape {
+            prefix: prefix.into(),
+            ..ShellEscape::default()
+        };
+        for prefix in ["!", "$ ", ">>", "run:"] {
+            assert!(with_prefix(prefix).validate().is_ok(), "{prefix:?}");
+        }
+        for prefix in ["", " !", "/run", "@", "!\n", "123456789"] {
+            assert!(with_prefix(prefix).validate().is_err(), "{prefix:?}");
+        }
+    }
+
+    #[test]
+    fn a_shell_program_needs_a_name_and_plain_arguments() {
+        let with_command = |argv: &[&str]| ShellEscape {
+            command: Some(argv.iter().map(|part| (*part).to_owned()).collect()),
+            ..ShellEscape::default()
+        };
+        assert!(with_command(&["bash", "-lc"]).validate().is_ok());
+        assert!(with_command(&["fish", "--command"]).validate().is_ok());
+        for argv in [&[][..], &[" ", "-c"], &["sh", "-c\n"]] {
+            assert!(with_command(argv).validate().is_err(), "{argv:?}");
+        }
+    }
+}

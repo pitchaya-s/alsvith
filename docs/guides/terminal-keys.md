@@ -24,6 +24,7 @@ Type `/` at the start of a draft to find enabled commands, or `@` before a word 
 | `/init [FOCUS]` | Ask the model to read the workspace and write or update `AGENTS.md`, the guide that later conversations receive. |
 | `/history` | Search previous prompts and bring one back to the draft. |
 | `/edit` | Open the draft in the configured external editor. |
+| `/shell COMMAND` | Run a command of your own in the workspace folder. A draft that starts with `!` does the same. |
 | `/attach [PATH]` | Choose a permitted workspace text file or attach it by path. |
 | `/clear-attachments` | Remove selected sources from the draft. |
 | `/context` | Inspect model, reasoning, workspace scope, context usage, and sources. |

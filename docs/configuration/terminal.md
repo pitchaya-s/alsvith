@@ -122,6 +122,10 @@ Hooks can observe model start and retry, a requested review, a finished tool, or
 | `mouse` | Boolean, `true` | Capture mouse input for shortcuts, scrolling, focus, and copying. |
 | `enhanced_keys` | Boolean, `true` | Ask the terminal to report modified keys, so that Shift+Enter differs from Enter. Turn it off if your terminal prints stray characters at startup. |
 | `editor` | Optional executable and argument list | Choose the external editor. When omitted, look up `VISUAL` and then `EDITOR`. |
+| `shell.enabled` | Boolean, `true` | Run a draft that starts with the prefix as a command of your own. |
+| `shell.prefix` | Text of 1 to 8 bytes that starts with neither a space, `/` nor `@`. Default `"!"` | Mark a draft as a command. |
+| `shell.command` | Optional executable and argument list | Choose the program that receives the command as its last argument. When omitted, run `$SHELL -c`, or `sh -c` without `SHELL`. On Windows, run `%COMSPEC% /C`, or `cmd /C`. |
+| `shell.pause` | Boolean, `true` | Wait for Enter after the command so that its output can be read. |
 | `reading_width` | 40–240 columns or `alsvith.null`. Default `alsvith.null` | Cap the reading column or use the available width. The start screen has its own width. |
 | `composer_lines` | 2–12 rows, default 7 | Limit the expanded composer height. |
 | `picker.sort_by` | `"relevance"`, `"name"`, or `"source_order"`. Default `"relevance"` | Set picker ordering unless the invocation supplies its own sort. |

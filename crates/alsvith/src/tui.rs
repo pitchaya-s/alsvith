@@ -2,14 +2,15 @@ mod bootstrap;
 mod commands;
 mod composer;
 mod controller;
-mod editor;
 mod entry;
 pub(crate) mod external;
+mod handoff;
 mod keys;
 mod onboarding;
 mod picker;
 mod questionnaire;
 mod rendered;
+mod shell;
 mod state;
 mod suggestions;
 mod view;
@@ -129,11 +130,22 @@ async fn interact(
                         Some(TerminalAction::Edit { text, command, target }) => {
                             drop(input);
                             let keys = app.enhanced_keys();
-                            let edited = editor::edit(terminal, text, command, target.filename(), keys).await?;
+                            let edit = external::edit(text, command, target.filename());
+                            let edited = handoff::lend(terminal, keys, "the editor", edit).await?;
                             mouse = false;
                             input = EventStream::new();
                             dimensions = terminal.size()?;
                             app.finish_external_edit(target, edited);
+                        }
+                        Some(TerminalAction::Shell { command, argv, directory, pause }) => {
+                            drop(input);
+                            let keys = app.enhanced_keys();
+                            let run = shell::run(&argv, &command, directory.as_deref(), pause);
+                            let outcome = handoff::lend(terminal, keys, "the command", run).await?;
+                            mouse = false;
+                            input = EventStream::new();
+                            dimensions = terminal.size()?;
+                            app.finish_shell(outcome);
                         }
                         Some(TerminalAction::ConnectProvider { config, data }) => {
                             if mouse {

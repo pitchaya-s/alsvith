@@ -13,6 +13,7 @@ use crate::tui::{
     composer::Editor,
     keys::{self, Focus},
     picker::{Kind, Selection},
+    shell,
 };
 
 impl Controller {
@@ -346,6 +347,18 @@ impl Controller {
             return false;
         }
         let text = self.session_mut().editor.take();
+        let settings = self.session().engine.config.settings.ui.shell.clone();
+        if let Some(command) = shell::command(&settings, &text) {
+            // A bare prefix stays in the draft, and a command can be recalled like a prompt.
+            let editor = &mut self.session_mut().editor;
+            if command.is_empty() {
+                editor.set(text.clone());
+            } else {
+                editor.remember(&text);
+            }
+            self.run_shell(command);
+            return false;
+        }
         if let Some(slash) = text.strip_prefix('/') {
             let (name, args) = slash.split_once(char::is_whitespace).unwrap_or((slash, ""));
             return self.slash(name, args.trim_start());

@@ -62,6 +62,7 @@ from terminal.session_forks import fork_sessions
 from terminal.session_organization import session_organization
 from terminal.session_presets import session_presets, stale_admission
 from terminal.session_transfer import session_transfer
+from terminal.shell import shell_journeys
 from terminal.skills import profile_skill_groups, skill_discovery, skill_library
 from terminal.stdio_mcp import stdio_connections
 from terminal.steering import steer_running_turn
@@ -219,6 +220,7 @@ def main():
             todo_journeys(Path(temporary), server.server_port)
             launch_journeys(Path(temporary), server.server_port)
             command_journeys(Path(temporary), server.server_port)
+            shell_journeys(Path(temporary), server.server_port)
             managed_connections(Path(temporary), server.server_port)
             profile_connections(Path(temporary), server.server_port)
             stdio_connections(Path(temporary), server.server_port)

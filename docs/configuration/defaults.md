@@ -827,6 +827,13 @@ return {
         ["label"] = "Search or resume sessions",
         ["takes_argument"] = false,
       },
+      ["shell"] = {
+        ["action"] = "shell.run",
+        ["args"] = alsvith.null,
+        ["enabled"] = true,
+        ["label"] = "Run a command of your own in the workspace folder",
+        ["takes_argument"] = true,
+      },
       ["skill"] = {
         ["action"] = "skill.use",
         ["args"] = alsvith.null,
@@ -2240,6 +2247,12 @@ return {
     ["reading_width"] = alsvith.null,
     ["reviews"] = {
       ["auto_open"] = "local",
+    },
+    ["shell"] = {
+      ["command"] = alsvith.null,
+      ["enabled"] = true,
+      ["pause"] = true,
+      ["prefix"] = "!",
     },
     ["status"] = {
       ["center"] = {

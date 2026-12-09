@@ -71,6 +71,7 @@ use self::{
 
 use super::{
     picker::{Choice, Picker},
+    shell,
     state::Session,
     view::{QuestionViewport, Viewports},
 };
@@ -175,6 +176,14 @@ pub(super) enum TerminalAction {
         target: EditorTarget,
     },
     Copy(String),
+    /// A command of the user's own: the program that runs it, where, and whether to wait
+    /// for Enter afterward.
+    Shell {
+        command: String,
+        argv: Vec<String>,
+        directory: Option<PathBuf>,
+        pause: bool,
+    },
     ConnectProvider {
         config: Arc<LoadedConfig>,
         data: PathBuf,
@@ -312,6 +321,32 @@ impl Controller {
             }
             (_, Err(error)) => self.set_notice(safe_text(&format!("{error:#}"))),
         }
+    }
+
+    /// Asks the event loop to run a command of the user's own on the real terminal.
+    pub(super) fn run_shell(&mut self, command: &str) {
+        let engine = &self.session().engine;
+        let settings = &engine.config.settings.ui.shell;
+        if !settings.enabled {
+            self.set_notice("Shell commands are turned off in ui.shell".into());
+        } else if command.is_empty() {
+            let prefix = safe_text(&settings.prefix);
+            self.set_notice(format!("Type a command after {prefix}"));
+        } else {
+            self.terminal_action = Some(TerminalAction::Shell {
+                command: command.to_owned(),
+                argv: shell::argv(settings),
+                directory: engine.workspace.as_ref().map(PathBuf::from),
+                pause: settings.pause,
+            });
+        }
+    }
+
+    pub(super) fn finish_shell(&mut self, outcome: Result<std::process::ExitStatus>) {
+        self.set_notice(match outcome {
+            Ok(status) => shell::describe(status),
+            Err(error) => safe_text(&format!("{error:#}")),
+        });
     }
 
     fn session(&self) -> &Session {

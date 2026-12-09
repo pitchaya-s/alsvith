@@ -37,6 +37,14 @@ For work with several steps, the model can keep a to-do list with the `todo_upda
 
 Set `ui.tools.todo_update = "collapsed"` to keep only the heading, and change the row marks under `ui.presentation.todo`. To turn the list off for a profile, set `profiles.NAME.tools = { exclude = { "todo_update" } }`. [Presentation settings](../configuration/presentation.md#user-messages-reasoning-and-feedback)
 
+## Run a command of your own
+
+Start a draft with `!` to run the rest of it in your shell, as in `!git status`. `/shell COMMAND` does the same. Alsvith steps aside while the command runs, so the command has the terminal to itself and shows its output, colors and prompts as it would in your shell. Press Enter when it ends to return to the conversation. The status line then says how the command ended.
+
+The command runs as you, with the environment Alsvith was started with, in the workspace folder or, without a workspace, the folder Alsvith started in. The sandbox and the approval policy apply to the model's tools and not to a command you type. Its output stays on your screen and is not sent to the model.
+
+Set `ui.shell.prefix` to mark commands another way, `ui.shell.command` to choose the shell, `ui.shell.pause = false` to return without waiting for Enter, and `ui.shell.enabled = false` to turn the commands off. [Terminal options](../configuration/terminal.md#terminal-options)
+
 ## Leave the terminal while a turn runs
 
 The window title names the conversation and changes when an approval or a question is waiting. When the terminal window is in the background, Alsvith sends a desktop notification as a turn finishes or needs you. Terminals such as iTerm2, kitty, WezTerm, and Ghostty show these notifications. [Notification settings](../configuration/terminal.md#hook-and-notification-options)

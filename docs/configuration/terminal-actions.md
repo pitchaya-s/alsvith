@@ -87,6 +87,7 @@ Picker arguments cover commands, sessions, tasks, queue, history, tools, MCP, sk
 | `session.steer`, `session.plan`, `session.pause`, `session.continue` | Correct a live turn, draft a plan, hold a turn, or resume it. |
 | `source.attach`, `source.clear`, `memory.open`, `memory.save`, `context.open`, `context.compact` | Select prompt sources, browse and save notes, inspect model context, or compact it. |
 | `editor.external`, `editor.submit`, `editor.newline`, `editor.undo`, `editor.redo`, `editor.complete_or_focus` | Edit in a configured program, send a prompt, insert a newline, navigate the edit history, or complete input and move focus. |
+| `shell.run` | Run the argument as a command of your own on the terminal, under `ui.shell`. |
 | `history.previous`, `history.next` | Step through stored prompts in the composer. |
 | `transcript.next`, `transcript.previous`, `transcript.first`, `transcript.follow` | Select adjacent messages, jump to the beginning, or follow new output. |
 | `transcript.scroll_up`, `transcript.scroll_down`, `transcript.page_up`, `transcript.page_down`, `transcript.older_page`, `transcript.newer_page` | Move within the transcript or load neighboring history pages. |
