@@ -17,6 +17,9 @@ pub struct WorkspaceConfig {
     pub guide_names: Vec<String>,
     /// The most bytes of the guide to include before it is cut at a line.
     pub guide_max_bytes: usize,
+    /// Send a subfolder's guide, found by the file names in `guide_names`, with the model's
+    /// first read of a file below it.
+    pub folder_guides: bool,
     pub source_scan_limit: usize,
     pub edit_history: EditHistory,
     pub checkpoints: CheckpointLimits,
@@ -33,6 +36,7 @@ impl Default for WorkspaceConfig {
             discover_instructions: true,
             guide_names: vec!["AGENTS.md".into(), "CLAUDE.md".into()],
             guide_max_bytes: 32 * 1024,
+            folder_guides: true,
             source_scan_limit: 100_000,
             edit_history: EditHistory::default(),
             checkpoints: CheckpointLimits::default(),

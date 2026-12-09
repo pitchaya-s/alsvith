@@ -110,6 +110,7 @@ pub struct Toolbox {
     admission: Option<Arc<AdmittedTools>>,
     edit_recorder: Option<EditRecorder>,
     search: Option<Arc<crate::config::WebSearch>>,
+    folder_guides: Option<filesystem::FolderGuides>,
 }
 
 impl Toolbox {
@@ -142,6 +143,7 @@ impl Toolbox {
             admission: None,
             edit_recorder: None,
             search: None,
+            folder_guides: None,
         })
     }
 
@@ -151,6 +153,21 @@ impl Toolbox {
             .provider
             .is_some()
             .then(|| Arc::new(settings.clone()));
+        self
+    }
+
+    /// Send each subfolder's guide with the model's first read below it, when the agent takes
+    /// workspace guidance.
+    pub fn with_folder_guides(
+        mut self,
+        settings: &crate::config::WorkspaceConfig,
+        agent_takes_guidance: bool,
+    ) -> Self {
+        self.folder_guides = (agent_takes_guidance
+            && settings.discover_instructions
+            && settings.folder_guides)
+            .then(|| filesystem::FolderGuides::new(&settings.guide_names, settings.guide_max_bytes))
+            .flatten();
         self
     }
 
@@ -455,8 +472,17 @@ impl Tools for Toolbox {
         let recorder = self.edit_recorder.clone();
         let scope = self.config_scope.clone();
         let process = self.process_scope();
+        let guides = self.folder_guides.clone();
         tokio::task::spawn_blocking(move || {
-            prepare(call, workspace, project_workspace, recorder, scope, process)
+            prepare(
+                call,
+                workspace,
+                project_workspace,
+                recorder,
+                scope,
+                process,
+                guides,
+            )
         })
         .await
         .context("tool planner stopped")?
@@ -482,6 +508,7 @@ fn prepare(
     edit_recorder: Option<EditRecorder>,
     scope: Option<ConfigScope>,
     process: process::ProcessScope,
+    guides: Option<filesystem::FolderGuides>,
 ) -> Result<Box<dyn Action>> {
     if call.name == "web_fetch" {
         return web::prepare(call.arguments);
@@ -498,7 +525,7 @@ fn prepare(
             &process,
         )?));
     }
-    filesystem::prepare(call, workspace, edit_recorder, scope)
+    filesystem::prepare(call, workspace, edit_recorder, scope, guides)
 }
 
 fn arguments<T: serde::de::DeserializeOwned>(value: Value) -> Result<T> {

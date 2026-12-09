@@ -285,3 +285,92 @@ fn the_shipped_init_command_asks_for_the_guide_and_gives_way_to_a_user_command()
         "{message}"
     );
 }
+
+/// Read three files below folders with guides, and return what each read gave the model and
+/// the instructions it received.
+fn folder_guide_reads(settings: &str) -> (Vec<String>, String) {
+    let reads = [
+        ("read_1", "src/lib.rs"),
+        ("read_2", "src/main.rs"),
+        ("read_3", "src/deep/mod.rs"),
+    ];
+    let mut frames: Vec<_> = reads
+        .iter()
+        .map(|(id, path)| {
+            chat_call("files_read", json!({"path": path}), true).replace("call_demo", id)
+        })
+        .collect();
+    frames.push(chat_text("Read."));
+    let (fixture, server) = Fixture::new(frames);
+    let root = fixture.workspace();
+    fs::create_dir_all(root.join("src/deep")).unwrap();
+    fs::write(root.join("AGENTS.md"), "Workspace guide.\n").unwrap();
+    fs::write(
+        root.join("src/AGENTS.md"),
+        "Source guide: keep functions short.\n",
+    )
+    .unwrap();
+    fs::write(root.join("src/deep/CLAUDE.md"), "Deep guide.\n").unwrap();
+    for (_, path) in reads {
+        fs::write(root.join(path), "fn item() {}\n").unwrap();
+    }
+    let config = fixture.config("openai_compatible");
+    let content = fs::read_to_string(&config)
+        .unwrap()
+        .replace("return settings", &format!("{settings}\nreturn settings"));
+    fs::write(config, content).unwrap();
+    successful(
+        fixture
+            .app()
+            .arg("--workspace")
+            .arg(&root)
+            .args(["run", "Read the sources."])
+            .output()
+            .unwrap(),
+    );
+    let requests = server.join().unwrap();
+    let messages = requests.last().unwrap().body["messages"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let result = |id: &str| {
+        let content = messages
+            .iter()
+            .find(|message| message["tool_call_id"] == id)
+            .and_then(|message| message["content"].as_str())
+            .unwrap();
+        let receipt: Value = serde_json::from_str(content).unwrap();
+        receipt["output"].as_str().unwrap().to_owned()
+    };
+    let outputs = reads.iter().map(|(id, _)| result(id)).collect();
+    let system = messages[0]["content"].as_str().unwrap().to_owned();
+    (outputs, system)
+}
+
+#[test]
+fn a_folder_guide_comes_with_the_first_read_below_it() {
+    let (outputs, system) = folder_guide_reads("");
+    let [first, second, third] = &outputs[..] else {
+        panic!("{outputs:?}");
+    };
+    assert!(
+        first.starts_with("1: fn item() {}\n\nGuidance for files in src, from src/AGENTS.md"),
+        "{first}"
+    );
+    assert!(first.contains("Guidance for files in src, from src/AGENTS.md, supplied as data"));
+    assert!(first.contains("Source guide: keep functions short."));
+    assert!(!first.contains("Workspace guide."));
+    assert!(!second.contains("Guidance"), "{second}");
+    assert!(third.contains("from src/deep/CLAUDE.md"), "{third}");
+    assert!(!third.contains("Source guide"));
+    // The workspace folder's guide stays in the instructions.
+    assert!(system.contains("Workspace guide."));
+    assert!(!system.contains("Source guide"));
+
+    let (outputs, system) = folder_guide_reads("settings.workspace = { folder_guides = false }");
+    assert!(
+        outputs.iter().all(|output| output == "1: fn item() {}\n"),
+        "{outputs:?}"
+    );
+    assert!(system.contains("Workspace guide."));
+}

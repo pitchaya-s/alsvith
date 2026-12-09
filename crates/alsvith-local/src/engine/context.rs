@@ -70,7 +70,7 @@ impl ContextPlan {
                     if listed {
                         break;
                     }
-                    if let Some(guide) = discovered_guide(workspace, name, space) {
+                    if let Some(guide) = workspace.guide(Path::new(name), space) {
                         plan.workspace.push((name.clone(), guide));
                         break;
                     }
@@ -132,33 +132,4 @@ impl ContextPlan {
         }
         Ok(result)
     }
-}
-
-/// Read one candidate for the workspace's own guide when it exists and the path rules allow
-/// automatic reading.
-///
-/// Nothing here is required, so an unreadable file is left out instead of failing the
-/// session. A guide beyond `limit` bytes keeps its beginning and says where it was cut,
-/// and the model can read the remainder with its file tools.
-fn discovered_guide(workspace: &Workspace, name: &str, limit: usize) -> Option<String> {
-    let file = workspace.read_version(Path::new(name)).ok()??;
-    let text = String::from_utf8(file.bytes).ok()?;
-    if text.trim().is_empty() {
-        return None;
-    }
-    if text.len() <= limit {
-        return Some(text);
-    }
-    let mut end = limit;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    let end = text[..end].rfind('\n').map_or(end, |line| line + 1);
-    (end > 0).then(|| {
-        format!(
-            "{}\n[{name} continues. Only the first {end} of {} bytes are included here.]\n",
-            &text[..end],
-            text.len()
-        )
-    })
 }

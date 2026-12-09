@@ -25,6 +25,7 @@ The user file defaults to `~/.alsvith/config.lua`. Use `--config FILE` for an al
 | `discover_instructions` | Boolean, `true` | Include the workspace's own guide as guidance when one exists. |
 | `guide_names` | List of up to 8 workspace-relative paths. Default `{ "AGENTS.md", "CLAUDE.md" }` | Paths to try in order. The first one that holds text is the guide. |
 | `guide_max_bytes` | Integer from 256 to 1,048,576, default 32,768 | Include at most this many bytes of the guide. |
+| `folder_guides` | Boolean, `true` | Send a subfolder's guide with the model's first read of a file below it. Needs `discover_instructions`. [Workspace guidance](#workspace-guidance) |
 | `source_scan_limit` | Integer from 1 to 1,000,000, default 100,000 | Bound filesystem entries visited by the file picker per search. |
 | `edit_history.enabled` | Boolean, `true` | Record recoverable versions for new managed edits. |
 | `edit_history.max_entries` | Integer, 128 | Cap the number of retained edits. |
@@ -42,7 +43,9 @@ Many projects keep instructions for coding agents in a file such as `AGENTS.md`.
 
 The file is included under the same conditions as a path in `workspace.instructions`. The workspace must be shared with the selected provider, the policy must allow workspace reads, and the path rules and `workspace.exclude` must allow the file. Alsvith includes up to `workspace.guide_max_bytes` of the file, 32 KiB by default, and tells the model when the rest was left out. A file that is missing, empty, or not text is skipped, and the next path is tried. Set `discover_instructions = false` to send only the paths you list.
 
-A path that `workspace.instructions` already lists counts as the guide. The search ends there and the file is sent once. A file above the workspace is never read. Guidance in a subfolder is not found automatically, so name its path in `guide_names` or `workspace.instructions`.
+A path that `workspace.instructions` already lists counts as the guide. The search ends there and the file is sent once. A file above the workspace is never read.
+
+A subfolder can have a guide of its own. The first time the model reads a file below such a folder, the read carries the folder's guide, found by the file names in `guide_names`, such as `src/AGENTS.md`. Guides of nested folders follow from the outermost inward, each sent once while the conversation stays open, with up to 16 KiB of each guide and 32 KiB in one read. The guide must pass the same path rules and exclusions. Set `workspace.folder_guides = false` to send only the workspace folder's guide.
 
 ```lua
 return {

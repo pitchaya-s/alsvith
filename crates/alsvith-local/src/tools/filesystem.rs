@@ -1,5 +1,6 @@
 mod approval;
 mod edit;
+mod guides;
 mod patch;
 mod search;
 
@@ -20,6 +21,7 @@ use crate::{
 use super::{arguments, catalog::effect};
 use search::{PathFilter, Scan};
 
+pub(crate) use guides::FolderGuides;
 pub(super) use search::MAX_CONTEXT_LINES;
 
 const MAX_RESULT: usize = 24 * 1024;
@@ -82,6 +84,7 @@ struct FileAction {
     operation: FileOperation,
     edit_recorder: Option<EditRecorder>,
     scope: Option<ConfigScope>,
+    guides: Option<FolderGuides>,
 }
 
 pub(super) fn prepare(
@@ -89,6 +92,7 @@ pub(super) fn prepare(
     workspace: Workspace,
     edit_recorder: Option<EditRecorder>,
     scope: Option<ConfigScope>,
+    guides: Option<FolderGuides>,
 ) -> Result<Box<dyn Action>> {
     let (target, preview, operation) = match call.name.as_str() {
         "files_read" => {
@@ -173,6 +177,7 @@ pub(super) fn prepare(
         operation,
         edit_recorder,
         scope,
+        guides,
     }))
 }
 
@@ -226,7 +231,12 @@ impl FileAction {
         }
         let source = self.plan.target;
         let result = match self.operation {
-            FileOperation::Read(read) => read_excerpt(&self.workspace, &read),
+            FileOperation::Read(read) => read_excerpt(&self.workspace, &read).map(|mut excerpt| {
+                if let Some(guides) = &self.guides {
+                    excerpt.push_str(&guides.for_read(&self.workspace, &read.path));
+                }
+                excerpt
+            }),
             FileOperation::List(list, filter) => {
                 filter.list(&self.workspace, &list.directory, list.glob.as_deref())
             }

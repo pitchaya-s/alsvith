@@ -79,6 +79,32 @@ impl Workspace {
         Ok(())
     }
 
+    /// The text of a guide for coding agents at `path`, such as `AGENTS.md`, when it exists.
+    ///
+    /// Nothing here is required, so an unreadable file is left out instead of failing. A
+    /// guide beyond `limit` bytes keeps its beginning and says where it was cut, and the model
+    /// can read the remainder with its file tools.
+    pub(crate) fn guide(&self, path: &Path, limit: usize) -> Option<String> {
+        let file = self.read_version(path).ok()??;
+        let text = String::from_utf8(file.bytes).ok()?;
+        if text.trim().is_empty() {
+            return None;
+        }
+        if text.len() <= limit {
+            return Some(text);
+        }
+        let end = text.floor_char_boundary(limit);
+        let end = text[..end].rfind('\n').map_or(end, |line| line + 1);
+        (end > 0).then(|| {
+            format!(
+                "{}\n[{} continues. Only the first {end} of {} bytes are included here.]\n",
+                &text[..end],
+                path.display(),
+                text.len()
+            )
+        })
+    }
+
     pub(crate) fn path_read(&self, path: &Path) -> Rule {
         self.permissions.rule(path, Access::Read)
     }
