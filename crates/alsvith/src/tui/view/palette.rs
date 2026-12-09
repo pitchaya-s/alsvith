@@ -67,7 +67,7 @@ fn indexed_rgb(rgb: [u8; 3]) -> Color {
 
 impl Palette {
     pub(super) fn new(view: &View<'_>) -> Self {
-        if view.settings.theme == "mono"
+        if view.theme_name == "mono"
             || env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty())
             || env::var("TERM").is_ok_and(|value| value == "dumb")
         {

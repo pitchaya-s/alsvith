@@ -63,4 +63,4 @@ The window title names the conversation and changes when an approval or a questi
 
 ## Work in a small terminal
 
-A review needs at least 42 columns and 12 rows. Scroll the diff before approving. Markdown tables can wrap or stack on narrower screens. Use `/layout` to switch layouts and `/reload` to apply saved Lua layout, Markdown, and keybinding changes. [Customize the terminal](../configuration/terminal.md)
+A review needs at least 42 columns and 12 rows. Scroll the diff before approving. Markdown tables can wrap or stack on narrower screens. Use `/layout` to switch layouts, `/theme` to try color themes, and `/reload` to apply saved Lua layout, Markdown, and keybinding changes. [Customize the terminal](../configuration/terminal.md)

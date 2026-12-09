@@ -125,7 +125,15 @@ pub struct Settings {
     pub web_search: WebSearch,
 }
 
+/// Themes that need no `themes` entry: the terminal's own colors and no colors at all.
+pub const BUILTIN_THEMES: &[&str] = &["default", "mono"];
+
 impl Settings {
+    /// Whether `name` is a built-in theme or one under `themes`.
+    pub fn has_theme(&self, name: &str) -> bool {
+        BUILTIN_THEMES.contains(&name) || self.themes.contains_key(name)
+    }
+
     pub fn user_command(&self, name: &str) -> Option<&Command> {
         self.commands
             .get(name)

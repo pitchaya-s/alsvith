@@ -14,6 +14,7 @@ Type `/` at the start of a draft to find enabled commands, or `@` before a word 
 | `/agents`, `/agent` | Choose an agent. The active profile's roster appears first. |
 | `/policy [NAME]` | Choose the approval policy. Tab cycles policies while composing. |
 | `/layout [NAME]` | Choose a layout for the open terminal. Select **From configuration** to reset the temporary choice. |
+| `/theme [NAME]` | Choose a color theme until you quit. The highlighted theme shows at once, and Esc keeps the current one. Select **From configuration** to return to `ui.theme`. |
 | `/reload` | Read the configuration again and apply a valid change. |
 
 ## Compose a request

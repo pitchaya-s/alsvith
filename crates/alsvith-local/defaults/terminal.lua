@@ -300,6 +300,10 @@ return {
         action = "layout.open",
         label = "Choose a terminal layout",
       },
+      theme = {
+        action = "theme.open",
+        label = "Choose a color theme",
+      },
       profile = {
         action = "profile.open",
         label = "Load a profile",
@@ -473,11 +477,29 @@ return {
   },
   themes = {
     terminal = {
+      label = "Soft colors for a dark terminal",
       accent = "#86D4C2",
       warning = "#F1C27B",
       success = "#8FD3A2",
       composer_background = "#202B38",
       composer_foreground = "#E7EDF5",
+    },
+    light = {
+      label = "Deeper colors for a light terminal",
+      accent = "#00707A",
+      muted = "#5C6773",
+      warning = "#8A5300",
+      success = "#1D7A3A",
+      composer_background = "#E6ECF2",
+      composer_foreground = "#16202B",
+    },
+    contrast = {
+      label = "Bright, saturated colors for a dark terminal",
+      accent = "#00FFFF",
+      warning = "#FFFF00",
+      success = "#00FF00",
+      composer_background = "#000000",
+      composer_foreground = "#FFFFFF",
     },
   },
 }

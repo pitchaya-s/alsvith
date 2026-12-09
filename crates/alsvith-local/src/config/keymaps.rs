@@ -124,6 +124,7 @@ pub enum PickerContext {
     Models,
     Effort,
     Layouts,
+    Themes,
     Profiles,
     Agents,
     Policies,

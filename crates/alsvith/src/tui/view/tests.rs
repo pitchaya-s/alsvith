@@ -142,6 +142,7 @@ impl Fixture {
             question_pending: false,
             settings: &self.settings,
             layout: None,
+            theme_name: &self.settings.theme,
             theme: None,
             suggestions: None,
             welcome_commands: Some(&["sessions", "tools"]),

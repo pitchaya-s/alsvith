@@ -298,10 +298,29 @@ return {
     },
   },
   ["themes"] = {
+    ["contrast"] = {
+      ["accent"] = "#00FFFF",
+      ["composer_background"] = "#000000",
+      ["composer_foreground"] = "#FFFFFF",
+      ["label"] = "Bright, saturated colors for a dark terminal",
+      ["muted"] = alsvith.null,
+      ["success"] = "#00FF00",
+      ["warning"] = "#FFFF00",
+    },
+    ["light"] = {
+      ["accent"] = "#00707A",
+      ["composer_background"] = "#E6ECF2",
+      ["composer_foreground"] = "#16202B",
+      ["label"] = "Deeper colors for a light terminal",
+      ["muted"] = "#5C6773",
+      ["success"] = "#1D7A3A",
+      ["warning"] = "#8A5300",
+    },
     ["terminal"] = {
       ["accent"] = "#86D4C2",
       ["composer_background"] = "#202B38",
       ["composer_foreground"] = "#E7EDF5",
+      ["label"] = "Soft colors for a dark terminal",
       ["muted"] = alsvith.null,
       ["success"] = "#8FD3A2",
       ["warning"] = "#F1C27B",
@@ -860,6 +879,13 @@ return {
         ["args"] = alsvith.null,
         ["enabled"] = true,
         ["label"] = "Inspect concurrent work",
+        ["takes_argument"] = false,
+      },
+      ["theme"] = {
+        ["action"] = "theme.open",
+        ["args"] = alsvith.null,
+        ["enabled"] = true,
+        ["label"] = "Choose a color theme",
         ["takes_argument"] = false,
       },
       ["timeline"] = {

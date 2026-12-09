@@ -1,6 +1,8 @@
-use alsvith_local::config::BUILTIN_LAYOUTS;
+use std::collections::BTreeSet;
 
-use super::Controller;
+use alsvith_local::config::{BUILTIN_LAYOUTS, BUILTIN_THEMES};
+
+use super::{Controller, Page};
 use crate::{
     safe_text,
     tui::picker::{Choice, Selection},
@@ -50,5 +52,89 @@ impl Controller {
             return;
         }
         session.layout_override = name;
+    }
+
+    /// Themes in the order `/theme` lists them: the shipped and configured ones, then the
+    /// terminal's own colors and none.
+    fn theme_names(&self) -> Vec<&str> {
+        let settings = &self.session().engine.config.settings;
+        let mut seen = BTreeSet::new();
+        settings
+            .themes
+            .keys()
+            .map(String::as_str)
+            .chain(BUILTIN_THEMES.iter().copied())
+            .filter(|name| seen.insert(*name))
+            .collect()
+    }
+
+    pub(super) fn theme_choices(&self) -> Vec<Choice> {
+        let settings = &self.session().engine.config.settings;
+        let current = self.chosen_theme();
+        let reset = Choice {
+            primary: "From configuration".into(),
+            detail: format!("Use {} from Lua", settings.ui.theme),
+            select: Selection::Theme(None),
+        };
+        let themes = self.theme_names().into_iter().map(|name| {
+            let label = match name {
+                "default" => "Your terminal's own colors",
+                "mono" => "No colors",
+                _ => settings
+                    .themes
+                    .get(name)
+                    .and_then(|theme| theme.label.as_deref())
+                    .unwrap_or(""),
+            };
+            Choice {
+                primary: name.into(),
+                detail: if name == current {
+                    format!("Selected · {label}")
+                } else {
+                    label.into()
+                },
+                select: Selection::Theme(Some(name.into())),
+            }
+        });
+        std::iter::once(reset).chain(themes).collect()
+    }
+
+    pub(super) fn select_theme(&mut self, name: Option<String>) {
+        if let Some(name) = &name
+            && !self.session().engine.config.settings.has_theme(name)
+        {
+            self.set_notice(format!(
+                "Unknown theme {}. Open /theme to choose one.",
+                safe_text(name)
+            ));
+            return;
+        }
+        self.theme_override = name;
+    }
+
+    /// The theme chosen for this run, or the configured one.
+    fn chosen_theme(&self) -> &str {
+        let settings = &self.session().engine.config.settings;
+        self.theme_override
+            .as_deref()
+            .filter(|name| settings.has_theme(name))
+            .unwrap_or(&settings.ui.theme)
+    }
+
+    /// The theme to paint with. While `/theme` is open, the highlighted theme shows at once.
+    pub(super) fn painted_theme(&self) -> &str {
+        let previewed = match self.page.as_ref().filter(|_| self.modal.is_none()) {
+            Some(Page::Pick(picker)) => match picker.chosen().map(|choice| &choice.select) {
+                Some(Selection::Theme(Some(name))) => Some(name.as_str()),
+                Some(Selection::Theme(None)) => {
+                    Some(self.session().engine.config.settings.ui.theme.as_str())
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        previewed
+            .filter(|name| self.session().engine.config.settings.has_theme(name))
+            .unwrap_or_else(|| self.chosen_theme())
     }
 }

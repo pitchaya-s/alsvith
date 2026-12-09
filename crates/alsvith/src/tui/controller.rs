@@ -255,6 +255,8 @@ pub(super) struct Controller {
     /// The window title the latest frame asks for, and the one the terminal was last sent.
     window_title: String,
     sent_window_title: String,
+    /// A theme chosen with `/theme` for this run, in place of `ui.theme`.
+    theme_override: Option<String>,
 }
 
 impl Controller {
@@ -289,6 +291,7 @@ impl Controller {
             attention: attention::Attention::default(),
             window_title: String::new(),
             sent_window_title: String::new(),
+            theme_override: None,
         }
     }
 

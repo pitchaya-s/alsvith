@@ -15,6 +15,7 @@ impl Controller {
         let session_id = session.id;
         let engine = &session.engine;
         let settings = &engine.config.settings.ui;
+        let theme_name = self.painted_theme();
         let submap = self.submap_label();
         let scope = match engine.workspace.as_deref() {
             Some(_) if engine.workspace_shared && engine.process_available => {
@@ -181,7 +182,8 @@ impl Controller {
                 .layout_override
                 .as_deref()
                 .filter(|name| settings.has_layout(name)),
-            theme: engine.config.settings.themes.get(&settings.theme),
+            theme_name,
+            theme: engine.config.settings.themes.get(theme_name),
             suggestions: suggestions.as_ref(),
             welcome_commands: welcome_commands.as_deref(),
             clipboard_toast: self.clipboard_toast_until.is_some(),

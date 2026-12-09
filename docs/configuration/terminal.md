@@ -87,7 +87,7 @@ Rows and columns start at 1. A number uses fixed cells, `"fill"` shares remainin
 
 ## Set colors and display behavior
 
-Define named colors under `themes.NAME` and set `ui.theme = "NAME"`. A theme can supply `accent`, `muted`, `warning`, `success`, `composer_background`, and `composer_foreground`. Conversations use the terminal width by default. Set `ui.reading_width` for a narrower reading column and `ui.composer_lines` for the draft height. Use `ui.status.left`, `center`, and `right` for status indicators such as `agent`, `model`, `policy`, and `usage`.
+Choose a theme with `/theme` or set `ui.theme` in Lua. Alsvith ships `terminal` for dark terminals, `light` for light ones, `contrast` with bright colors, `default` with your terminal's own colors, and `mono` without colors. Define more under `themes.NAME`. A theme can supply a `label` for `/theme`, `accent`, `muted`, `warning`, `success`, `composer_background`, and `composer_foreground`. A choice made with `/theme` lasts until you quit or pick **From configuration**. Conversations use the terminal width by default. Set `ui.reading_width` for a narrower reading column and `ui.composer_lines` for the draft height. Use `ui.status.left`, `center`, and `right` for status indicators such as `agent`, `model`, `policy`, and `usage`.
 
 Use `ui.presentation.labels` to change display labels and `ui.presentation.command_suggestions` for the inline suggestion menu. `ui.reviews.auto_open` and `ui.questions.auto_open` control when a pending interaction opens. `ui.tools` controls default disclosure of tool details by name. [Shipped settings](defaults.md)
 
@@ -115,7 +115,7 @@ Hooks can observe model start and retry, a requested review, a finished tool, or
 
 | Key under `ui` | Value and default | Effect |
 | --- | --- | --- |
-| `theme` | `"terminal"`, `"default"`, `"mono"`, or a name under `themes`. Default `"terminal"` | Select a terminal palette. |
+| `theme` | `"terminal"`, `"light"`, `"contrast"`, `"default"`, `"mono"`, or a name under `themes`. Default `"terminal"` | Select a terminal palette. `default` and `mono` are built in and cannot be redefined. |
 | `layout` | `"conversation"`, `"compact"`, `"split"`, `"focus"`, `"transcript"`, or a custom grid. Default `"conversation"` | Select the startup arrangement. |
 | `layouts` | Map of layout names to grids | Place built-in panels and custom components. |
 | `input` | `"standard"` or `"vim"`. Default `"standard"` | Choose the composer editing mode. |
@@ -145,7 +145,7 @@ Hooks can observe model start and retry, a requested review, a finished tool, or
 
 Status modules show `archive` and `imported` flags, `workspace`, `profile`, `agent`, `policy`, editing `mode`, `run` state, `model`, `effort`, `context` usage, `todo` progress while the model's list has open items, active `tasks`, or latest request `usage`.
 
-Set `themes.NAME.accent` for highlights, `muted` for secondary text, `warning` for warnings, and `success` for successful states. The palette accepts `cyan`, `blue`, `green`, `magenta`, `yellow`, `white`, and RGB hex. Set `composer_background` and `composer_foreground` for the input and user-message surface.
+Set `themes.NAME.label` to describe the theme in `/theme`, in up to 80 characters. Set `accent` for highlights, `muted` for secondary text, `warning` for warnings, and `success` for successful states. The palette accepts `cyan`, `blue`, `green`, `magenta`, `yellow`, `white`, and RGB hex. Set `composer_background` and `composer_foreground` for the input and user-message surface.
 
 ### Grid options
 

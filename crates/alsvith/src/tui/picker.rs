@@ -58,6 +58,7 @@ pub(super) enum Selection {
     Policy(String),
     Effort(ReasoningEffort),
     Layout(Option<String>),
+    Theme(Option<String>),
     Provider(String),
     ConnectProvider,
     Model {
@@ -147,6 +148,7 @@ pub(super) enum Kind {
     Models,
     Effort,
     Layouts,
+    Themes,
     Profiles,
     Agents {
         scope: AgentScope,
@@ -182,6 +184,7 @@ impl Kind {
             Self::Models => PickerContext::Models,
             Self::Effort => PickerContext::Effort,
             Self::Layouts => PickerContext::Layouts,
+            Self::Themes => PickerContext::Themes,
             Self::Profiles => PickerContext::Profiles,
             Self::Agents { .. } => PickerContext::Agents,
             Self::Policies => PickerContext::Policies,
@@ -274,6 +277,7 @@ impl Picker {
             Kind::Models => "Models",
             Kind::Effort => "Reasoning effort",
             Kind::Layouts => "Terminal layouts",
+            Kind::Themes => "Color themes",
             Kind::Profiles => "Profiles",
             Kind::Agents {
                 scope: AgentScope::Profile,

@@ -61,6 +61,8 @@ pub(super) struct View<'a> {
     pub question_pending: bool,
     pub settings: &'a Ui,
     pub layout: Option<&'a str>,
+    /// The theme's name, and its colors when `themes` defines it.
+    pub theme_name: &'a str,
     pub theme: Option<&'a Theme>,
     pub suggestions: Option<&'a Suggestions<'a>>,
     pub welcome_commands: Option<&'a [&'a str]>,

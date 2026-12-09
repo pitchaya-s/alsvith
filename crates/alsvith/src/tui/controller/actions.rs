@@ -75,6 +75,7 @@ impl Controller {
             "model.open" if selection.is_empty() => Some(Kind::Models),
             "effort.open" if selection.is_empty() => Some(Kind::Effort),
             "layout.open" if selection.is_empty() => Some(Kind::Layouts),
+            "theme.open" if selection.is_empty() => Some(Kind::Themes),
             "profile.open" => Some(Kind::Profiles),
             "agents.open" => {
                 let scope = args.scope.unwrap_or(AgentScope::All);
@@ -107,6 +108,8 @@ impl Controller {
             "effort.open" => self.parse_effort(selection),
             "layout.open" => self.select_layout(Some(selection.into())),
             "layout.reset" => self.select_layout(None),
+            "theme.open" => self.select_theme(Some(selection.into())),
+            "theme.reset" => self.select_theme(None),
             "policy.open" => self.select_policy(selection),
             "policy.cycle" => self.cycle_policy(),
             "review.open" => self.open_reviews(

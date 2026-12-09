@@ -259,6 +259,8 @@ impl Default for Statusline {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Theme {
+    /// What the theme suits, shown beside its name in `/theme`.
+    pub label: Option<String>,
     pub accent: Option<String>,
     pub muted: Option<String>,
     pub warning: Option<String>,
@@ -286,6 +288,8 @@ pub const UI_ACTIONS: &[&str] = &[
     "effort.open",
     "layout.open",
     "layout.reset",
+    "theme.open",
+    "theme.reset",
     "profile.open",
     "agents.open",
     "agents.cycle",

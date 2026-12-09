@@ -340,13 +340,23 @@ impl Settings {
             );
         }
         ensure!(
-            matches!(self.ui.theme.as_str(), "terminal" | "default" | "mono")
-                || self.themes.contains_key(&self.ui.theme),
+            self.has_theme(&self.ui.theme),
             "unknown UI theme {}",
             self.ui.theme
         );
         for (name, theme) in &self.themes {
             validate_id(name)?;
+            ensure!(
+                !super::BUILTIN_THEMES.contains(&name.as_str()),
+                "theme {name:?} is built in and cannot be redefined"
+            );
+            ensure!(
+                theme.label.as_ref().is_none_or(|label| {
+                    (1..=80).contains(&label.chars().count())
+                        && !label.chars().any(char::is_control)
+                }),
+                "themes.{name}.label needs 1 to 80 characters on one line"
+            );
             for color in [&theme.accent, &theme.muted, &theme.warning, &theme.success]
                 .into_iter()
                 .flatten()

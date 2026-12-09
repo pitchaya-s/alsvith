@@ -75,6 +75,7 @@ impl Controller {
                     .collect(),
                 Kind::Effort => super::effort::choices(&session.engine),
                 Kind::Layouts => self.layout_choices(),
+                Kind::Themes => self.theme_choices(),
                 Kind::Agents {
                     scope,
                     profile_first,

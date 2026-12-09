@@ -342,6 +342,7 @@ impl Controller {
             Selection::Policy(policy) => self.select_policy(&policy),
             Selection::Effort(level) => self.select_effort(level),
             Selection::Layout(name) => self.select_layout(name),
+            Selection::Theme(name) => self.select_theme(name),
             Selection::Provider(id) => self.select_provider(&id),
             Selection::ConnectProvider => self.connect_provider(),
             Selection::Model { id, window } => self.select_model(&id, window),
