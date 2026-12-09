@@ -53,17 +53,20 @@ impl Controller {
         picker.completion = completion;
         picker.choices =
             match kind {
-                Kind::Commands => catalog(&session.engine.config.settings)
-                    .into_iter()
-                    .map(|command| Choice {
-                        primary: format!("/{}", command.name),
-                        detail: match command.key.filter(|_| defaults.show_keys) {
-                            Some(key) => format!("{} · {key}", command.label),
-                            None => command.label.into(),
-                        },
-                        select: Selection::Command(command.name.into()),
-                    })
-                    .collect(),
+                Kind::Commands => catalog(
+                    &session.engine.config.settings,
+                    session.engine.mcp_prompts(),
+                )
+                .into_iter()
+                .map(|command| Choice {
+                    primary: format!("/{}", command.name),
+                    detail: match command.key.filter(|_| defaults.show_keys) {
+                        Some(key) => format!("{} · {key}", command.label),
+                        None => command.label.into(),
+                    },
+                    select: Selection::Command(command.name.into()),
+                })
+                .collect(),
                 Kind::History => session
                     .editor
                     .history()

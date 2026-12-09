@@ -25,6 +25,14 @@ pub(super) struct Connection {
     transport: Transport,
     mode: Mode,
     changes: Arc<ToolListChanges>,
+    offers: Offers,
+}
+
+/// The server features a handshake declared.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Offers {
+    pub(super) tools: bool,
+    pub(super) prompts: bool,
 }
 
 #[derive(Clone)]
@@ -86,6 +94,7 @@ impl Connection {
             },
             mode: Mode::Current,
             changes: Arc::default(),
+            offers: Offers::default(),
         };
         let discovery = connection.request("server/discover", None, json!({}), HeaderMap::new())?;
         let reply = connection
@@ -126,7 +135,7 @@ impl Connection {
                         .any(|version| version.as_str() == Some(CURRENT_VERSION))),
                 "MCP server discovery did not confirm the protocol version"
             );
-            require_tools(&discovery)?;
+            connection.offers = offers(&discovery)?;
             connection.changes.configure(&discovery, watch_tool_list);
         }
         Ok(connection)
@@ -145,6 +154,7 @@ impl Connection {
                 session: None,
             },
             changes,
+            offers: Offers::default(),
         };
         connection.initialize(watch_tool_list).await?;
         Ok(connection)
@@ -195,7 +205,7 @@ impl Connection {
             .and_then(Value::as_str)
             .and_then(legacy_version)
             .context("MCP server selected an unsupported initialization protocol version")?;
-        require_tools(&initialized)?;
+        self.offers = offers(&initialized)?;
         self.changes.configure(&initialized, watch_tool_list);
         self.mode = Mode::Initialized {
             version,
@@ -222,6 +232,10 @@ impl Connection {
 
     pub(super) fn is_current(&self) -> bool {
         matches!(self.mode, Mode::Current)
+    }
+
+    pub(super) fn offers(&self) -> Offers {
+        self.offers
     }
 
     pub(super) fn catalog_generation(&self) -> u64 {
@@ -385,14 +399,22 @@ pub(super) fn require_complete(result: &Value, current: bool) -> Result<()> {
     }
 }
 
-fn require_tools(result: &Value) -> Result<()> {
-    ensure!(
+fn offers(result: &Value) -> Result<Offers> {
+    let declared = |name: &str| {
         result
-            .pointer("/capabilities/tools")
-            .is_some_and(Value::is_object),
-        "MCP server did not declare the tools capability"
+            .get("capabilities")
+            .and_then(|capabilities| capabilities.get(name))
+            .is_some_and(Value::is_object)
+    };
+    let offers = Offers {
+        tools: declared("tools"),
+        prompts: declared("prompts"),
+    };
+    ensure!(
+        offers.tools || offers.prompts,
+        "MCP server declared neither the tools nor the prompts capability"
     );
-    Ok(())
+    Ok(offers)
 }
 
 fn client_info() -> Value {

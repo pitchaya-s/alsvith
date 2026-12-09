@@ -50,6 +50,9 @@ pub struct ServerConfig {
     pub credential: Option<String>,
     pub enabled: bool,
     pub tools: ToolFilter,
+    /// Which of the server's prompts become slash commands.
+    #[serde(skip_serializing_if = "selects_every_prompt")]
+    pub prompts: ToolFilter,
     #[serde(skip_serializing_if = "watch_tool_list_default")]
     pub watch_tool_list: bool,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -72,6 +75,7 @@ impl Default for ServerConfig {
             credential: None,
             enabled: true,
             tools: ToolFilter::default(),
+            prompts: ToolFilter::default(),
             watch_tool_list: true,
             headers: BTreeMap::new(),
             header_credentials: BTreeMap::new(),
@@ -83,6 +87,10 @@ impl Default for ServerConfig {
 
 fn watch_tool_list_default(value: &bool) -> bool {
     *value
+}
+
+fn selects_every_prompt(filter: &ToolFilter) -> bool {
+    *filter == ToolFilter::default()
 }
 
 impl ServerConfig {
@@ -153,7 +161,23 @@ pub fn validate_config(name: &str, config: &ServerConfig) -> Result<()> {
             && (1..=600).contains(&config.tool_timeout_sec),
         "MCP timeouts must be 1–180 seconds for startup and 1–600 seconds for tools"
     );
-    config.tools.validate(valid_tool_name)
+    config.tools.validate(valid_tool_name)?;
+    for (key, names) in [
+        ("include", &config.prompts.include),
+        ("exclude", &config.prompts.exclude),
+    ] {
+        ensure!(
+            names.len() <= 256,
+            "prompts.{key} accepts at most 256 names"
+        );
+        for name in names {
+            ensure!(
+                super::prompts::valid_prompt_name(name),
+                "invalid prompt name {name:?} in prompts.{key}"
+            );
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn validate_server_id(name: &str) -> Result<()> {

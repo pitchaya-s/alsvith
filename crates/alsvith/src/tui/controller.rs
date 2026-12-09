@@ -115,6 +115,8 @@ pub(super) enum Update {
     Reloaded(u64, Uuid, Result<Box<ReloadedSession>>),
     Source(u64, String, Result<String>),
     Mentions(Uuid, u64, Result<Vec<PathBuf>>),
+    /// The text of an MCP prompt command, for the session it was typed in.
+    Prompt(Uuid, String, Result<String>),
 }
 
 #[derive(Clone, Copy)]
@@ -550,6 +552,7 @@ impl Controller {
             Update::Mentions(session, request, result) => {
                 return self.mentions_loaded(session, request, result);
             }
+            Update::Prompt(session, command, result) => self.mcp_prompt_loaded(session, &command, result),
             Update::Source(request, title, result) if self.request == request => match result {
                 Ok(body) => self.set_page(Some(Page::Detail { title, body: safe_text(&body), scroll: 0 })),
                 Err(error) => self.set_notice(format!("Cannot open source · {error:#}")),

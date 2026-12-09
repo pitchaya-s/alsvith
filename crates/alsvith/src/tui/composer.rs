@@ -322,9 +322,10 @@ impl Editor {
 
     pub(super) fn slash_word(&self) -> Option<(Range<usize>, &str)> {
         let query = self.value.text[..self.value.cursor].strip_prefix('/')?;
+        // MCP prompt commands add `:` between the server and the prompt, whose name may hold `.`.
         if query
             .bytes()
-            .any(|byte| !byte.is_ascii_alphanumeric() && byte != b'-' && byte != b'_')
+            .any(|byte| !byte.is_ascii_alphanumeric() && !b"-_:.".contains(&byte))
         {
             return None;
         }

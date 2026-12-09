@@ -14,7 +14,7 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Show the destination, status and exposed tool names for one server.
+    /// Show the destination, status, exposed tool names and prompt commands for one server.
     Show {
         name: String,
         /// Print the result as JSON.
@@ -63,6 +63,12 @@ pub(crate) fn inspect(engine: &Engine, command: Command) -> Result<()> {
                 )?;
                 for tool in &entry.exposed_tools {
                     writeln!(out, "{}", safe_text(tool))?;
+                }
+                for prompt in &entry.prompts {
+                    writeln!(out, "/{}:{}", entry.id, safe_text(prompt))?;
+                }
+                if let Some(error) = &entry.prompt_error {
+                    writeln!(out, "Prompts unavailable: {}", safe_text(error))?;
                 }
                 if let Some(error) = &entry.error {
                     writeln!(out, "{}", safe_text(error))?;

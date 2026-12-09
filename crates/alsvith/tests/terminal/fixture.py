@@ -307,7 +307,8 @@ class Fixture(http.server.BaseHTTPRequestHandler):
         self.mcp_methods.append(request["method"])
         self.mcp_requests.append((self.path, request["method"], dict(self.headers.items())))
         if request["method"] == "server/discover":
-            result.update(supportedVersions=["2026-07-28"], capabilities={"tools": {}})
+            capabilities = {"tools": {}, "prompts": {}} if self.path == "/mcp-prompts" else {"tools": {}}
+            result.update(supportedVersions=["2026-07-28"], capabilities=capabilities)
         elif request["method"] == "tools/list":
             result["tools"] = [{
                 "name": "lookup",
@@ -321,6 +322,21 @@ class Fixture(http.server.BaseHTTPRequestHandler):
                     "name": "ignored",
                     "inputSchema": {"type": "object", "properties": {}},
                 })
+        elif request["method"] == "prompts/list":
+            result["prompts"] = [
+                {"name": "review", "description": "Review one part of the release",
+                 "arguments": [{"name": "focus", "required": True}, {"name": "tone"}]},
+                {"name": "assistant-voice", "description": "Speaks for the assistant"},
+            ]
+        elif request["method"] == "prompts/get":
+            params = request["params"]
+            if params["name"] == "assistant-voice":
+                result["messages"] = [{"role": "assistant", "content": {"type": "text", "text": "Agreed."}}]
+            else:
+                arguments = params["arguments"]
+                tone = f" in a {arguments['tone']} tone" if "tone" in arguments else ""
+                text = f"Review the release {arguments['focus']}{tone}."
+                result["messages"] = [{"role": "user", "content": {"type": "text", "text": text}}]
         elif request["method"] == "tools/call":
             self.approved_calls.append(request["params"])
             result["content"] = [{"type": "text", "text": "The fixture entry exists."}]

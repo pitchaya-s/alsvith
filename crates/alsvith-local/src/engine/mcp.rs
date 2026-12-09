@@ -14,7 +14,7 @@ use serde::Serialize;
 use super::{ConnectionNotice, Engine};
 use crate::{
     config::{Policy, ToolFilter},
-    mcp::{ServerConfig, ServerSelection, TransportKind, scoped_name, scoped_parts},
+    mcp::{PromptCommand, ServerConfig, ServerSelection, TransportKind, scoped_name, scoped_parts},
     tools::tool_selected,
 };
 
@@ -60,11 +60,42 @@ pub struct McpInfo {
     pub watch_tool_list: bool,
     pub startup_timeout_sec: u64,
     pub tool_timeout_sec: u64,
+    /// Prompts the server offers as slash commands.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub prompts: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt_error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 
 impl Engine {
+    /// The prompts of the connected servers, named as slash commands.
+    pub fn mcp_prompts(&self) -> &[PromptCommand] {
+        self.toolbox.prompt_commands()
+    }
+
+    /// Fetches the prompt behind `/SERVER:PROMPT` with the words after it as its arguments,
+    /// and returns the text to send as a turn.
+    pub async fn mcp_prompt(&self, command: &str, argument: &str) -> Result<String> {
+        let entry = self
+            .mcp_prompts()
+            .iter()
+            .find(|entry| entry.command == command)
+            .with_context(|| format!("unknown or disabled command {command:?}"))?;
+        let remote = self
+            .toolbox
+            .remote()
+            .iter()
+            .find(|remote| remote.id() == entry.server)
+            .with_context(|| format!("MCP server {} is not connected", entry.server))?;
+        let arguments = crate::mcp::parse_arguments(command, &entry.prompt, argument)?;
+        remote
+            .prompt(&entry.prompt.name, &arguments)
+            .await
+            .with_context(|| format!("/{command}"))
+    }
+
     pub fn mcp_inventory(&self) -> impl Iterator<Item = McpInfo> + '_ {
         self.mcp_catalog
             .iter()
@@ -99,6 +130,12 @@ impl Engine {
         }
         server.allowed_tools = remote.names().map(|(_, name)| name.to_owned()).collect();
         server.allowed_tools.sort_unstable();
+        server.prompts = remote
+            .prompts()
+            .iter()
+            .map(|prompt| prompt.name.clone())
+            .collect();
+        server.prompt_error = remote.prompt_error().map(str::to_owned);
         if !remote.is_open() {
             server.state = McpState::Unavailable;
             server.error = Some(

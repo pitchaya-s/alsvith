@@ -21,6 +21,16 @@ impl Controller {
         if let Some((action, args)) = action {
             return self.action(&action, args.as_ref(), arg);
         }
+        let prompt = self
+            .session()
+            .engine
+            .mcp_prompts()
+            .iter()
+            .any(|entry| entry.command == name);
+        if prompt {
+            self.fetch_mcp_prompt(name, arg);
+            return false;
+        }
         match self.session().engine.command(name, arg) {
             Ok(command) => self.queue_command(command),
             Err(error) => self.set_notice(crate::safe_text(&format!("{error:#}"))),

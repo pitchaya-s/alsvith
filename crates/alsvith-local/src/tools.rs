@@ -104,6 +104,7 @@ pub struct Toolbox {
     share_workspace: bool,
     config_scope: Option<ConfigScope>,
     remote: Vec<RemoteServer>,
+    prompt_commands: Arc<[crate::mcp::PromptCommand]>,
     lua_tools: BTreeMap<String, LuaTool>,
     planning: Option<Planning>,
     admission: Option<Arc<AdmittedTools>>,
@@ -135,6 +136,7 @@ impl Toolbox {
             share_workspace,
             config_scope: None,
             remote: Vec::new(),
+            prompt_commands: Arc::from([]),
             lua_tools: BTreeMap::new(),
             planning: None,
             admission: None,
@@ -232,7 +234,16 @@ impl Toolbox {
     }
 
     pub(crate) fn set_remote(&mut self, remote: Vec<RemoteServer>) {
+        self.prompt_commands = remote
+            .iter()
+            .flat_map(RemoteServer::prompt_commands)
+            .collect();
         self.remote = remote;
+    }
+
+    /// The prompts of the connected MCP servers, as slash commands.
+    pub(crate) fn prompt_commands(&self) -> &[crate::mcp::PromptCommand] {
+        &self.prompt_commands
     }
 
     pub(crate) fn remote(&self) -> &[RemoteServer] {

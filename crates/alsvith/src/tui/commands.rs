@@ -1,4 +1,4 @@
-use alsvith_local::config::Settings;
+use alsvith_local::{config::Settings, mcp::PromptCommand};
 
 use alsvith_local::matching::fuzzy_score;
 
@@ -16,7 +16,12 @@ pub(super) struct Command<'a> {
     pub key: Option<String>,
 }
 
-pub(super) fn catalog(settings: &Settings) -> Vec<Command<'_>> {
+/// The slash commands: terminal actions, configured commands and the prompts of connected MCP
+/// servers.
+pub(super) fn catalog<'a>(
+    settings: &'a Settings,
+    prompts: &'a [PromptCommand],
+) -> Vec<Command<'a>> {
     let mut commands: Vec<_> = settings
         .ui
         .actions
@@ -51,6 +56,12 @@ pub(super) fn catalog(settings: &Settings) -> Vec<Command<'_>> {
                 }),
         );
     }
+    commands.extend(prompts.iter().map(|entry| Command {
+        name: &entry.command,
+        label: &entry.label,
+        takes_argument: !entry.prompt.arguments.is_empty(),
+        key: None,
+    }));
     commands.sort_unstable_by_key(|command| command.name);
     commands
 }
@@ -74,12 +85,17 @@ impl CommandCursor {
         self.0 = Some((query.to_owned(), selected));
     }
 
-    pub(super) fn menu<'a>(&self, settings: &'a Settings, query: &str) -> Option<CommandMenu<'a>> {
+    pub(super) fn menu<'a>(
+        &self,
+        settings: &'a Settings,
+        prompts: &'a [PromptCommand],
+        query: &str,
+    ) -> Option<CommandMenu<'a>> {
         let requested = match &self.0 {
             Some((active, selected)) if active == query => (*selected)?,
             _ => 0,
         };
-        let mut matches: Vec<_> = catalog(settings)
+        let mut matches: Vec<_> = catalog(settings, prompts)
             .into_iter()
             .filter_map(|command| fuzzy_score(command.name, query).map(|score| (score, command)))
             .collect();
@@ -134,7 +150,7 @@ mod tests {
         )
         .unwrap();
         let settings = LoadedConfig::load(file.path().to_owned()).unwrap().settings;
-        let commands = catalog(&settings);
+        let commands = catalog(&settings, &[]);
         let key = |name: &str| {
             let command = commands.iter().find(|command| command.name == name);
             command.unwrap().key.as_deref()

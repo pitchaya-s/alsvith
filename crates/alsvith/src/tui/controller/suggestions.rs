@@ -25,9 +25,11 @@ impl Controller {
         }
         let session = self.session();
         let (_, query) = session.editor.slash_word()?;
-        session
-            .command_cursor
-            .menu(&session.engine.config.settings, query)
+        session.command_cursor.menu(
+            &session.engine.config.settings,
+            session.engine.mcp_prompts(),
+            query,
+        )
     }
 
     /// The menu under the draft: slash commands, or workspace paths for an `@` word.

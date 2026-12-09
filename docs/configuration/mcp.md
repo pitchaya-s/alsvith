@@ -45,6 +45,7 @@ Define up to eight named servers under `mcp`. Give each server exactly one trans
 | `header_credentials` | HTTP | Map of HTTP header names to secret references. |
 | `enabled` | Both | Boolean, `true` by default. Start with this server enabled. |
 | `tools` | Both | Server tool filter. Defaults to all eligible tools. [Tool selection](#tool-selection) |
+| `prompts` | Both | Filter for the server's prompts, in the form `tools` uses. Defaults to every prompt. `{ default = "off" }` offers none. [Prompts](#prompts) |
 | `watch_tool_list` | Both | Boolean, `true` by default. Refresh the catalog when the server announces a tool list change. |
 | `startup_timeout_sec` | Both | Connect and discover within 1–180 seconds. Default 25. |
 | `tool_timeout_sec` | Both | Time allowed per tool call, 1–600 seconds. Default 30. |
@@ -58,3 +59,9 @@ Use `env:NAME` or `keyring:NAME` for credential references. A stdio command laun
 Set `mcp.SERVER.tools` to select among the names advertised by that server. Use `default = "off"` with an `include` list for a narrower selection. Entries in `exclude` take precedence.
 
 The model-facing names use `mcp__SERVER__TOOL`. Use those names in the profile's overall filter and run `alsvth tools list --all` to see the exact names. Server and tool decisions come from `policies.NAME.mcp`. [Profile tool filters](tools.md#tool-filters) · [MCP permissions](policies.md#mcp-and-reusable-approvals)
+
+## Prompts
+
+A server that declares prompts offers each one as the slash command `/SERVER:PROMPT`. Set `mcp.SERVER.prompts` to choose among them, with `default`, `include` and `exclude` as in the tool filter. Prompt names use letters, digits, `_`, `.` and `-`, up to 64 characters. Alsvith lists the prompts when the server connects and leaves out a prompt whose name or arguments it cannot use.
+
+A server that offers prompts but no tools still connects. When the prompt list fails, the server's tools stay available, and `alsvth mcp show SERVER` reports why its prompts are missing. [Use a server's prompts](../guides/mcp.md#use-a-servers-prompts)

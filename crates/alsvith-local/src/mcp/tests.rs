@@ -584,3 +584,156 @@ fn parameter_headers_validate_placement_names_and_safe_encoding() {
         assert!(ParameterHeaders::from_schema(&schema).is_err());
     }
 }
+
+#[tokio::test]
+async fn declared_prompts_are_listed_and_fetched_as_the_text_of_a_turn() {
+    let (listener, mut config) = fixture(&["look"]).await;
+    config.prompts.exclude = ["hidden".into()].into();
+    let server = tokio::spawn(async move {
+        let post = Post::next(&listener, "server/discover").await;
+        post.json(
+            json!({"resultType":"complete", "supportedVersions":["2026-07-28"],
+            "capabilities":{"tools":{}, "prompts":{}}}),
+            "",
+        )
+        .await;
+        let page = Post::next(&listener, "tools/list").await;
+        page.json(
+            json!({"resultType":"complete", "tools":[
+                {"name":"look", "inputSchema":{"type":"object"}}
+            ]}),
+            "",
+        )
+        .await;
+        let page = Post::next(&listener, "prompts/list").await;
+        page.json(
+            json!({"resultType":"complete", "nextCursor":"more", "prompts":[
+                {"name":"review", "description":"Review a change",
+                 "arguments":[{"name":"focus", "required":true}]},
+                {"name":"hidden"},
+                {"name":"not usable"}
+            ]}),
+            "",
+        )
+        .await;
+        let page = Post::next(&listener, "prompts/list").await;
+        assert_eq!(page.body["params"]["cursor"], "more");
+        page.json(
+            json!({"resultType":"complete", "prompts":[{"name":"brief"}]}),
+            "",
+        )
+        .await;
+        let post = Post::next(&listener, "prompts/get").await;
+        assert_eq!(post.headers["mcp-name"], "review");
+        assert_eq!(post.body["params"]["name"], "review");
+        assert_eq!(
+            post.body["params"]["arguments"],
+            json!({"focus": "error handling"})
+        );
+        post.json(
+            json!({"resultType":"complete", "messages":[
+                {"role":"user", "content":{"type":"text", "text":"Review error handling."}}
+            ]}),
+            "",
+        )
+        .await;
+    });
+    let remote = RemoteServer::connect("fixture", &config, std::path::Path::new("."))
+        .await
+        .unwrap();
+    let names: Vec<_> = remote
+        .prompts()
+        .iter()
+        .map(|prompt| prompt.name.as_str())
+        .collect();
+    assert_eq!(names, ["brief", "review"]);
+    assert!(remote.prompt_error().is_none());
+    let review = &remote.prompts()[1];
+    let arguments = super::parse_arguments("fixture:review", review, "error handling").unwrap();
+    let text = remote.prompt("review", &arguments).await.unwrap();
+    assert_eq!(text, "Review error handling.");
+    assert!(remote.prompt("hidden", &BTreeMap::new()).await.is_err());
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_prompt_only_server_skips_tools_and_a_failed_prompt_list_keeps_the_tools() {
+    let (listener, config) = fixture(&[]).await;
+    let config = ServerConfig {
+        tools: crate::config::ToolFilter::default(),
+        ..config
+    };
+    let prompts_only = config.clone();
+    let server = tokio::spawn(async move {
+        let post = Post::next(&listener, "server/discover").await;
+        post.json(
+            json!({"resultType":"complete", "supportedVersions":["2026-07-28"],
+            "capabilities":{"prompts":{}}}),
+            "",
+        )
+        .await;
+        // No tools/list request reaches a server that offers no tools.
+        let page = Post::next(&listener, "prompts/list").await;
+        page.json(
+            json!({"resultType":"complete", "prompts":[{"name":"brief"}]}),
+            "",
+        )
+        .await;
+
+        modern_discovery_with(&listener, json!({"tools":{}, "prompts":{}})).await;
+        let page = Post::next(&listener, "tools/list").await;
+        page.json(
+            json!({"resultType":"complete", "tools":[
+                {"name":"look", "inputSchema":{"type":"object"}}
+            ]}),
+            "",
+        )
+        .await;
+        let page = Post::next(&listener, "prompts/list").await;
+        page.json(json!({"resultType":"complete", "prompts":"not a list"}), "")
+            .await;
+
+        let post = Post::next(&listener, "server/discover").await;
+        post.json(
+            json!({"resultType":"complete", "supportedVersions":["2026-07-28"],
+            "capabilities":{}}),
+            "",
+        )
+        .await;
+    });
+    let base = std::path::Path::new(".");
+    let remote = RemoteServer::connect("fixture", &prompts_only, base)
+        .await
+        .unwrap();
+    assert!(remote.specifications().is_empty());
+    assert_eq!(remote.prompts().len(), 1);
+
+    let remote = RemoteServer::connect("fixture", &config, base)
+        .await
+        .unwrap();
+    assert_eq!(remote.specifications().len(), 1);
+    assert!(remote.prompts().is_empty());
+    assert!(
+        remote
+            .prompt_error()
+            .unwrap()
+            .contains("invalid MCP prompt list")
+    );
+
+    let error = RemoteServer::connect("fixture", &config, base)
+        .await
+        .err()
+        .unwrap();
+    assert!(format!("{error:#}").contains("neither the tools nor the prompts capability"));
+    server.await.unwrap();
+}
+
+async fn modern_discovery_with(listener: &TcpListener, capabilities: Value) {
+    let post = Post::next(listener, "server/discover").await;
+    post.json(
+        json!({"resultType":"complete", "supportedVersions":["2026-07-28"],
+        "capabilities": capabilities}),
+        "",
+    )
+    .await;
+}

@@ -1,9 +1,14 @@
-use alsvith_local::engine::McpState;
+use alsvith_local::engine::{Invocation, McpState};
+use anyhow::Result;
+use uuid::Uuid;
 
-use super::{Controller, McpUpdate, Page, Preset};
+use super::{Controller, McpUpdate, Page, Preset, Update};
 use crate::{
     safe_text,
-    tui::picker::{Choice, Selection},
+    tui::{
+        entry::Entry,
+        picker::{Choice, Selection},
+    },
 };
 
 impl Controller {
@@ -16,11 +21,16 @@ impl Controller {
                 let noun = if count == 1 { "tool" } else { "tools" };
                 let state = server.state.label();
                 let transport = server.transport.label();
-                let detail = if server.state == McpState::CatalogChanged {
+                let mut detail = if server.state == McpState::CatalogChanged {
                     format!("{state} · {transport}")
                 } else {
                     format!("{state} · {count} {noun} · {transport}")
                 };
+                match server.prompts.len() {
+                    0 => {}
+                    1 => detail.push_str(" · 1 prompt"),
+                    count => detail.push_str(&format!(" · {count} prompts")),
+                }
                 Choice {
                     primary: server.id.clone(),
                     detail,
@@ -28,6 +38,54 @@ impl Controller {
                 }
             })
             .collect()
+    }
+
+    /// Fetches the prompt behind `/SERVER:PROMPT` and sends its text as a turn.
+    pub(super) fn fetch_mcp_prompt(&mut self, command: &str, argument: &str) {
+        let session = self.current;
+        let engine = self.session().engine.clone();
+        let tx = self.tx.settled.clone();
+        let (command, argument) = (command.to_owned(), argument.to_owned());
+        self.set_notice(format!("Fetching /{}", safe_text(&command)));
+        tokio::spawn(async move {
+            let result = engine.mcp_prompt(&command, &argument).await;
+            let _ = tx.send(Update::Prompt(session, command, result));
+        });
+    }
+
+    pub(super) fn mcp_prompt_loaded(
+        &mut self,
+        session: Uuid,
+        command: &str,
+        result: Result<String>,
+    ) {
+        let text = match result {
+            Ok(text) => text,
+            Err(error) => {
+                // A reason can be longer than the status line, so the transcript keeps it whole.
+                if let Some(view) = self.sessions.get_mut(&session) {
+                    view.follow_latest();
+                    view.timeline_mut().push(Entry::content(
+                        format!("/{} not sent", safe_text(command)),
+                        &safe_text(&format!("{error:#}")),
+                        false,
+                    ));
+                    view.notice = format!("/{} was not sent", safe_text(command));
+                }
+                return;
+            }
+        };
+        if session == self.current {
+            self.set_notice(String::new());
+            self.queue_or_start(Invocation {
+                prompt: text,
+                ..Invocation::default()
+            });
+        } else if let Some(view) = self.sessions.get_mut(&session) {
+            // The conversation changed while the prompt was fetched, so keep it for later.
+            view.editor.set(text);
+            view.notice = format!("/{} is ready in the draft", safe_text(command));
+        }
     }
 
     pub(super) fn inspect_mcp(&mut self, id: &str) {
@@ -49,6 +107,17 @@ impl Controller {
             names(&server.allowed_tools),
             names(&server.exposed_tools)
         );
+        if !server.prompts.is_empty() {
+            let commands: Vec<_> = server
+                .prompts
+                .iter()
+                .map(|prompt| format!("/{id}:{prompt}"))
+                .collect();
+            body.push_str(&format!("\n\nPrompt commands\n{}", names(&commands)));
+        }
+        if let Some(error) = &server.prompt_error {
+            body.push_str(&format!("\n\nPrompts unavailable: {error}"));
+        }
         if let Some(error) = &server.error {
             body.push_str(&format!("\n\n{error}"));
         }

@@ -13,11 +13,13 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::{
+    McpPrompt,
     action::RemoteAction,
     catalog::{LiveCatalog, ToolCatalog},
     config::{ServerConfig, endpoint, valid_tool_name, validate_config},
     headers::ParameterHeaders,
     http::Http,
+    prompts,
     protocol::{Connection, require_complete},
     stdio::Stdio,
 };
@@ -39,6 +41,8 @@ pub struct RemoteServer {
     catalog: Arc<ToolCatalog>,
     live: Arc<LiveCatalog>,
     call_timeout: Duration,
+    prompts: Arc<[McpPrompt]>,
+    prompt_error: Option<Arc<str>>,
 }
 
 pub(super) struct Descriptor {
@@ -120,6 +124,11 @@ impl RemoteServer {
             let connection = connect(name, config, base).await?;
             connection.watch_tools(timeout)?;
             let catalog = load_catalog(&connection, name, &config.tools).await?;
+            // A server whose prompts cannot be listed still offers its tools.
+            let (prompts, prompt_error) = match load_prompts(&connection, &config.prompts).await {
+                Ok(prompts) => (prompts, None),
+                Err(error) => (Arc::from([]), Some(Arc::from(format!("{error:#}")))),
+            };
             Ok(Self {
                 id: name.into(),
                 settings: Arc::new(config.clone()),
@@ -127,6 +136,8 @@ impl RemoteServer {
                 live: Arc::new(LiveCatalog::new(catalog.clone())),
                 catalog,
                 call_timeout: Duration::from_secs(config.tool_timeout_sec),
+                prompts,
+                prompt_error,
             })
         })
         .await
@@ -152,6 +163,34 @@ impl RemoteServer {
         })
         .await
         .context("MCP catalog refresh timed out")?
+    }
+
+    /// The prompts this server offers, as listed when it connected.
+    pub fn prompts(&self) -> &[McpPrompt] {
+        &self.prompts
+    }
+
+    /// Why the server's prompts could not be listed.
+    pub fn prompt_error(&self) -> Option<&str> {
+        self.prompt_error.as_deref()
+    }
+
+    /// This server's prompts as slash commands.
+    pub fn prompt_commands(&self) -> impl Iterator<Item = super::PromptCommand> + '_ {
+        self.prompts
+            .iter()
+            .map(|prompt| super::PromptCommand::new(&self.id, prompt))
+    }
+
+    /// Fetches a listed prompt with `arguments` and returns the text of its messages.
+    pub async fn prompt(&self, name: &str, arguments: &BTreeMap<String, String>) -> Result<String> {
+        ensure!(
+            self.prompts.iter().any(|prompt| prompt.name == name),
+            "MCP server {} offers no prompt {name:?}",
+            self.id
+        );
+        ensure!(self.is_open(), "MCP server {} is not connected", self.id);
+        prompts::get(&self.connection, name, arguments, self.call_timeout).await
     }
 
     pub fn specifications(&self) -> Vec<ToolSpec> {
@@ -238,6 +277,13 @@ async fn load_catalog(
     id: &str,
     filter: &ToolFilter,
 ) -> Result<Arc<ToolCatalog>> {
+    if !connection.offers().tools {
+        let epoch = connection.catalog_epoch();
+        return Ok(Arc::new(ToolCatalog {
+            epoch,
+            tools: BTreeMap::new(),
+        }));
+    }
     // A notification between pages makes the entire result stale. Restart once
     // within the existing discovery deadline and publish only a coherent list.
     for _ in 0..2 {
@@ -248,6 +294,14 @@ async fn load_catalog(
         }
     }
     bail!("MCP tool catalog changed during discovery")
+}
+
+async fn load_prompts(connection: &Connection, filter: &ToolFilter) -> Result<Arc<[McpPrompt]>> {
+    let wanted = filter.defaults_on() || !filter.include.is_subset(&filter.exclude);
+    if !connection.offers().prompts || !wanted {
+        return Ok(Arc::from([]));
+    }
+    Ok(prompts::list(connection, filter).await?.into())
 }
 
 async fn list_tools(

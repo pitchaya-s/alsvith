@@ -7,7 +7,8 @@
 //! Supports request-scoped JSON and SSE over Streamable HTTP in the 2026-07-28
 //! revision and initialization-based Streamable HTTP and stdio through
 //! 2025-11-25, with live tool catalogs when the server advertises changes.
-//! The client advertises no client capabilities.
+//! Servers that declare prompts offer them as slash commands, which send the prompt's text
+//! as a turn. The client advertises no client capabilities.
 
 mod action;
 mod catalog;
@@ -15,6 +16,7 @@ mod config;
 mod headers;
 mod http;
 mod notifications;
+mod prompts;
 mod protocol;
 mod registry;
 mod rpc;
@@ -24,6 +26,9 @@ mod watch;
 
 pub use config::{ServerConfig, TransportKind, validate_config};
 pub(crate) use config::{valid_tool_name, validate_server_id};
+pub use prompts::{
+    MAX_PROMPT_BYTES, McpPrompt, PromptArgument, PromptCommand, parse_arguments, usage,
+};
 pub(crate) use registry::scoped_parts;
 pub use registry::{RemoteServer, scoped_name};
 pub use selection::ServerSelection;
