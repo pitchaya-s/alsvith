@@ -70,6 +70,12 @@ pub(crate) fn inspect(engine: &Engine, command: Command) -> Result<()> {
                 if let Some(error) = &entry.prompt_error {
                     writeln!(out, "Prompts unavailable: {}", safe_text(error))?;
                 }
+                for resource in &entry.resources {
+                    writeln!(out, "@{}:{}", entry.id, safe_text(resource))?;
+                }
+                if let Some(error) = &entry.resource_error {
+                    writeln!(out, "Resources unavailable: {}", safe_text(error))?;
+                }
                 if let Some(error) = &entry.error {
                     writeln!(out, "{}", safe_text(error))?;
                 }

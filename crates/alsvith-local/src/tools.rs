@@ -105,6 +105,7 @@ pub struct Toolbox {
     config_scope: Option<ConfigScope>,
     remote: Vec<RemoteServer>,
     prompt_commands: Arc<[crate::mcp::PromptCommand]>,
+    resource_mentions: Arc<[crate::mcp::ResourceMention]>,
     lua_tools: BTreeMap<String, LuaTool>,
     planning: Option<Planning>,
     admission: Option<Arc<AdmittedTools>>,
@@ -138,6 +139,7 @@ impl Toolbox {
             config_scope: None,
             remote: Vec::new(),
             prompt_commands: Arc::from([]),
+            resource_mentions: Arc::from([]),
             lua_tools: BTreeMap::new(),
             planning: None,
             admission: None,
@@ -256,7 +258,16 @@ impl Toolbox {
             .iter()
             .flat_map(RemoteServer::prompt_commands)
             .collect();
+        self.resource_mentions = remote
+            .iter()
+            .flat_map(RemoteServer::resource_mentions)
+            .collect();
         self.remote = remote;
+    }
+
+    /// The resources of the connected MCP servers, as `@` mentions.
+    pub(crate) fn resource_mentions(&self) -> &[crate::mcp::ResourceMention] {
+        &self.resource_mentions
     }
 
     /// The prompts of the connected MCP servers, as slash commands.

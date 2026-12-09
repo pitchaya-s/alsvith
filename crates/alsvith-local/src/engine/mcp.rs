@@ -14,7 +14,10 @@ use serde::Serialize;
 use super::{ConnectionNotice, Engine};
 use crate::{
     config::{Policy, ToolFilter},
-    mcp::{PromptCommand, ServerConfig, ServerSelection, TransportKind, scoped_name, scoped_parts},
+    mcp::{
+        PromptCommand, ResourceMention, ServerConfig, ServerSelection, TransportKind, scoped_name,
+        scoped_parts,
+    },
     tools::tool_selected,
 };
 
@@ -65,6 +68,11 @@ pub struct McpInfo {
     pub prompts: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt_error: Option<String>,
+    /// Resources the server offers as `@SERVER:NAME` mentions.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub resources: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource_error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -94,6 +102,31 @@ impl Engine {
             .prompt(&entry.prompt.name, &arguments)
             .await
             .with_context(|| format!("/{command}"))
+    }
+
+    /// The resources of the connected servers, named as `SERVER:NAME` mentions.
+    pub fn mcp_resources(&self) -> &[ResourceMention] {
+        self.toolbox.resource_mentions()
+    }
+
+    /// Reads the resource behind the mention `SERVER:NAME` and returns its text.
+    pub async fn mcp_resource(&self, mention: &str) -> Result<(ResourceMention, String)> {
+        let entry = self
+            .mcp_resources()
+            .iter()
+            .find(|entry| entry.mention == mention)
+            .with_context(|| format!("no MCP resource @{mention}"))?;
+        let remote = self
+            .toolbox
+            .remote()
+            .iter()
+            .find(|remote| remote.id() == entry.server)
+            .with_context(|| format!("MCP server {} is not connected", entry.server))?;
+        let text = remote
+            .resource(&entry.resource.uri)
+            .await
+            .with_context(|| format!("@{mention}"))?;
+        Ok((entry.clone(), text))
     }
 
     pub fn mcp_inventory(&self) -> impl Iterator<Item = McpInfo> + '_ {
@@ -136,6 +169,12 @@ impl Engine {
             .map(|prompt| prompt.name.clone())
             .collect();
         server.prompt_error = remote.prompt_error().map(str::to_owned);
+        server.resources = remote
+            .resources()
+            .iter()
+            .map(|resource| resource.name.clone())
+            .collect();
+        server.resource_error = remote.resource_error().map(str::to_owned);
         if !remote.is_open() {
             server.state = McpState::Unavailable;
             server.error = Some(

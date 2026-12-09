@@ -53,6 +53,9 @@ pub struct ServerConfig {
     /// Which of the server's prompts become slash commands.
     #[serde(skip_serializing_if = "selects_every_prompt")]
     pub prompts: ToolFilter,
+    /// Whether the server's resources are offered as `@` mentions.
+    #[serde(skip_serializing_if = "is_true")]
+    pub resources: bool,
     #[serde(skip_serializing_if = "watch_tool_list_default")]
     pub watch_tool_list: bool,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -76,6 +79,7 @@ impl Default for ServerConfig {
             enabled: true,
             tools: ToolFilter::default(),
             prompts: ToolFilter::default(),
+            resources: true,
             watch_tool_list: true,
             headers: BTreeMap::new(),
             header_credentials: BTreeMap::new(),
@@ -86,6 +90,10 @@ impl Default for ServerConfig {
 }
 
 fn watch_tool_list_default(value: &bool) -> bool {
+    *value
+}
+
+fn is_true(value: &bool) -> bool {
     *value
 }
 

@@ -1773,6 +1773,10 @@ return {
       },
     },
     ["layout"] = "conversation",
+    ["mentions"] = {
+      ["mcp_resources"] = true,
+      ["resource_placeholder"] = "[@{mention} +{lines} lines]",
+    },
     ["mouse"] = true,
     ["onboarding"] = {
       ["context_window"] = 32768,

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::{
-    McpPrompt,
+    McpPrompt, McpResource, ResourceMention,
     action::RemoteAction,
     catalog::{LiveCatalog, ToolCatalog},
     config::{ServerConfig, endpoint, valid_tool_name, validate_config},
@@ -21,6 +21,7 @@ use super::{
     http::Http,
     prompts,
     protocol::{Connection, require_complete},
+    resources,
     stdio::Stdio,
 };
 use crate::config::ToolFilter;
@@ -43,6 +44,8 @@ pub struct RemoteServer {
     call_timeout: Duration,
     prompts: Arc<[McpPrompt]>,
     prompt_error: Option<Arc<str>>,
+    resources: Arc<[McpResource]>,
+    resource_error: Option<Arc<str>>,
 }
 
 pub(super) struct Descriptor {
@@ -129,6 +132,10 @@ impl RemoteServer {
                 Ok(prompts) => (prompts, None),
                 Err(error) => (Arc::from([]), Some(Arc::from(format!("{error:#}")))),
             };
+            let (resources, resource_error) = match load_resources(&connection, config).await {
+                Ok(resources) => (resources, None),
+                Err(error) => (Arc::from([]), Some(Arc::from(format!("{error:#}")))),
+            };
             Ok(Self {
                 id: name.into(),
                 settings: Arc::new(config.clone()),
@@ -138,6 +145,8 @@ impl RemoteServer {
                 call_timeout: Duration::from_secs(config.tool_timeout_sec),
                 prompts,
                 prompt_error,
+                resources,
+                resource_error,
             })
         })
         .await
@@ -180,6 +189,34 @@ impl RemoteServer {
         self.prompts
             .iter()
             .map(|prompt| super::PromptCommand::new(&self.id, prompt))
+    }
+
+    /// The resources this server offers, as listed when it connected.
+    pub fn resources(&self) -> &[McpResource] {
+        &self.resources
+    }
+
+    /// Why the server's resources could not be listed.
+    pub fn resource_error(&self) -> Option<&str> {
+        self.resource_error.as_deref()
+    }
+
+    /// This server's resources as `@` mentions.
+    pub fn resource_mentions(&self) -> impl Iterator<Item = ResourceMention> + '_ {
+        self.resources
+            .iter()
+            .map(|resource| ResourceMention::new(&self.id, resource))
+    }
+
+    /// Reads a listed resource and returns its text.
+    pub async fn resource(&self, uri: &str) -> Result<String> {
+        ensure!(
+            self.resources.iter().any(|resource| resource.uri == uri),
+            "MCP server {} offers no resource {uri:?}",
+            self.id
+        );
+        ensure!(self.is_open(), "MCP server {} is not connected", self.id);
+        resources::read(&self.connection, uri, self.call_timeout).await
     }
 
     /// Fetches a listed prompt with `arguments` and returns the text of its messages.
@@ -294,6 +331,16 @@ async fn load_catalog(
         }
     }
     bail!("MCP tool catalog changed during discovery")
+}
+
+async fn load_resources(
+    connection: &Connection,
+    config: &ServerConfig,
+) -> Result<Arc<[McpResource]>> {
+    if !connection.offers().resources || !config.resources {
+        return Ok(Arc::from([]));
+    }
+    Ok(resources::list(connection).await?.into())
 }
 
 async fn load_prompts(connection: &Connection, filter: &ToolFilter) -> Result<Arc<[McpPrompt]>> {

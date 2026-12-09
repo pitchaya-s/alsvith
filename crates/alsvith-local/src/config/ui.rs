@@ -20,6 +20,7 @@ pub struct Ui {
     pub editor: Option<Vec<String>>,
     pub shell: ShellEscape,
     pub paste: PasteSettings,
+    pub mentions: MentionSettings,
     pub reading_width: Option<u16>,
     pub composer_lines: u16,
     pub keys: Keys,
@@ -46,6 +47,7 @@ impl Default for Ui {
             editor: None,
             shell: ShellEscape::default(),
             paste: PasteSettings::default(),
+            mentions: MentionSettings::default(),
             reading_width: None,
             composer_lines: 7,
             keys: Keys::default(),
@@ -119,6 +121,37 @@ impl ShellEscape {
             (1..=80).contains(&self.share_placeholder.chars().count())
                 && !self.share_placeholder.chars().any(char::is_control),
             "ui.shell.share_placeholder needs 1 to 80 characters on one line"
+        );
+        Ok(())
+    }
+}
+
+/// What an `@` word in the composer offers besides workspace files.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MentionSettings {
+    /// Offer the resources of connected MCP servers as `@SERVER:NAME`.
+    pub mcp_resources: bool,
+    /// The placeholder for a resource's text in the draft, with `{mention}` for `SERVER:NAME`
+    /// and `{lines}` for the text's line count.
+    pub resource_placeholder: String,
+}
+
+impl Default for MentionSettings {
+    fn default() -> Self {
+        Self {
+            mcp_resources: true,
+            resource_placeholder: "[@{mention} +{lines} lines]".into(),
+        }
+    }
+}
+
+impl MentionSettings {
+    pub(crate) fn validate(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            (1..=80).contains(&self.resource_placeholder.chars().count())
+                && !self.resource_placeholder.chars().any(char::is_control),
+            "ui.mentions.resource_placeholder needs 1 to 80 characters on one line"
         );
         Ok(())
     }

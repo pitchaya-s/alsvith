@@ -1,6 +1,6 @@
 # Terminal commands and shortcuts
 
-Type `/` at the start of a draft to find enabled commands, or `@` before a word to find workspace files. Tab completes the highlighted suggestion. F1 opens the command palette. The terminal shows the active controls in pickers and forms.
+Type `/` at the start of a draft to find enabled commands, or `@` before a word to find workspace files and MCP resources. Tab completes the highlighted suggestion. F1 opens the command palette. The terminal shows the active controls in pickers and forms.
 
 ## Change the session's setup
 

@@ -52,6 +52,7 @@ return {
       share = false,
       share_placeholder = "[Output of {command} +{lines} lines]",
     },
+    mentions = { mcp_resources = true, resource_placeholder = "[@{mention} +{lines} lines]" },
     paste = {
       attach_extensions = { "png", "jpg", "jpeg", "gif", "webp" },
       collapse_lines = 10,

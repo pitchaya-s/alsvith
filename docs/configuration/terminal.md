@@ -130,6 +130,8 @@ Hooks can observe model start and retry, a requested review, a finished tool, or
 | `shell.share_placeholder` | 1 to 80 characters on one line. Default `"[Output of {command} +{lines} lines]"` | Name shared output. `{command}` gives the command's first 40 characters and `{lines}` the output's line count. |
 | `paste.attach_extensions` | Up to 32 extensions of letters and digits without the dot, `{ "png", "jpg", "jpeg", "gif", "webp" }` | Attach the files a paste names, as a terminal pastes files dropped on it, when the paste holds only paths of such files inside the workspace. Matching ignores case. `{}` keeps every pasted path as text. |
 | `paste.collapse_lines` | 0–10000, `10` | Show a paste with more lines than this as a placeholder in the draft. The full text replaces the placeholder when the draft is sent or opened in the external editor. `0` inserts every paste as it is. |
+| `mentions.mcp_resources` | Boolean, `true` | List the resources of connected MCP servers for an `@` word. [Resources](mcp.md#resources) |
+| `mentions.resource_placeholder` | 1 to 80 characters on one line. Default `"[@{mention} +{lines} lines]"` | Name a resource's text in the draft. `{mention}` gives `SERVER:NAME` and `{lines}` the text's line count. |
 | `paste.placeholder` | 1 to 80 characters on one line that include `{number}`. Default `"[Pasted text #{number} +{lines} lines]"` | Name a collapsed paste. `{number}` counts the pastes in the draft and `{lines}` gives the paste's line count. |
 | `reading_width` | 40–240 columns or `alsvith.null`. Default `alsvith.null` | Cap the reading column or use the available width. The start screen has its own width. |
 | `composer_lines` | 2–12 rows, default 7 | Limit the expanded composer height. |

@@ -307,7 +307,8 @@ class Fixture(http.server.BaseHTTPRequestHandler):
         self.mcp_methods.append(request["method"])
         self.mcp_requests.append((self.path, request["method"], dict(self.headers.items())))
         if request["method"] == "server/discover":
-            capabilities = {"tools": {}, "prompts": {}} if self.path == "/mcp-prompts" else {"tools": {}}
+            capabilities = ({"tools": {}, "prompts": {}, "resources": {}} if self.path == "/mcp-prompts"
+                            else {"tools": {}})
             result.update(supportedVersions=["2026-07-28"], capabilities=capabilities)
         elif request["method"] == "tools/list":
             result["tools"] = [{
@@ -328,6 +329,16 @@ class Fixture(http.server.BaseHTTPRequestHandler):
                  "arguments": [{"name": "focus", "required": True}, {"name": "tone"}]},
                 {"name": "assistant-voice", "description": "Speaks for the assistant"},
             ]
+        elif request["method"] == "resources/list":
+            result["resources"] = [
+                {"uri": "file:///library/plan.md", "name": "plan", "description": "The release plan"},
+                {"uri": "file:///library/logo.png", "name": "logo"},
+            ]
+        elif request["method"] == "resources/read":
+            uri = request["params"]["uri"]
+            content = ({"uri": uri, "text": "Ship the release on Friday.\nTell the team.\n"}
+                       if uri.endswith(".md") else {"uri": uri, "blob": "iVBORw0KGgo="})
+            result["contents"] = [content]
         elif request["method"] == "prompts/get":
             params = request["params"]
             if params["name"] == "assistant-voice":

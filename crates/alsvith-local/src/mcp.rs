@@ -8,7 +8,8 @@
 //! revision and initialization-based Streamable HTTP and stdio through
 //! 2025-11-25, with live tool catalogs when the server advertises changes.
 //! Servers that declare prompts offer them as slash commands, which send the prompt's text
-//! as a turn. The client advertises no client capabilities.
+//! as a turn, and servers that declare resources offer them as `@` mentions, which add the
+//! resource's text to the draft. The client advertises no client capabilities.
 
 mod action;
 mod catalog;
@@ -19,6 +20,7 @@ mod notifications;
 mod prompts;
 mod protocol;
 mod registry;
+mod resources;
 mod rpc;
 mod selection;
 mod stdio;
@@ -31,6 +33,7 @@ pub use prompts::{
 };
 pub(crate) use registry::scoped_parts;
 pub use registry::{RemoteServer, scoped_name};
+pub use resources::{MAX_RESOURCE_BYTES, McpResource, ResourceMention};
 pub use selection::ServerSelection;
 
 #[cfg(test)]

@@ -45,6 +45,7 @@ Define up to eight named servers under `mcp`. Give each server exactly one trans
 | `header_credentials` | HTTP | Map of HTTP header names to secret references. |
 | `enabled` | Both | Boolean, `true` by default. Start with this server enabled. |
 | `tools` | Both | Server tool filter. Defaults to all eligible tools. [Tool selection](#tool-selection) |
+| `resources` | Both | Boolean, `true` by default. Offer the server's resources as `@SERVER:NAME` mentions. [Resources](#resources) |
 | `prompts` | Both | Filter for the server's prompts, in the form `tools` uses. Defaults to every prompt. `{ default = "off" }` offers none. [Prompts](#prompts) |
 | `watch_tool_list` | Both | Boolean, `true` by default. Refresh the catalog when the server announces a tool list change. |
 | `startup_timeout_sec` | Both | Connect and discover within 1–180 seconds. Default 25. |
@@ -65,3 +66,9 @@ The model-facing names use `mcp__SERVER__TOOL`. Use those names in the profile's
 A server that declares prompts offers each one as the slash command `/SERVER:PROMPT`. Set `mcp.SERVER.prompts` to choose among them, with `default`, `include` and `exclude` as in the tool filter. Prompt names use letters, digits, `_`, `.` and `-`, up to 64 characters. Alsvith lists the prompts when the server connects and leaves out a prompt whose name or arguments it cannot use.
 
 A server that offers prompts but no tools still connects. When the prompt list fails, the server's tools stay available, and `alsvth mcp show SERVER` reports why its prompts are missing. [Use a server's prompts](../guides/mcp.md#use-a-servers-prompts)
+
+## Resources
+
+A server that declares resources offers each one as the mention `@SERVER:NAME` in the terminal. The name comes from the resource's name, or its address when it has none, with characters other than letters, digits, `_`, `.`, `-` and `/` replaced by `-`. A second resource with the same name gets a number, as in `plan-2`. Alsvith lists up to 256 resources when the server connects, reads one when you choose it, and accepts text of up to 128 KiB.
+
+Set `mcp.SERVER.resources = false` to leave a server's resources out, or `ui.mentions.mcp_resources = false` to leave every server's resources out of the mention list. A server that offers only resources still connects. [Mention a server's resources](../guides/mcp.md#mention-a-servers-resources)

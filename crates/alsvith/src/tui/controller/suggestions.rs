@@ -1,12 +1,20 @@
 use std::{ops::Range, path::PathBuf, time::Duration};
 
+use alsvith_local::matching::fuzzy_score;
 use tokio_util::sync::CancellationToken;
 
 use super::{Controller, Update};
 use crate::{
     safe_text,
-    tui::{commands::CommandMenu, keys::Focus, suggestions::Suggestions},
+    tui::{
+        commands::CommandMenu,
+        keys::Focus,
+        suggestions::{Mentioned, Suggestions},
+    },
 };
+
+/// The most MCP resources the mention menu lists for one query.
+const MAX_RESOURCE_ROWS: usize = 50;
 
 impl Controller {
     fn suggestions_allowed(&self) -> bool {
@@ -32,7 +40,8 @@ impl Controller {
         )
     }
 
-    /// The menu under the draft: slash commands, or workspace paths for an `@` word.
+    /// The menu under the draft: slash commands, or workspace paths and MCP resources for an
+    /// `@` word.
     pub(super) fn suggestions(&self) -> Option<Suggestions<'_>> {
         if let Some(menu) = self.command_menu() {
             return Some(menu.suggestions());
@@ -43,10 +52,39 @@ impl Controller {
 
     fn mention_query(&self) -> Option<&str> {
         let session = self.session();
-        if !self.suggestions_allowed() || session.engine.workspace.is_none() {
+        let offers_resources = session.engine.config.settings.ui.mentions.mcp_resources
+            && !session.engine.mcp_resources().is_empty();
+        if !self.suggestions_allowed() || (session.engine.workspace.is_none() && !offers_resources)
+        {
             return None;
         }
         session.editor.completion_word().map(|(_, word)| &word[1..])
+    }
+
+    /// The MCP resources whose mention matches `query`, best first.
+    fn resource_rows(&self, query: &str) -> Vec<Mentioned> {
+        let engine = &self.session().engine;
+        if !engine.config.settings.ui.mentions.mcp_resources {
+            return Vec::new();
+        }
+        let mut matches: Vec<_> = engine
+            .mcp_resources()
+            .iter()
+            .filter_map(|entry| Some((fuzzy_score(&entry.mention, query)?, entry)))
+            .collect();
+        matches.sort_by(|(left, a), (right, b)| left.cmp(right).then(a.mention.cmp(&b.mention)));
+        matches
+            .into_iter()
+            .take(MAX_RESOURCE_ROWS)
+            .map(|(_, entry)| Mentioned::Resource {
+                mention: entry.mention.clone(),
+                label: if entry.resource.description.is_empty() {
+                    entry.resource.uri.clone()
+                } else {
+                    entry.resource.description.clone()
+                },
+            })
+            .collect()
     }
 
     /// Bring both menus in step with the draft after it or the focus changed.
@@ -68,6 +106,7 @@ impl Controller {
         let engine = self.session().engine.clone();
         let tx = self.tx.settled.clone();
         let wanted = query.clone();
+        let resources = self.resource_rows(&query);
         let job = tokio::spawn(async move {
             let cancel = CancellationToken::new();
             let _cancel_on_drop = cancel.clone().drop_guard();
@@ -76,11 +115,16 @@ impl Controller {
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
             let found = engine.workspace_sources(wanted, cancel).await;
-            let _ = tx.send(Update::Mentions(
-                session,
-                request,
-                found.map(|found| found.paths),
-            ));
+            // Resources stay listed when the workspace cannot be searched.
+            let rows = match found {
+                Ok(found) => Ok(resources
+                    .into_iter()
+                    .chain(found.paths.into_iter().map(Mentioned::Path))
+                    .collect()),
+                Err(_) if !resources.is_empty() => Ok(resources),
+                Err(error) => Err(error),
+            };
+            let _ = tx.send(Update::Mentions(session, request, rows));
         });
         self.session_mut().mentions.begin(query, job.abort_handle());
     }
@@ -89,7 +133,7 @@ impl Controller {
         &mut self,
         session: uuid::Uuid,
         request: u64,
-        result: anyhow::Result<Vec<PathBuf>>,
+        result: anyhow::Result<Vec<Mentioned>>,
     ) -> bool {
         let Some(view) = self.sessions.get_mut(&session) else {
             return false;
@@ -186,13 +230,21 @@ impl Controller {
             return false;
         }
         let session = self.session();
-        let Some(path) = session.mentions.selected().map(PathBuf::from) else {
+        let Some(selected) = session.mentions.selected().cloned() else {
             return false;
         };
         let Some((range, _)) = session.editor.completion_word() else {
             return false;
         };
-        self.mention(range, path);
+        match selected {
+            Mentioned::Path(path) => self.mention(range, path),
+            Mentioned::Resource { mention, .. } => {
+                // The resource's text takes the place of the word once it arrives.
+                self.session_mut().editor.replace(range, "");
+                self.session_mut().mentions.clear();
+                self.read_mcp_resource(mention);
+            }
+        }
         true
     }
 

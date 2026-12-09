@@ -1,4 +1,7 @@
-use alsvith_local::engine::{Invocation, McpState};
+use alsvith_local::{
+    engine::{Invocation, McpState},
+    mcp::ResourceMention,
+};
 use anyhow::Result;
 use uuid::Uuid;
 
@@ -30,6 +33,11 @@ impl Controller {
                     0 => {}
                     1 => detail.push_str(" · 1 prompt"),
                     count => detail.push_str(&format!(" · {count} prompts")),
+                }
+                match server.resources.len() {
+                    0 => {}
+                    1 => detail.push_str(" · 1 resource"),
+                    count => detail.push_str(&format!(" · {count} resources")),
                 }
                 Choice {
                     primary: server.id.clone(),
@@ -88,6 +96,60 @@ impl Controller {
         }
     }
 
+    /// Reads the resource behind `@SERVER:NAME` and puts its text in the draft.
+    pub(super) fn read_mcp_resource(&mut self, mention: String) {
+        let session = self.current;
+        let engine = self.session().engine.clone();
+        let tx = self.tx.settled.clone();
+        self.set_notice(format!("Reading @{}", safe_text(&mention)));
+        tokio::spawn(async move {
+            let result = engine.mcp_resource(&mention).await;
+            let _ = tx.send(Update::Resource(session, mention, result));
+        });
+    }
+
+    pub(super) fn mcp_resource_loaded(
+        &mut self,
+        session: Uuid,
+        mention: &str,
+        result: Result<(ResourceMention, String)>,
+    ) {
+        let Some(view) = self.sessions.get_mut(&session) else {
+            return;
+        };
+        let shown = safe_text(mention);
+        let (entry, text) = match result {
+            Ok(read) => read,
+            Err(error) => {
+                view.follow_latest();
+                view.timeline_mut().push(Entry::content(
+                    format!("@{shown} not read"),
+                    &safe_text(&format!("{error:#}")),
+                    false,
+                ));
+                view.notice = format!("@{shown} was not read");
+                return;
+            }
+        };
+        let text = text.trim_end();
+        let placeholder = view
+            .engine
+            .config
+            .settings
+            .ui
+            .mentions
+            .resource_placeholder
+            .replace("{mention}", &entry.mention)
+            .replace("{lines}", &text.lines().count().to_string());
+        let block = format!(
+            "Contents of the MCP resource {} from {}:\n{text}\n",
+            entry.resource.uri, entry.server
+        );
+        view.editor.insert_block(placeholder, block);
+        view.editor.insert(" ");
+        view.notice = format!("@{shown} is in the draft");
+    }
+
     pub(super) fn inspect_mcp(&mut self, id: &str) {
         let Some(server) = self
             .session()
@@ -117,6 +179,17 @@ impl Controller {
         }
         if let Some(error) = &server.prompt_error {
             body.push_str(&format!("\n\nPrompts unavailable: {error}"));
+        }
+        if !server.resources.is_empty() {
+            let mentions: Vec<_> = server
+                .resources
+                .iter()
+                .map(|resource| format!("@{id}:{resource}"))
+                .collect();
+            body.push_str(&format!("\n\nResources\n{}", names(&mentions)));
+        }
+        if let Some(error) = &server.resource_error {
+            body.push_str(&format!("\n\nResources unavailable: {error}"));
         }
         if let Some(error) = &server.error {
             body.push_str(&format!("\n\n{error}"));

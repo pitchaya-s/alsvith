@@ -1,7 +1,4 @@
-use std::{
-    borrow::Cow,
-    path::{Path, PathBuf},
-};
+use std::{borrow::Cow, path::PathBuf};
 
 use alsvith_local::matching::fuzzy_score;
 use tokio::task::AbortHandle;
@@ -18,12 +15,32 @@ pub(super) struct Suggestion<'a> {
     pub label: &'a str,
 }
 
-/// Workspace paths offered while the word at the cursor starts with `@`.
+/// One row of the mention menu.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Mentioned {
+    Path(PathBuf),
+    /// An MCP resource by its mention `SERVER:NAME`, with its description.
+    Resource {
+        mention: String,
+        label: String,
+    },
+}
+
+impl Mentioned {
+    fn text(&self) -> Cow<'_, str> {
+        match self {
+            Self::Path(path) => path.to_string_lossy(),
+            Self::Resource { mention, .. } => Cow::Borrowed(mention),
+        }
+    }
+}
+
+/// Workspace paths and MCP resources offered while the word at the cursor starts with `@`.
 #[derive(Default)]
 pub(super) struct Mentions {
-    /// The text after `@` that `paths` answers, or that a search is running for.
+    /// The text after `@` that `rows` answers, or that a search is running for.
     query: Option<String>,
-    paths: Vec<PathBuf>,
+    rows: Vec<Mentioned>,
     /// The highlighted row. It is empty after the user dismisses the menu for this query.
     selected: Option<usize>,
     request: u64,
@@ -47,20 +64,18 @@ impl Mentions {
         if let Some(earlier) = self.search.replace(search) {
             earlier.abort();
         }
-        self.paths.retain(|path| {
-            path.to_str()
-                .is_some_and(|path| fuzzy_score(path, &query).is_some())
-        });
+        self.rows
+            .retain(|row| fuzzy_score(&row.text(), &query).is_some());
         self.query = Some(query);
         self.selected = Some(0);
     }
 
     /// Accept the results of the latest search and ignore those of an earlier one.
-    pub(super) fn loaded(&mut self, request: u64, paths: Vec<PathBuf>) -> bool {
+    pub(super) fn loaded(&mut self, request: u64, rows: Vec<Mentioned>) -> bool {
         if request != self.request {
             return false;
         }
-        self.paths = paths;
+        self.rows = rows;
         self.search = None;
         true
     }
@@ -80,20 +95,23 @@ impl Mentions {
         self.selected = selected;
     }
 
-    pub(super) fn selected(&self) -> Option<&Path> {
-        let selected = self.selected?.min(self.paths.len().checked_sub(1)?);
-        Some(&self.paths[selected])
+    pub(super) fn selected(&self) -> Option<&Mentioned> {
+        let selected = self.selected?.min(self.rows.len().checked_sub(1)?);
+        Some(&self.rows[selected])
     }
 
     pub(super) fn menu(&self) -> Option<Suggestions<'_>> {
-        let selected = self.selected?.min(self.paths.len().checked_sub(1)?);
+        let selected = self.selected?.min(self.rows.len().checked_sub(1)?);
         Some(Suggestions {
             rows: self
-                .paths
+                .rows
                 .iter()
-                .map(|path| Suggestion {
-                    text: path.to_string_lossy(),
-                    label: "",
+                .map(|row| Suggestion {
+                    text: row.text(),
+                    label: match row {
+                        Mentioned::Path(_) => "",
+                        Mentioned::Resource { label, .. } => label,
+                    },
                 })
                 .collect(),
             selected,
@@ -116,6 +134,13 @@ mod tests {
         request
     }
 
+    fn paths(paths: &[&str]) -> Vec<Mentioned> {
+        paths
+            .iter()
+            .map(|path| Mentioned::Path(PathBuf::from(path)))
+            .collect()
+    }
+
     fn listed(mentions: &Mentions) -> Vec<String> {
         mentions.menu().map_or_else(Vec::new, |menu| {
             menu.rows.iter().map(|row| row.text.to_string()).collect()
@@ -126,13 +151,13 @@ mod tests {
     fn keeps_matching_rows_while_a_narrower_search_runs() {
         let mut mentions = Mentions::default();
         let first = begin(&mut mentions, "s");
-        assert!(mentions.loaded(first, vec!["src/main.rs".into(), "notes.md".into()]));
+        assert!(mentions.loaded(first, paths(&["src/main.rs", "notes.md"])));
         assert_eq!(listed(&mentions), ["src/main.rs", "notes.md"]);
 
         let second = begin(&mut mentions, "src");
         assert_eq!(listed(&mentions), ["src/main.rs"]);
-        assert!(!mentions.loaded(first, vec!["stale.md".into()]));
-        assert!(mentions.loaded(second, vec!["src/lib.rs".into(), "src/main.rs".into()]));
+        assert!(!mentions.loaded(first, paths(&["stale.md"])));
+        assert!(mentions.loaded(second, paths(&["src/lib.rs", "src/main.rs"])));
         assert_eq!(listed(&mentions), ["src/lib.rs", "src/main.rs"]);
     }
 
@@ -140,13 +165,31 @@ mod tests {
     fn a_dismissed_menu_returns_for_the_next_query() {
         let mut mentions = Mentions::default();
         let first = begin(&mut mentions, "m");
-        mentions.loaded(first, vec!["main.rs".into(), "mod.rs".into()]);
+        mentions.loaded(first, paths(&["main.rs", "mod.rs"]));
         mentions.select(Some(9));
-        assert_eq!(mentions.selected(), Some(Path::new("mod.rs")));
+        assert_eq!(mentions.selected(), paths(&["mod.rs"]).first());
         mentions.select(None);
         assert!(mentions.menu().is_none() && mentions.selected().is_none());
         begin(&mut mentions, "ma");
-        assert_eq!(mentions.selected(), Some(Path::new("main.rs")));
+        assert_eq!(mentions.selected(), paths(&["main.rs"]).first());
+    }
+
+    #[test]
+    fn resources_are_listed_with_their_descriptions_and_narrowed_like_paths() {
+        let mut mentions = Mentions::default();
+        let first = begin(&mut mentions, "");
+        let mut rows = vec![Mentioned::Resource {
+            mention: "docs:plan".into(),
+            label: "The release plan".into(),
+        }];
+        rows.extend(paths(&["notes.md"]));
+        mentions.loaded(first, rows);
+        let menu = mentions.menu().unwrap();
+        assert_eq!(menu.rows[0].text, "docs:plan");
+        assert_eq!(menu.rows[0].label, "The release plan");
+        assert_eq!(menu.rows[1].label, "");
+        begin(&mut mentions, "dplan");
+        assert_eq!(listed(&mentions), ["docs:plan"]);
     }
 
     #[test]
@@ -156,7 +199,7 @@ mod tests {
         mentions.clear();
         assert!(mentions.query().is_none() && mentions.menu().is_none());
         let current = begin(&mut mentions, "n");
-        assert!(!mentions.loaded(stopped, vec!["main.rs".into()]));
-        assert!(mentions.loaded(current, vec!["notes.md".into()]));
+        assert!(!mentions.loaded(stopped, paths(&["main.rs"])));
+        assert!(mentions.loaded(current, paths(&["notes.md"])));
     }
 }

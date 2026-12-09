@@ -45,6 +45,8 @@ impl Engine {
             tool_timeout_sec: server.tool_timeout_sec,
             prompts: Vec::new(),
             prompt_error: None,
+            resources: Vec::new(),
+            resource_error: None,
             error: None,
         };
         match selection_blocker(server, selected, self.mcp_base()) {

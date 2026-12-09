@@ -33,6 +33,7 @@ pub(super) struct Connection {
 pub(super) struct Offers {
     pub(super) tools: bool,
     pub(super) prompts: bool,
+    pub(super) resources: bool,
 }
 
 #[derive(Clone)]
@@ -409,10 +410,11 @@ fn offers(result: &Value) -> Result<Offers> {
     let offers = Offers {
         tools: declared("tools"),
         prompts: declared("prompts"),
+        resources: declared("resources"),
     };
     ensure!(
-        offers.tools || offers.prompts,
-        "MCP server declared neither the tools nor the prompts capability"
+        offers.tools || offers.prompts || offers.resources,
+        "MCP server declared none of the tools, prompts and resources capabilities"
     );
     Ok(offers)
 }

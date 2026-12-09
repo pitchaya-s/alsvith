@@ -49,6 +49,7 @@ use alsvith_local::session::{SessionOrganization, TurnReceipt};
 use alsvith_local::{
     config::{ExtensionSection, LoadedConfig},
     engine::{Engine, Options},
+    mcp::ResourceMention,
     provider::HttpModel,
     service::{TaskDetail, WorkspaceTask},
     store::{TranscriptPage, TranscriptPosition},
@@ -73,6 +74,7 @@ use super::{
     picker::{Choice, Picker},
     shell,
     state::Session,
+    suggestions::Mentioned,
     view::{QuestionViewport, Viewports},
 };
 
@@ -114,9 +116,11 @@ pub(super) enum Update {
     PresetLoaded(u64, Uuid, Preset, Options, Result<Arc<Engine>>),
     Reloaded(u64, Uuid, Result<Box<ReloadedSession>>),
     Source(u64, String, Result<String>),
-    Mentions(Uuid, u64, Result<Vec<PathBuf>>),
+    Mentions(Uuid, u64, Result<Vec<Mentioned>>),
     /// The text of an MCP prompt command, for the session it was typed in.
     Prompt(Uuid, String, Result<String>),
+    /// The text of an MCP resource mentioned with `@`, for the session it was chosen in.
+    Resource(Uuid, String, Result<(ResourceMention, String)>),
 }
 
 #[derive(Clone, Copy)]
@@ -579,6 +583,7 @@ impl Controller {
                 return self.mentions_loaded(session, request, result);
             }
             Update::Prompt(session, command, result) => self.mcp_prompt_loaded(session, &command, result),
+            Update::Resource(session, mention, result) => self.mcp_resource_loaded(session, &mention, result),
             Update::Source(request, title, result) if self.request == request => match result {
                 Ok(body) => self.set_page(Some(Page::Detail { title, body: safe_text(&body), scroll: 0 })),
                 Err(error) => self.set_notice(format!("Cannot open source · {error:#}")),

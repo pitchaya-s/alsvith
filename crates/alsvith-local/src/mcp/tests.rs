@@ -724,7 +724,101 @@ async fn a_prompt_only_server_skips_tools_and_a_failed_prompt_list_keeps_the_too
         .await
         .err()
         .unwrap();
-    assert!(format!("{error:#}").contains("neither the tools nor the prompts capability"));
+    assert!(format!("{error:#}").contains("none of the tools, prompts and resources capabilities"));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn declared_resources_are_listed_and_read_as_text() {
+    let (listener, config) = fixture(&[]).await;
+    let config = ServerConfig {
+        tools: crate::config::ToolFilter::default(),
+        ..config
+    };
+    let turned_off = ServerConfig {
+        resources: false,
+        ..config.clone()
+    };
+    let server = tokio::spawn(async move {
+        modern_discovery_with(&listener, json!({"resources":{}})).await;
+        let page = Post::next(&listener, "resources/list").await;
+        page.json(
+            json!({"resultType":"complete", "nextCursor":"more", "resources":[
+                {"uri":"file:///srv/plan.md", "name":"plan", "description":"The release plan"},
+                {"uri":"file:///srv/other/plan.md", "name":"plan"},
+                {"name":"no address"}
+            ]}),
+            "",
+        )
+        .await;
+        let page = Post::next(&listener, "resources/list").await;
+        assert_eq!(page.body["params"]["cursor"], "more");
+        page.json(
+            json!({"resultType":"complete", "resources":[
+                {"uri":"file:///srv/plan.md", "name":"again"},
+                {"uri":"db://schema", "name":"Database schema"}
+            ]}),
+            "",
+        )
+        .await;
+        let post = Post::next(&listener, "resources/read").await;
+        assert_eq!(post.headers["mcp-name"], "file:///srv/plan.md");
+        assert_eq!(post.body["params"]["uri"], "file:///srv/plan.md");
+        post.json(
+            json!({"resultType":"complete", "contents":[
+                {"uri":"file:///srv/plan.md", "mimeType":"text/markdown", "text":"Ship on Friday."}
+            ]}),
+            "",
+        )
+        .await;
+        let post = Post::next(&listener, "resources/read").await;
+        post.json(
+            json!({"resultType":"complete", "contents":[{"uri":"db://schema", "blob":"AAAA"}]}),
+            "",
+        )
+        .await;
+
+        // A server whose resources are turned off is not asked for them.
+        modern_discovery_with(&listener, json!({"resources":{}, "prompts":{}})).await;
+        let page = Post::next(&listener, "prompts/list").await;
+        page.json(json!({"resultType":"complete", "prompts":[]}), "")
+            .await;
+    });
+    let base = std::path::Path::new(".");
+    let remote = RemoteServer::connect("fixture", &config, base)
+        .await
+        .unwrap();
+    let mentions: Vec<_> = remote
+        .resource_mentions()
+        .map(|entry| (entry.mention, entry.resource.uri))
+        .collect();
+    assert_eq!(
+        mentions,
+        [
+            (
+                "fixture:Database-schema".to_owned(),
+                "db://schema".to_owned()
+            ),
+            ("fixture:plan".to_owned(), "file:///srv/plan.md".to_owned()),
+            (
+                "fixture:plan-2".to_owned(),
+                "file:///srv/other/plan.md".to_owned()
+            ),
+        ]
+    );
+    assert_eq!(remote.resources()[1].description, "The release plan");
+    assert_eq!(
+        remote.resource("file:///srv/plan.md").await.unwrap(),
+        "Ship on Friday."
+    );
+    let error = remote.resource("db://schema").await.unwrap_err();
+    assert!(format!("{error:#}").contains("the resource is not text"));
+    assert!(remote.resource("file:///elsewhere").await.is_err());
+
+    let remote = RemoteServer::connect("fixture", &turned_off, base)
+        .await
+        .unwrap();
+    assert!(remote.resources().is_empty() && remote.resource_error().is_none());
     server.await.unwrap();
 }
 
