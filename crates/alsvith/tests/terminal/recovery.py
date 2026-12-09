@@ -48,10 +48,10 @@ class Journey:
         return terminal
 
     @contextmanager
-    def attended(self, ready, size=(118, 29)):
+    def attended(self, ready, size=(118, 29), arguments=()):
         """Open the terminal, wait for `ready`, and expect a clean exit after the scenario."""
         self.cli("config", "check")
-        with self.tty(size=size) as terminal:
+        with self.tty(*arguments, size=size) as terminal:
             wait_for(terminal, ready)
             yield terminal
             # Allow the reliable settled event to follow any provisional stream.

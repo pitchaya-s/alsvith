@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use alsvith_local::{
-    config::LoadedConfig,
+    config::{ActionArgs, LoadedConfig},
     engine::{Engine, Options},
     store::{SessionPreset, TranscriptPosition},
 };
@@ -12,12 +12,33 @@ use super::OpenedSession;
 use crate::{
     safe_text,
     tui::{
+        Launch,
         controller::{Controller, Update, presets::options_for_reopen},
         state::Session,
     },
 };
 
 impl Controller {
+    /// Shows the conversation that the command line asked for in place of a new one.
+    pub(in crate::tui) async fn open_at_launch(&mut self, launch: Launch) -> Result<()> {
+        match launch {
+            Launch::New => {}
+            Launch::Session(id) => self.open_session(id),
+            Launch::Choose => self.open_session_picker("", &ActionArgs::default()),
+            Launch::Latest => {
+                let engine = &self.session().engine;
+                let scope = engine.config.settings.workspace.list_scope;
+                let filter = self.workspace_filter(scope).into();
+                let latest = engine.store.list_sessions(1, filter, Vec::new()).await?;
+                match latest.first() {
+                    Some(session) => self.open_session(session.id),
+                    None => self.set_notice("No earlier conversation to continue".into()),
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(in crate::tui::controller) fn open_session(&mut self, id: Uuid) {
         self.open_session_at(id, None);
     }

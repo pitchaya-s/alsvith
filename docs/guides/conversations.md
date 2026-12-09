@@ -2,7 +2,7 @@
 
 ## Find and resume
 
-Open `/sessions` to browse sessions for the current workspace. Saved sessions keep their recipient and workspace scope. Open `/context` after reopening one to inspect that binding. Use `--all` on the CLI to find sessions across workspaces.
+Start with `alsvth --continue` to reopen the most recent conversation, or `alsvth --resume` to choose one from the list. Inside the interface, open `/sessions` to browse sessions for the current workspace. Saved sessions keep their recipient and workspace scope. Open `/context` after reopening one to inspect that binding. Use `--all` on the CLI to find sessions across workspaces.
 
 ```sh
 alsvth sessions list --all

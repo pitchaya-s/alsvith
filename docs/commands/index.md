@@ -7,6 +7,14 @@ printf '%s\n' "Suggest three titles for a workshop agenda." |
   alsvth --no-workspace run -
 ```
 
+Open the interface on a saved conversation with these options. They apply when no subcommand follows.
+
+| Option | Effect |
+| --- | --- |
+| `-c`, `--continue` | Reopen the most recent conversation. It is the first entry that `/sessions` lists, so `workspace.list_scope` decides whether other workspaces count. |
+| `-r`, `--resume` | Open the session list to choose a conversation. |
+| `-r SESSION_ID`, `--resume SESSION_ID` | Reopen that conversation. |
+
 ## Find a command
 
 | To do this | Start here |

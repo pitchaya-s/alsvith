@@ -113,6 +113,12 @@ struct Cli {
         value_name = "@GROUP"
     )]
     disable_skill_group: Vec<String>,
+    /// Reopen the most recent conversation in the terminal interface.
+    #[arg(short = 'c', long = "continue", conflicts_with = "resume")]
+    continue_latest: bool,
+    /// Reopen a conversation in the terminal interface. Without an ID, choose one from the list.
+    #[arg(short, long, value_name = "SESSION", num_args = 0..=1)]
+    resume: Option<Option<Uuid>>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -377,6 +383,16 @@ async fn dispatch(cli: Cli) -> Result<u8> {
             cli.disable_skill_group,
         )?,
     };
+    let launch = match (cli.continue_latest, cli.resume) {
+        (true, _) => tui::Launch::Latest,
+        (false, Some(Some(session))) => tui::Launch::Session(session),
+        (false, Some(None)) => tui::Launch::Choose,
+        (false, None) => tui::Launch::New,
+    };
+    ensure!(
+        cli.command.is_none() || matches!(launch, tui::Launch::New),
+        "--continue and --resume reopen a conversation in the terminal interface. Use `alsvth run --resume SESSION` to send one prompt to a saved session"
+    );
     match cli.command {
         Some(Command::Setup) => setup::run(&config_file, &data_dir).await?,
         Some(Command::Auth { command }) => auth::run(&config_file, &data_dir, command).await?,
@@ -572,7 +588,7 @@ async fn dispatch(cli: Cli) -> Result<u8> {
                 return Ok(0);
             }
             let engine = load(config_file, data_dir, &options, cli.ask_key).await?;
-            tui::run(engine, options, cli.ask_key).await?;
+            tui::run(engine, options, cli.ask_key, launch).await?;
         }
     }
     Ok(0)

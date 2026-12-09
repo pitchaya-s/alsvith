@@ -128,6 +128,34 @@ fn the_version_names_the_release_and_target_and_doctor_repeats_it() {
     );
 }
 
+#[test]
+fn reopening_options_apply_only_to_the_terminal_interface() {
+    let (fixture, server) = Fixture::new(Vec::new());
+    server.join().unwrap();
+    let refused = |arguments: &[&str]| {
+        let output = fixture.app().args(arguments).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+    for arguments in [
+        &["--continue", "doctor"][..],
+        &["-c", "sessions", "list"],
+        &[
+            "--resume",
+            "00000000-0000-4000-8000-000000000000",
+            "run",
+            "Hello.",
+        ],
+    ] {
+        let message = refused(arguments);
+        assert!(message.contains("alsvth run --resume SESSION"), "{message}");
+    }
+    let both = refused(&["--continue", "--resume"]);
+    assert!(both.contains("cannot be used with"), "{both}");
+    let piped = refused(&["--continue"]);
+    assert!(piped.contains("use `alsvth run` when piping"), "{piped}");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_reader_that_closes_the_pipe_ends_the_command_without_a_crash_report() {

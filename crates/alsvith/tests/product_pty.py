@@ -31,6 +31,7 @@ from terminal.goal_mcp import goal_mcp
 from terminal.goal_reports import goal_report_journeys
 from terminal.goal_verification import artifact_verification
 from terminal.goals import persistent_goals
+from terminal.launch import launch_journeys
 from terminal.layouts import responsive_layouts, welcome_layout
 from terminal.mcp import managed_connections, profile_connections
 from terminal.mcp_catalog import stdio_catalog_refresh
@@ -215,6 +216,7 @@ def main():
             composer_journeys(Path(temporary), server.server_port)
             window_journeys(Path(temporary), server.server_port)
             todo_journeys(Path(temporary), server.server_port)
+            launch_journeys(Path(temporary), server.server_port)
             managed_connections(Path(temporary), server.server_port)
             profile_connections(Path(temporary), server.server_port)
             stdio_connections(Path(temporary), server.server_port)

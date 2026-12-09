@@ -29,12 +29,28 @@ use crossterm::{
 };
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
+use uuid::Uuid;
 
 use controller::{Channels, Controller, TerminalAction};
 
-pub(crate) async fn run(engine: Engine, options: Options, ephemeral_key: bool) -> Result<()> {
+/// The conversation the interface shows first.
+pub(crate) enum Launch {
+    New,
+    /// The most recent conversation in the scope that the session list uses.
+    Latest,
+    Session(Uuid),
+    /// The session list, for the user to choose from.
+    Choose,
+}
+
+pub(crate) async fn run(
+    engine: Engine,
+    options: Options,
+    ephemeral_key: bool,
+    launch: Launch,
+) -> Result<()> {
     let mut terminal = open_terminal(engine.config.settings.ui.enhanced_keys)?;
-    let result = interact(&mut terminal, engine, options, ephemeral_key).await;
+    let result = interact(&mut terminal, engine, options, ephemeral_key, launch).await;
     restore_terminal(result)
 }
 
@@ -62,10 +78,12 @@ async fn interact(
     engine: Engine,
     options: Options,
     ephemeral_key: bool,
+    launch: Launch,
 ) -> Result<()> {
     let (settled, mut changes) = mpsc::unbounded_channel();
     let (stream, mut deltas) = mpsc::channel(128);
     let mut app = Controller::new(engine, options, ephemeral_key, Channels { settled, stream });
+    app.open_at_launch(launch).await?;
     let mut input = EventStream::new();
     let mut ticks = tokio::time::interval(Duration::from_millis(33));
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
