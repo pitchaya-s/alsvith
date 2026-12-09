@@ -37,6 +37,10 @@ For work with several steps, the model can keep a to-do list with the `todo_upda
 
 Set `ui.tools.todo_update = "collapsed"` to keep only the heading, and change the row marks under `ui.presentation.todo`. To turn the list off for a profile, set `profiles.NAME.tools = { exclude = { "todo_update" } }`. [Presentation settings](../configuration/presentation.md#user-messages-reasoning-and-feedback)
 
+## Paste long text
+
+A paste of more than ten lines appears in the draft as a placeholder such as `[Pasted text #1 +42 lines]`, so the draft stays readable. The model receives the full text in its place. Delete the placeholder to leave the paste out, or use `/edit` (Alt+E) to see and change the full text in your external editor. Set `ui.paste.collapse_lines` to change the threshold, or to `0` to insert every paste as it is, and `ui.paste.placeholder` to word the placeholder your way. [Terminal options](../configuration/terminal.md#terminal-options)
+
 ## Show the model a picture
 
 Attach a PNG, JPEG, GIF or WebP file from the workspace as you would a text file, with `@` and part of its name or with `/attach`. You can also drop the file on the terminal window: when a paste holds only the paths of pictures inside the workspace, Alsvith attaches them and names them in the draft instead of inserting the paths. The transcript lists the pictures under your message, such as `Picture screenshots/error.png`.

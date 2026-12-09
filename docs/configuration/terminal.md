@@ -127,6 +127,8 @@ Hooks can observe model start and retry, a requested review, a finished tool, or
 | `shell.command` | Optional executable and argument list | Choose the program that receives the command as its last argument. When omitted, run `$SHELL -c`, or `sh -c` without `SHELL`. On Windows, run `%COMSPEC% /C`, or `cmd /C`. |
 | `shell.pause` | Boolean, `true` | Wait for Enter after the command so that its output can be read. |
 | `paste.attach_extensions` | Up to 32 extensions of letters and digits without the dot, `{ "png", "jpg", "jpeg", "gif", "webp" }` | Attach the files a paste names, as a terminal pastes files dropped on it, when the paste holds only paths of such files inside the workspace. Matching ignores case. `{}` keeps every pasted path as text. |
+| `paste.collapse_lines` | 0–10000, `10` | Show a paste with more lines than this as a placeholder in the draft. The full text replaces the placeholder when the draft is sent or opened in the external editor. `0` inserts every paste as it is. |
+| `paste.placeholder` | 1 to 80 characters on one line that include `{number}`. Default `"[Pasted text #{number} +{lines} lines]"` | Name a collapsed paste. `{number}` counts the pastes in the draft and `{lines}` gives the paste's line count. |
 | `reading_width` | 40–240 columns or `alsvith.null`. Default `alsvith.null` | Cap the reading column or use the available width. The start screen has its own width. |
 | `composer_lines` | 2–12 rows, default 7 | Limit the expanded composer height. |
 | `picker.sort_by` | `"relevance"`, `"name"`, or `"source_order"`. Default `"relevance"` | Set picker ordering unless the invocation supplies its own sort. |

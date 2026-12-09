@@ -50,7 +50,10 @@ impl Controller {
             let session = self.session_mut();
             session.focus = Focus::Editor;
             if !self.attach_dropped(&clean) {
-                self.session_mut().editor.insert(&clean);
+                let session = self.session_mut();
+                let settings = &session.engine.config.settings.ui.paste;
+                let (lines, placeholder) = (settings.collapse_lines, settings.placeholder.clone());
+                session.editor.paste(&clean, lines.into(), &placeholder);
             }
             self.sync_suggestions();
         }

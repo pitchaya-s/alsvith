@@ -11,6 +11,12 @@ struct Revision {
     cursor: usize,
 }
 
+/// Pasted text that the draft shows as a placeholder until it is sent.
+struct Paste {
+    placeholder: String,
+    text: String,
+}
+
 #[derive(Default)]
 pub(super) struct Editor {
     value: Revision,
@@ -18,6 +24,7 @@ pub(super) struct Editor {
     redo: VecDeque<Revision>,
     history: Vec<String>,
     recall: Option<(usize, Revision)>,
+    pastes: Vec<Paste>,
     pub normal: bool,
 }
 
@@ -31,11 +38,58 @@ impl Editor {
         &self.value.text
     }
 
+    /// Empties the draft and returns it with each placeholder replaced by its pasted text.
     pub(super) fn take(&mut self) -> String {
+        let text = self.expanded();
         self.undo.clear();
         self.redo.clear();
         self.recall = None;
-        std::mem::take(&mut self.value).text
+        self.pastes.clear();
+        self.value = Revision::default();
+        text
+    }
+
+    /// The draft with each placeholder still in it replaced by the text it stands for.
+    pub(super) fn expanded(&self) -> String {
+        let draft = &self.value.text;
+        let mut found: Vec<_> = self
+            .pastes
+            .iter()
+            .filter_map(|paste| draft.find(&paste.placeholder).map(|at| (at, paste)))
+            .collect();
+        found.sort_by_key(|(at, _)| *at);
+        let mut text = String::with_capacity(draft.len());
+        let mut done = 0;
+        for (at, paste) in found {
+            if at < done {
+                continue;
+            }
+            text.push_str(&draft[done..at]);
+            text.push_str(&paste.text);
+            done = at + paste.placeholder.len();
+        }
+        text.push_str(&draft[done..]);
+        text
+    }
+
+    /// Inserts pasted text, or a placeholder for it when it has more than `collapse_lines`
+    /// lines. `template` names the placeholder with `{number}` and `{lines}`.
+    pub(super) fn paste(&mut self, text: &str, collapse_lines: usize, template: &str) {
+        let lines = text.lines().count();
+        let room = LIMIT.saturating_sub(self.expanded().len());
+        if collapse_lines == 0 || lines <= collapse_lines || text.len() > room {
+            self.insert(text);
+            return;
+        }
+        let number = self.pastes.len() + 1;
+        let placeholder = template
+            .replace("{number}", &number.to_string())
+            .replace("{lines}", &lines.to_string());
+        self.pastes.push(Paste {
+            placeholder: placeholder.clone(),
+            text: text.to_owned(),
+        });
+        self.insert(&placeholder);
     }
 
     pub(super) fn set(&mut self, text: String) {
@@ -386,6 +440,49 @@ fn boundary_at_or_after(value: &str, at: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const TEMPLATE: &str = "[Pasted text #{number} +{lines} lines]";
+
+    #[test]
+    fn a_long_paste_shows_as_a_placeholder_and_is_sent_in_full() {
+        let mut edit = Editor::default();
+        let long = "line\n".repeat(12);
+        edit.insert("Compare ");
+        edit.paste(&long, 10, TEMPLATE);
+        edit.insert(" with ");
+        edit.paste("short\npaste", 10, TEMPLATE);
+        edit.insert(" and ");
+        edit.paste(&"other\n".repeat(11), 10, TEMPLATE);
+        assert_eq!(
+            edit.text(),
+            "Compare [Pasted text #1 +12 lines] with short\npaste and [Pasted text #2 +11 lines]"
+        );
+        let sent = edit.take();
+        assert_eq!(
+            sent,
+            format!(
+                "Compare {long} with short\npaste and {}",
+                "other\n".repeat(11)
+            )
+        );
+        assert_eq!(edit.text(), "");
+        assert_eq!(edit.expanded(), "");
+    }
+
+    #[test]
+    fn a_deleted_placeholder_drops_its_text_and_collapsing_can_be_turned_off() {
+        let mut edit = Editor::default();
+        edit.paste(&"x\n".repeat(20), 10, TEMPLATE);
+        edit.delete_to_line_start();
+        edit.insert("typed");
+        assert_eq!(edit.take(), "typed");
+        edit.paste(&"x\n".repeat(20), 0, TEMPLATE);
+        assert_eq!(edit.text(), "x\n".repeat(20));
+        edit.take();
+        edit.paste("a\nb\nc", 2, "<{lines} lines>");
+        assert_eq!(edit.text(), "<3 lines>");
+        assert_eq!(edit.expanded(), "a\nb\nc");
+    }
 
     #[test]
     fn edits_complete_graphemes_in_the_middle() {

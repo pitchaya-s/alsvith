@@ -1892,6 +1892,8 @@ return {
         "gif",
         "webp",
       },
+      ["collapse_lines"] = 10,
+      ["placeholder"] = "[Pasted text #{number} +{lines} lines]",
     },
     ["picker"] = {
       ["name_share"] = 60,

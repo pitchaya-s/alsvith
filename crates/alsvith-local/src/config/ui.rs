@@ -118,6 +118,12 @@ pub struct PasteSettings {
     /// File name extensions that are attached when a paste names only such files in the
     /// workspace, as a terminal does when files are dropped on it. Empty turns this off.
     pub attach_extensions: Vec<String>,
+    /// A paste with more lines than this shows as a placeholder until it is sent. 0 turns
+    /// placeholders off.
+    pub collapse_lines: u16,
+    /// The placeholder, with `{number}` for the paste's number in the draft and `{lines}` for
+    /// its line count.
+    pub placeholder: String,
 }
 
 impl Default for PasteSettings {
@@ -126,6 +132,8 @@ impl Default for PasteSettings {
             attach_extensions: ["png", "jpg", "jpeg", "gif", "webp"]
                 .map(String::from)
                 .into(),
+            collapse_lines: 10,
+            placeholder: "[Pasted text #{number} +{lines} lines]".into(),
         }
     }
 }
@@ -139,6 +147,16 @@ impl PasteSettings {
                         && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
                 }),
             "ui.paste.attach_extensions takes up to 32 extensions of letters and digits without the dot"
+        );
+        anyhow::ensure!(
+            self.collapse_lines <= 10_000,
+            "ui.paste.collapse_lines must be at most 10000"
+        );
+        anyhow::ensure!(
+            (1..=80).contains(&self.placeholder.chars().count())
+                && self.placeholder.contains("{number}")
+                && !self.placeholder.chars().any(char::is_control),
+            "ui.paste.placeholder needs 1 to 80 characters on one line, including {{number}}"
         );
         Ok(())
     }
@@ -397,13 +415,38 @@ mod tests {
         assert!(!shipped.attaches(Path::new("/work/png")));
         let off = PasteSettings {
             attach_extensions: Vec::new(),
+            ..PasteSettings::default()
         };
         assert!(off.validate().is_ok() && !off.attaches(Path::new("/work/chart.png")));
         for extensions in [vec![".png"], vec![""], vec!["tar.gz"], vec!["x"; 33]] {
             let settings = PasteSettings {
                 attach_extensions: extensions.iter().map(|e| (*e).to_owned()).collect(),
+                ..PasteSettings::default()
             };
             assert!(settings.validate().is_err(), "{extensions:?}");
+        }
+    }
+
+    #[test]
+    fn a_paste_placeholder_names_its_number_on_one_short_line() {
+        let with = |placeholder: &str, collapse_lines| PasteSettings {
+            placeholder: placeholder.into(),
+            collapse_lines,
+            ..PasteSettings::default()
+        };
+        assert!(with("<paste {number}>", 0).validate().is_ok());
+        assert!(with("{number}: {lines} lines", 10_000).validate().is_ok());
+        for (placeholder, lines) in [
+            ("[Pasted {lines} lines]", 10),
+            ("", 10),
+            ("{number}\n", 10),
+            (&"{number}".repeat(11), 10),
+            ("{number}", 10_001),
+        ] {
+            assert!(
+                with(placeholder, lines).validate().is_err(),
+                "{placeholder:?}"
+            );
         }
     }
 }

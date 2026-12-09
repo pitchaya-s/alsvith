@@ -187,7 +187,7 @@ impl Controller {
             "editor.external" => {
                 let session = self.session();
                 self.terminal_action = Some(TerminalAction::Edit {
-                    text: session.editor.text().to_owned(),
+                    text: session.editor.expanded(),
                     command: session.engine.config.settings.ui.editor.clone(),
                     target: EditorTarget::Draft,
                 });
@@ -262,7 +262,7 @@ impl Controller {
                 {
                     return self.slash(name, "");
                 }
-                let argument = self.session().editor.text().to_owned();
+                let argument = self.session().editor.expanded();
                 match self.session().engine.command(name, &argument) {
                     Ok(command) => {
                         self.session_mut().editor.take();
