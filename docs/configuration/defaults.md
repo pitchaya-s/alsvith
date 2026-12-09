@@ -156,6 +156,7 @@ return {
       ["after_tool"] = alsvith.array({}),
       ["before_finish"] = alsvith.array({}),
       ["before_tool"] = alsvith.array({}),
+      ["before_turn"] = alsvith.array({}),
       ["finish_attempts"] = 3,
     },
     ["concurrent_turns"] = 4,

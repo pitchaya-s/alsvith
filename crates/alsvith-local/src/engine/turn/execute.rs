@@ -106,6 +106,13 @@ impl Engine {
         let memory = self.relevant_memory(&prompt).await?;
         let artifact_inputs = goal.as_ref().is_some_and(|goal| goal.artifact_inputs);
         let mut images = Vec::new();
+        if recovered.is_none() {
+            let context = self
+                .toolbox
+                .turn_context(&prompt, signals.cancel.clone())
+                .await?;
+            prompt.push_str(&context);
+        }
         if recovered.is_none()
             && (!attachments.is_empty() || !pictures.is_empty() || artifact_inputs)
         {

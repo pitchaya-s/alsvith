@@ -46,7 +46,7 @@ pub use actions::{
     ActionArgs, AgentScope, ConversationList, Direction, PickerPlacement, PickerSort, TaskChildren,
 };
 pub use agent::{Agent, MemoryPolicy};
-pub use checks::{CheckCommand, CheckTrigger, Checks, FinishCheck, ToolCheck};
+pub use checks::{CheckCommand, CheckTrigger, Checks, FinishCheck, ToolCheck, TurnCheck};
 pub use context::{ContextPolicy, ContextSource};
 pub use delegation::DelegationPolicy;
 pub use diff::SettingChange;

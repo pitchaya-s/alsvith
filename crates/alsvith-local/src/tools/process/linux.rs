@@ -379,6 +379,11 @@ impl std::fmt::Display for Streams {
 }
 
 impl Streams {
+    /// What the command wrote to standard output.
+    pub(super) fn stdout(&self) -> &str {
+        &self.stdout
+    }
+
     /// The output without a heading for a stream that stayed empty.
     pub(super) fn written(&self) -> String {
         let mut text = String::new();

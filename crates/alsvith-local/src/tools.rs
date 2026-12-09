@@ -208,6 +208,21 @@ impl Toolbox {
         }
     }
 
+    /// Run the commands configured before each turn and return what they add to the prompt.
+    /// Turns without a workspace run none. An error refuses the turn.
+    pub(crate) async fn turn_context(
+        &self,
+        prompt: &str,
+        cancel: CancellationToken,
+    ) -> Result<String> {
+        if self.workspace.is_none() {
+            return Ok(String::new());
+        }
+        self.checks
+            .turn_context(self.check_runner(), prompt, cancel)
+            .await
+    }
+
     /// Follow `action` with the commands configured for its tool. Planning turns and turns
     /// without a workspace run none.
     fn attend(&self, call: &Call, action: Box<dyn Action>) -> PreparedTool {

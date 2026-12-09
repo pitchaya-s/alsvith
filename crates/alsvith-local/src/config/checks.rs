@@ -15,6 +15,9 @@ const MAX_ATTEMPTS: u32 = 10;
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Checks {
+    /// Commands run before each turn. What they print reaches the model with the prompt, and
+    /// one that fails refuses the turn.
+    pub before_turn: Vec<TurnCheck>,
     /// Commands run before a listed tool's call. One that fails refuses the call.
     pub before_tool: Vec<ToolCheck>,
     /// Commands run after a listed tool completes. The model reads their output.
@@ -28,6 +31,7 @@ pub struct Checks {
 impl Default for Checks {
     fn default() -> Self {
         Self {
+            before_turn: Vec::new(),
             before_tool: Vec::new(),
             after_tool: Vec::new(),
             before_finish: Vec::new(),
@@ -53,6 +57,23 @@ pub struct ToolCheck {
     pub name: String,
     /// Tool names whose calls start this command. `*` names every tool.
     pub tools: Vec<String>,
+    pub argv: Vec<String>,
+    /// A workspace folder to start in. Unset starts in the workspace folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    /// Unset follows `execution.process.timeout_seconds`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_seconds: Option<u32>,
+    /// Profiles this command applies to. Empty applies it to every profile.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profiles: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TurnCheck {
+    /// A short label shown to the model beside the command's output.
+    pub name: String,
     pub argv: Vec<String>,
     /// A workspace folder to start in. Unset starts in the workspace folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -110,6 +131,7 @@ macro_rules! command {
         }
     };
 }
+command!(TurnCheck);
 command!(ToolCheck);
 command!(FinishCheck);
 
@@ -122,7 +144,10 @@ impl ToolCheck {
 
 impl Checks {
     pub fn is_empty(&self) -> bool {
-        self.before_tool.is_empty() && self.after_tool.is_empty() && self.before_finish.is_empty()
+        self.before_turn.is_empty()
+            && self.before_tool.is_empty()
+            && self.after_tool.is_empty()
+            && self.before_finish.is_empty()
     }
 
     /// The commands that apply to `profile`.
@@ -137,6 +162,12 @@ impl Checks {
                 .collect()
         };
         Self {
+            before_turn: self
+                .before_turn
+                .iter()
+                .filter(|check| applies(check.command()))
+                .cloned()
+                .collect(),
             before_tool: tool_checks(&self.before_tool),
             after_tool: tool_checks(&self.after_tool),
             before_finish: self
@@ -156,11 +187,15 @@ impl Checks {
         );
         for (field, commands) in [
             (
-                "before_tool",
-                self.before_tool
+                "before_turn",
+                self.before_turn
                     .iter()
-                    .map(ToolCheck::command)
+                    .map(TurnCheck::command)
                     .collect::<Vec<_>>(),
+            ),
+            (
+                "before_tool",
+                self.before_tool.iter().map(ToolCheck::command).collect(),
             ),
             (
                 "after_tool",

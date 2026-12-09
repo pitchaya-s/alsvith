@@ -125,7 +125,10 @@ pub(crate) struct CommandReport {
     pub passed: bool,
     /// The exit status, or why the command was stopped.
     pub status: String,
+    /// Both streams, each under a heading.
     pub output: String,
+    /// Standard output alone.
+    pub stdout: String,
 }
 
 /// Run a configured command in the workspace folder, inside the workspace sandbox.
@@ -168,11 +171,13 @@ pub(crate) async fn run_unattended(
                 passed: status.success(),
                 status: status.to_string(),
                 output: streams.written(),
+                stdout: streams.stdout().to_owned(),
             }),
             linux::Ended::Stopped(reason, streams) => Ok(CommandReport {
                 passed: false,
                 status: reason,
                 output: streams.written(),
+                stdout: streams.stdout().to_owned(),
             }),
             linux::Ended::NotStarted(reason) | linux::Ended::Unconfirmed(reason) => {
                 anyhow::bail!(reason)

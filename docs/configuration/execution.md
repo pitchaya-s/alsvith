@@ -90,13 +90,16 @@ Keep `.git` protected unless you want commands to commit. A command that can wri
 
 ## Check the work with your own commands
 
-`execution.checks` names commands that Alsvith runs by itself. A command listed under `before_tool` runs before each call of its tools and can refuse the call: when it exits with an error, the call does not run, and the model receives the command's output as the reason. A command listed under `after_tool` runs each time one of its tools completes, and the model reads its output with the tool result. A command listed under `before_finish` runs when the model gives its answer. When it exits with an error, the model receives the output and keeps working.
+`execution.checks` names commands that Alsvith runs by itself. A command listed under `before_turn` runs when a turn starts, before the first request to the model. What it prints reaches the model with your prompt, and when it exits with an error, the turn is refused. A command listed under `before_tool` runs before each call of its tools and can refuse the call: when it exits with an error, the call does not run, and the model receives the command's output as the reason. A command listed under `after_tool` runs each time one of its tools completes, and the model reads its output with the tool result. A command listed under `before_finish` runs when the model gives its answer. When it exits with an error, the model receives the output and keeps working.
 
 ```lua
 return {
   execution = {
     process = { mode = "workspace", path = { "~/.cargo/bin" }, read = { "~/.cargo", "~/.rustup" } },
     checks = {
+      before_turn = {
+        { name = "ticket", argv = { "sh", "-c", "git log -1 --format=%s" } },
+      },
       before_tool = {
         { name = "guard", tools = { "process_run" }, argv = { "./scripts/allow-command" } },
       },
@@ -112,12 +115,15 @@ return {
 }
 ```
 
-With this configuration `scripts/allow-command` decides whether each command the model asks for may run, every edit is formatted, and a turn that changed files ends only after the tests pass.
+With this configuration the model sees the last commit's subject with each prompt, `scripts/allow-command` decides whether each command the model asks for may run, every edit is formatted, and a turn that changed files ends only after the tests pass.
 
-A `before_tool` or `after_tool` command finds the tool's name in the `ALSVITH_TOOL` variable and the call's arguments as JSON in `ALSVITH_TOOL_ARGUMENTS`. A before-tool command runs after the call is approved, right before it takes effect, and the commands run in their listed order until one refuses. A before-tool command that cannot start refuses the call too, and so does every before-tool command when the call's arguments are longer than 64 KiB, since the command could not see what the call would do. An after-tool command for such a call runs without `ALSVITH_TOOL_ARGUMENTS`. Each command starts in the workspace folder, inside the sandbox that `execution.process` describes, and can change workspace files. These commands come from your configuration, so they start without a review under any policy. Planning turns, turns without a workspace, and delegated agents run none of them. A delegated task counts as a change for the parent turn's finish checks.
+A `before_turn` command finds the prompt you typed in the `ALSVITH_PROMPT` variable. Its standard output follows the prompt as context from the check, read as untrusted data, and its standard error is left out. The output of all before-turn commands together is cut at 32 KiB. The transcript shows only the words you typed. When a command exits with an error or cannot start, the turn ends before any request with the command's output as the reason, and `run` exits with status 4. A prompt longer than 64 KiB is refused by every before-turn command. A profile whose policy cannot run commands refuses every turn while a before-turn command applies to it, so name the profiles a command is for with `profiles`.
+
+A `before_tool` or `after_tool` command finds the tool's name in the `ALSVITH_TOOL` variable and the call's arguments as JSON in `ALSVITH_TOOL_ARGUMENTS`. A before-tool command runs after the call is approved, right before it takes effect, and the commands run in their listed order until one refuses. A before-tool command that cannot start refuses the call too, and so does every before-tool command when the call's arguments are longer than 64 KiB, since the command could not see what the call would do. An after-tool command for such a call runs without `ALSVITH_TOOL_ARGUMENTS`. Each command starts in the workspace folder, inside the sandbox that `execution.process` describes, and can change workspace files. These commands come from your configuration, so they start without a review under any policy. Planning turns run only the before-turn commands. Turns without a workspace and delegated agents run none of them. A delegated task counts as a change for the parent turn's finish checks.
 
 | Key under `execution.checks` | Default | Effect |
 | --- | --- | --- |
+| `before_turn` | Empty | Up to 16 commands that run in order when a turn starts. What they print reaches the model with the prompt. The first that fails refuses the turn. |
 | `before_tool` | Empty | Up to 16 commands that run before a call of one of their tools. The first that fails refuses the call. |
 | `after_tool` | Empty | Up to 16 commands that follow a completed tool call. |
 | `before_finish` | Empty | Up to 16 commands that run in order when the model answers. The first that fails sends the model back. |
