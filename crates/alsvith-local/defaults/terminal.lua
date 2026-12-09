@@ -45,7 +45,13 @@ return {
     reading_width = alsvith.null,
     composer_lines = 7,
     picker = { sort_by = "relevance", placement = "fullscreen", name_share = 60, show_keys = true },
-    shell = { enabled = true, prefix = "!", pause = true },
+    shell = {
+      enabled = true,
+      prefix = "!",
+      pause = true,
+      share = false,
+      share_placeholder = "[Output of {command} +{lines} lines]",
+    },
     paste = {
       attach_extensions = { "png", "jpg", "jpeg", "gif", "webp" },
       collapse_lines = 10,

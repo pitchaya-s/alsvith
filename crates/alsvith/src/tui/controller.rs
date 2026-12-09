@@ -185,6 +185,8 @@ pub(super) enum TerminalAction {
         argv: Vec<String>,
         directory: Option<PathBuf>,
         pause: bool,
+        /// Capture the output for the draft.
+        share: bool,
     },
     ConnectProvider {
         config: Arc<LoadedConfig>,
@@ -343,15 +345,39 @@ impl Controller {
                 argv: shell::argv(settings),
                 directory: engine.workspace.as_ref().map(PathBuf::from),
                 pause: settings.pause,
+                share: settings.share,
             });
         }
     }
 
-    pub(super) fn finish_shell(&mut self, outcome: Result<std::process::ExitStatus>) {
-        self.set_notice(match outcome {
-            Ok(status) => shell::describe(status),
-            Err(error) => safe_text(&format!("{error:#}")),
-        });
+    pub(super) fn finish_shell(&mut self, command: &str, outcome: Result<shell::Finished>) {
+        let finished = match outcome {
+            Ok(finished) => finished,
+            Err(error) => return self.set_notice(safe_text(&format!("{error:#}"))),
+        };
+        let described = shell::describe(finished.status);
+        let Some(output) = finished.output else {
+            return self.set_notice(described);
+        };
+        if output.trim().is_empty() {
+            return self.set_notice(format!("{described} without output"));
+        }
+        let template = self
+            .session()
+            .engine
+            .config
+            .settings
+            .ui
+            .shell
+            .share_placeholder
+            .clone();
+        let (placeholder, text) = shell::shared(command, &output, finished.status, &template);
+        let editor = &mut self.session_mut().editor;
+        if !editor.text().is_empty() && !editor.text().ends_with(char::is_whitespace) {
+            editor.insert(" ");
+        }
+        editor.insert_block(placeholder, text);
+        self.set_notice(format!("{described}. Its output is in the draft"));
     }
 
     fn session(&self) -> &Session {

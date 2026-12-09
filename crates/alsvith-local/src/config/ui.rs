@@ -74,6 +74,12 @@ pub struct ShellEscape {
     pub command: Option<Vec<String>>,
     /// Wait for Enter after the command so that its output can be read.
     pub pause: bool,
+    /// Put the command's output in the draft, behind a placeholder, so that the next turn
+    /// shows it to the model. The command then writes to a pipe rather than the terminal.
+    pub share: bool,
+    /// The placeholder for shared output, with `{command}` for the command and `{lines}` for
+    /// the output's line count.
+    pub share_placeholder: String,
 }
 
 impl Default for ShellEscape {
@@ -83,6 +89,8 @@ impl Default for ShellEscape {
             prefix: "!".into(),
             command: None,
             pause: true,
+            share: false,
+            share_placeholder: "[Output of {command} +{lines} lines]".into(),
         }
     }
 }
@@ -106,6 +114,11 @@ impl ShellEscape {
                         .all(|part| part.len() <= 4096 && !part.chars().any(char::is_control))
             }),
             "ui.shell.command requires a bounded executable and arguments"
+        );
+        anyhow::ensure!(
+            (1..=80).contains(&self.share_placeholder.chars().count())
+                && !self.share_placeholder.chars().any(char::is_control),
+            "ui.shell.share_placeholder needs 1 to 80 characters on one line"
         );
         Ok(())
     }

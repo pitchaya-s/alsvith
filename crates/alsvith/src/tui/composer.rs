@@ -85,11 +85,39 @@ impl Editor {
         let placeholder = template
             .replace("{number}", &number.to_string())
             .replace("{lines}", &lines.to_string());
+        self.insert_block(placeholder, text.to_owned());
+    }
+
+    /// Inserts `placeholder`, which stands for `text` until the draft is sent. A placeholder
+    /// that is already in the draft gets a number, so that each one stands for its own text.
+    /// Text that does not fit in the draft is inserted as it is, where the draft's limit cuts
+    /// it.
+    pub(super) fn insert_block(&mut self, placeholder: String, text: String) {
+        if text.len() > LIMIT.saturating_sub(self.expanded().len()) {
+            self.insert(&text);
+            return;
+        }
+        let taken = |candidate: &str| {
+            self.value.text.contains(candidate)
+                || self
+                    .pastes
+                    .iter()
+                    .any(|paste| paste.placeholder == candidate)
+        };
+        let mut unique = placeholder.clone();
+        let mut copy = 1;
+        while taken(&unique) {
+            copy += 1;
+            unique = match placeholder.strip_suffix(']') {
+                Some(open) => format!("{open} #{copy}]"),
+                None => format!("{placeholder} #{copy}"),
+            };
+        }
         self.pastes.push(Paste {
-            placeholder: placeholder.clone(),
-            text: text.to_owned(),
+            placeholder: unique.clone(),
+            text,
         });
-        self.insert(&placeholder);
+        self.insert(&unique);
     }
 
     pub(super) fn set(&mut self, text: String) {
@@ -468,6 +496,22 @@ mod tests {
         );
         assert_eq!(edit.text(), "");
         assert_eq!(edit.expanded(), "");
+    }
+
+    #[test]
+    fn a_repeated_placeholder_gets_a_number_and_keeps_its_own_text() {
+        let mut edit = Editor::default();
+        edit.insert_block("[Output of make +1 lines]".into(), "first\n".into());
+        edit.insert(" ");
+        edit.insert_block("[Output of make +1 lines]".into(), "second\n".into());
+        edit.insert(" ");
+        edit.insert_block("<make>".into(), "third\n".into());
+        edit.insert_block("<make>".into(), "fourth\n".into());
+        assert_eq!(
+            edit.text(),
+            "[Output of make +1 lines] [Output of make +1 lines #2] <make><make> #2"
+        );
+        assert_eq!(edit.take(), "first\n second\n third\nfourth\n");
     }
 
     #[test]

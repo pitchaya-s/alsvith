@@ -2290,6 +2290,8 @@ return {
       ["enabled"] = true,
       ["pause"] = true,
       ["prefix"] = "!",
+      ["share"] = false,
+      ["share_placeholder"] = "[Output of {command} +{lines} lines]",
     },
     ["status"] = {
       ["center"] = {

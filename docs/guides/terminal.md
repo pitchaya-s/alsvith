@@ -55,6 +55,8 @@ Start a draft with `!` to run the rest of it in your shell, as in `!git status`.
 
 The command runs as you, with the environment Alsvith was started with, in the workspace folder or, without a workspace, the folder Alsvith started in. The sandbox and the approval policy apply to the model's tools and not to a command you type. Its output stays on your screen and is not sent to the model.
 
+To show the model what a command printed, set `ui.shell.share = true`. The output then appears in the draft as a placeholder such as `[Output of cargo test +40 lines]`, and the next turn you send includes it with the command and how it ended. Delete the placeholder to keep the output to yourself. A shared command writes to a pipe rather than the terminal, so programs that color or page their output for a terminal may print plainly. Alsvith keeps the last 32 KiB of the output and returns two seconds after the command ends, even when a process the command started in the background still holds the output open.
+
 Set `ui.shell.prefix` to mark commands another way, `ui.shell.command` to choose the shell, `ui.shell.pause = false` to return without waiting for Enter, and `ui.shell.enabled = false` to turn the commands off. [Terminal options](../configuration/terminal.md#terminal-options)
 
 ## Leave the terminal while a turn runs

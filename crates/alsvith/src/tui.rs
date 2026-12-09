@@ -138,15 +138,15 @@ async fn interact(
                             dimensions = terminal.size()?;
                             app.finish_external_edit(target, edited);
                         }
-                        Some(TerminalAction::Shell { command, argv, directory, pause }) => {
+                        Some(TerminalAction::Shell { command, argv, directory, pause, share }) => {
                             drop(input);
                             let keys = app.enhanced_keys();
-                            let run = shell::run(&argv, &command, directory.as_deref(), pause);
+                            let run = shell::run(&argv, &command, directory.as_deref(), pause, share);
                             let outcome = handoff::lend(terminal, keys, "the command", run).await?;
                             mouse = false;
                             input = EventStream::new();
                             dimensions = terminal.size()?;
-                            app.finish_shell(outcome);
+                            app.finish_shell(&command, outcome);
                         }
                         Some(TerminalAction::ConnectProvider { config, data }) => {
                             if mouse {

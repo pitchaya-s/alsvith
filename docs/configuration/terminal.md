@@ -126,6 +126,8 @@ Hooks can observe model start and retry, a requested review, a finished tool, or
 | `shell.prefix` | Text of 1 to 8 bytes that starts with neither a space, `/` nor `@`. Default `"!"` | Mark a draft as a command. |
 | `shell.command` | Optional executable and argument list | Choose the program that receives the command as its last argument. When omitted, run `$SHELL -c`, or `sh -c` without `SHELL`. On Windows, run `%COMSPEC% /C`, or `cmd /C`. |
 | `shell.pause` | Boolean, `true` | Wait for Enter after the command so that its output can be read. |
+| `shell.share` | Boolean, `false` | Put the command's output in the draft behind a placeholder, so that the next turn shows it to the model. |
+| `shell.share_placeholder` | 1 to 80 characters on one line. Default `"[Output of {command} +{lines} lines]"` | Name shared output. `{command}` gives the command's first 40 characters and `{lines}` the output's line count. |
 | `paste.attach_extensions` | Up to 32 extensions of letters and digits without the dot, `{ "png", "jpg", "jpeg", "gif", "webp" }` | Attach the files a paste names, as a terminal pastes files dropped on it, when the paste holds only paths of such files inside the workspace. Matching ignores case. `{}` keeps every pasted path as text. |
 | `paste.collapse_lines` | 0–10000, `10` | Show a paste with more lines than this as a placeholder in the draft. The full text replaces the placeholder when the draft is sent or opened in the external editor. `0` inserts every paste as it is. |
 | `paste.placeholder` | 1 to 80 characters on one line that include `{number}`. Default `"[Pasted text #{number} +{lines} lines]"` | Name a collapsed paste. `{number}` counts the pastes in the draft and `{lines}` gives the paste's line count. |
