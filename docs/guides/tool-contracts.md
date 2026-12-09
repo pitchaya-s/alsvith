@@ -32,6 +32,59 @@ Effect `agent_delegation`.
 }
 ```
 
+## `code_lookup`
+
+Ask a language server about code in a workspace file: where a name is defined or implemented, where it is used (references), its type and documentation (hover), the file's symbols, project symbols matching a query, or the file's errors and warnings (diagnostics). Name the line and the symbol on it to ask about a place. Lines count from 1.
+
+Effect `workspace_read`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "column": {
+      "description": "where on the line, when symbol is not given",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "line": {
+      "description": "for definition, implementation, references and hover",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "operation": {
+      "enum": [
+        "definition",
+        "implementation",
+        "references",
+        "hover",
+        "symbols",
+        "workspace_symbols",
+        "diagnostics"
+      ],
+      "type": "string"
+    },
+    "path": {
+      "description": "workspace-relative file. For workspace_symbols, any file in the language to search",
+      "type": "string"
+    },
+    "query": {
+      "description": "the name to search for with workspace_symbols",
+      "type": "string"
+    },
+    "symbol": {
+      "description": "the name on that line to ask about",
+      "type": "string"
+    }
+  },
+  "required": [
+    "operation",
+    "path"
+  ],
+  "type": "object"
+}
+```
+
 ## `files_edit`
 
 Propose creating or replacing one UTF-8 file. The user reviews the exact diff.

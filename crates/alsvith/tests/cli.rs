@@ -16,6 +16,9 @@ mod agents;
 #[cfg(target_os = "linux")]
 #[path = "cli/checks.rs"]
 mod checks;
+#[cfg(unix)]
+#[path = "cli/code.rs"]
+mod code;
 #[path = "cli/compaction.rs"]
 mod compaction;
 #[path = "cli/config.rs"]

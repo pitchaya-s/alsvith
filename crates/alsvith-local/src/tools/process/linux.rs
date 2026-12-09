@@ -525,6 +525,86 @@ fn mount_configured<'a>(
     shared
 }
 
+/// A language server in the sandbox: it reads the workspace, changes only the `writable`
+/// folders in it, and has no network. Programs, folders and variables come from
+/// `execution.process`, as for workspace commands.
+pub(crate) fn language_server(
+    root: &Path,
+    argv: &[String],
+    writable: &[String],
+    variables: &std::collections::BTreeMap<String, String>,
+    settings: &ProcessSettings,
+) -> Result<Command> {
+    let root = root
+        .canonicalize()
+        .context("resolve the workspace folder")?;
+    let home = std::env::home_dir().filter(|home| home.is_absolute());
+    ensure!(
+        root.parent().is_some()
+            && !home.as_ref().is_some_and(|home| home.starts_with(&root))
+            && SYSTEM_ROOTS.iter().all(|system| {
+                !root.starts_with(system) && !Path::new(system).starts_with(&root)
+            }),
+        "language servers cannot run contained in a workspace that contains the home directory or system folders"
+    );
+    let search: Vec<PathBuf> = settings
+        .path
+        .iter()
+        .filter_map(|path| host_path(path))
+        .chain(SYSTEM_PATH.map(PathBuf::from))
+        .collect();
+    let executable = program(&root, &root, &argv[0], &search)?;
+
+    let mut command = confined(false);
+    mount_system(&mut command, false, home.as_deref());
+    for path in settings.path.iter().chain(&settings.read) {
+        if let Some(host) = host_path(path) {
+            command.arg("--ro-bind-try").arg(&host).arg(&host);
+        }
+    }
+    for path in &settings.write {
+        if let Some(host) = host_path(path) {
+            command.arg("--bind-try").arg(&host).arg(&host);
+        }
+    }
+    command.arg("--ro-bind").arg(&root).arg(&root);
+    for path in writable {
+        let folder = root.join(path);
+        fs::create_dir_all(&folder)
+            .with_context(|| format!("create the writable folder {path:?} in the workspace"))?;
+        let folder = inside(&root, &root, path)?;
+        command.arg("--bind").arg(&folder).arg(&folder);
+    }
+    for path in &settings.hide {
+        let Ok(target) = inside(&root, &root, path) else {
+            continue;
+        };
+        if target.is_dir() {
+            command.arg("--tmpfs").arg(&target);
+            command.arg("--remount-ro").arg(&target);
+        } else {
+            command.args(["--ro-bind", "/dev/null"]).arg(&target);
+        }
+    }
+    command.args(["--remount-ro", "/", "--chdir"]).arg(&root);
+    let mut environment = environment(home.as_deref(), &search, settings);
+    environment.extend(variables.clone());
+    for (name, value) in environment {
+        command.args(["--setenv", &name, &value]);
+    }
+    command.args([
+        "--",
+        "/usr/bin/prlimit",
+        "--nofile=4096:4096",
+        "--nproc=4096:4096",
+        "--core=0:0",
+        "--",
+    ]);
+    command.arg(&executable).args(&argv[1..]);
+    command.stdin(Stdio::piped());
+    Ok(command)
+}
+
 /// The variables a workspace command starts with. Configured values replace the fixed ones.
 fn environment(
     home: Option<&Path>,

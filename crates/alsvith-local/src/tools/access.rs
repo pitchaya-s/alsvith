@@ -63,6 +63,7 @@ pub enum ToolBlock {
     Admission,
     Unconfigured,
     BackgroundOff,
+    NoLanguageServer,
 }
 
 impl ToolBlock {
@@ -82,6 +83,7 @@ impl ToolBlock {
             Self::CatalogChanged => "the MCP tool catalog changed",
             Self::Admission => "outside this request's admitted tool selection",
             Self::Unconfigured => "set web_search.provider to choose a search service",
+            Self::NoLanguageServer => "add a server under language_servers to look up code",
             Self::BackgroundOff => {
                 "set execution.process.background.max_processes to start background processes"
             }
@@ -214,6 +216,9 @@ impl Toolbox {
         }
         if name == super::search::SEARCH_TOOL && self.search.is_none() {
             return Err(ToolBlock::Unconfigured);
+        }
+        if name == super::code::CODE_TOOL && self.language_servers.is_none() {
+            return Err(ToolBlock::NoLanguageServer);
         }
         if !tool_selected(self.exposed.as_ref(), name) {
             return Err(ToolBlock::ToolList);

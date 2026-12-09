@@ -26,6 +26,54 @@ Use exact model-facing tool names. Run `alsvth tools list --all` for the names a
 
 A search is a `public_fetch` effect, so the policy's `public_fetch` rule and `tool_rules.web_search` decide whether it needs approval. A search follows no redirects, uses no proxy and keeps no cookies, and only titles, links and snippets reach the model. [Approval policies](policies.md)
 
+## Look up code with language servers
+
+`language_servers` names the language servers behind the `code_lookup` tool. The model asks one where a name is defined or implemented, where it is used, what hovering over it shows, which symbols a file or the project has, and what errors and warnings a file has. The tool stays unavailable until a server is configured. Alsvith starts each server the first time the model asks about a file it reads, and stops it when the conversation closes or its settings are reloaded.
+
+```lua
+return {
+  execution = {
+    process = {
+      path = { "~/.cargo/bin" },
+      read = { "~/.cargo", "~/.rustup" },
+    },
+  },
+  language_servers = {
+    rust = {
+      command = { "rust-analyzer" },
+      extensions = { "rs" },
+      writable = { "target" },
+      settings = { ["rust-analyzer"] = { cargo = { buildScripts = { enable = false } } } },
+    },
+    typescript = {
+      command = { "typescript-language-server", "--stdio" },
+      extensions = { "ts", "tsx", "js", "jsx" },
+      languages = { tsx = "typescriptreact", js = "javascript", jsx = "javascriptreact" },
+      contained = false,
+    },
+  },
+}
+```
+
+| Key under `language_servers.NAME` | Value | Effect |
+| --- | --- | --- |
+| `command` | Program and up to 63 arguments | Start the server, which speaks the Language Server Protocol on its standard input and output. |
+| `extensions` | 1–32 extensions without the dot | Ask this server about files with these extensions. Two enabled servers cannot share one. |
+| `languages` | Extension to language identifier. Empty by default | Name the language of a file to the server. Other extensions use the server's name, such as `rust`. |
+| `initialization_options` | Table. Unset by default | Send these options when the server starts, as the server documents them. |
+| `settings` | Table. Unset by default | Answer the server's questions about its settings, by section, and send them when it starts. |
+| `env` | Up to 64 variables. Empty by default | Set these variables for the server. |
+| `contained` | `true` | Run the server in the sandbox. See below. |
+| `writable` | Up to 32 workspace folders. Empty by default | Let a contained server change these folders, such as its build output. Alsvith creates a missing one. |
+| `start_seconds` | 1–600, `60` | How long a new server has to start and to report that it read the project. |
+| `request_seconds` | 1–300, `20` | Stop waiting for one answer after this long. |
+| `diagnostics_seconds` | 0–120, `5` | How long the `diagnostics` operation waits for a server that reports problems on its own. |
+| `enabled` | `true` | `false` keeps the entry without starting the server. |
+
+A contained server runs in the same Linux sandbox as workspace commands. It reads the workspace and cannot change it, except for the `writable` folders. It has no network, and paths under `execution.process.hide` look empty to it. It finds programs and reads folders through `execution.process.path`, `read`, `write`, `env`, and `pass_env`, so give it the toolchain it needs there. A server analyzes the project, and some run its build scripts, so keep untrusted projects contained. With `contained = false` the server runs as you, in the workspace folder, with only a few variables such as `PATH` and `HOME` from Alsvith's environment.
+
+`code_lookup` is a `workspace_read` effect, and it answers about files the file tools may read. Lines and the place of a name on a line count from 1. rust-analyzer needs the `rust-src` component to read the standard library, for example inside `println!`. [Approval policies](policies.md)
+
 ## Define a local tool
 
 Each `custom_tools` entry supplies a description, an input schema, an optional output schema, and a bounded Lua handler.

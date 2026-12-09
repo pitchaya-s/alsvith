@@ -22,6 +22,7 @@ mod extensions;
 pub mod hooks;
 mod inheritance;
 mod keymaps;
+mod language_servers;
 mod layout;
 mod lua;
 mod managed;
@@ -52,6 +53,7 @@ pub use delegation::DelegationPolicy;
 pub use diff::SettingChange;
 pub use extensions::{ExtensionEdit, ExtensionSection, ProfileExtensions, SessionExtensions};
 pub use keymaps::{Edit, KeyBinding, Keys, PickerContext, Submap, SubmapMode};
+pub use language_servers::LanguageServer;
 pub use layout::{BUILTIN_LAYOUTS, GridLayout, PanelPlacement, Track};
 pub(crate) use lua::read as read_lua;
 pub use managed::{ManagedConnections, connections_path};
@@ -109,6 +111,7 @@ pub struct Settings {
     pub defaults: Defaults,
     pub providers: BTreeMap<String, ProviderConfig>,
     pub mcp: BTreeMap<String, crate::mcp::ServerConfig>,
+    pub language_servers: BTreeMap<String, LanguageServer>,
     pub custom_tools: BTreeMap<String, crate::tools::LuaTool>,
     pub agents: BTreeMap<String, Agent>,
     pub profiles: BTreeMap<String, Profile>,

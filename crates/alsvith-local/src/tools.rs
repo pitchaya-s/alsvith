@@ -2,6 +2,7 @@ mod access;
 mod admission;
 mod catalog;
 mod checks;
+mod code;
 mod filesystem;
 mod lua;
 pub(crate) mod process;
@@ -114,6 +115,8 @@ pub struct Toolbox {
     folder_guides: Option<filesystem::FolderGuides>,
     /// Commands the model started that keep running, shared by every copy of this toolbox.
     background: process::background::Processes,
+    /// The language servers `code_lookup` asks, when any is configured.
+    language_servers: Option<crate::lsp::LanguageServers>,
 }
 
 impl Toolbox {
@@ -149,6 +152,7 @@ impl Toolbox {
             search: None,
             folder_guides: None,
             background: Default::default(),
+            language_servers: None,
         })
     }
 
@@ -184,6 +188,17 @@ impl Toolbox {
     /// Use these machine settings for commands. The policy still decides where they run.
     pub fn with_process_settings(mut self, settings: &crate::config::ProcessSettings) -> Self {
         self.process_settings = Arc::new(settings.clone());
+        self
+    }
+
+    /// Answer `code_lookup` with these language servers. Call after `with_process_settings`,
+    /// whose folders and variables contained servers use.
+    pub fn with_language_servers(
+        mut self,
+        servers: &BTreeMap<String, crate::config::LanguageServer>,
+    ) -> Self {
+        let servers = crate::lsp::LanguageServers::new(servers, self.process_settings.clone());
+        self.language_servers = (!servers.is_empty()).then_some(servers);
         self
     }
 
@@ -350,6 +365,13 @@ impl Toolbox {
                             self.policy.command_network(),
                         ))
                     }
+                    _ if name == code::CODE_TOOL => code::specification(
+                        &self
+                            .language_servers
+                            .as_ref()
+                            .map(crate::lsp::LanguageServers::extensions)
+                            .unwrap_or_default(),
+                    ),
                     _ => specification(name),
                 },
                 permission: access.unwrap_or(Rule::Deny),
@@ -493,6 +515,14 @@ impl Tools for Toolbox {
                 call.arguments.clone(),
                 self.background.clone(),
             )?;
+            return Ok(self.attend(call, action));
+        }
+        if call.name == code::CODE_TOOL {
+            let servers = self
+                .language_servers
+                .clone()
+                .context("no language server is configured")?;
+            let action = code::prepare(call.arguments.clone(), servers, self.workspace.clone())?;
             return Ok(self.attend(call, action));
         }
         if call.name == search::SEARCH_TOOL {

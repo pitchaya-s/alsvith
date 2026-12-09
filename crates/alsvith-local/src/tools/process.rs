@@ -175,6 +175,27 @@ pub(super) fn prepare_start(
     }
 }
 
+/// The command that starts a language server in the sandbox.
+pub(crate) fn language_server_command(
+    root: &Path,
+    argv: &[String],
+    writable: &[String],
+    variables: &std::collections::BTreeMap<String, String>,
+    settings: &ProcessSettings,
+) -> Result<tokio::process::Command> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::language_server(root, argv, writable, variables, settings)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (root, argv, writable, variables, settings);
+        anyhow::bail!(
+            "language servers run contained only on Linux. Set contained = false to run one directly"
+        )
+    }
+}
+
 /// What a command that Alsvith started by itself reported.
 pub(crate) struct CommandReport {
     pub passed: bool,

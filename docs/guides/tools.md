@@ -29,6 +29,10 @@ Matches print as `path:line: text` and context lines as `path-line- text`. A sea
 
 When contained execution is available, `process_run` runs a reviewed command. Under the shipped policies the command sees a copy of the permitted workspace files and can use programs from `/usr/bin`. To build and test a project in place, set `execution.process.mode = "workspace"`. [Let commands change the workspace](../configuration/policies.md#let-commands-change-the-workspace) For a development server or a file watcher, `process_start` keeps a command running while the model reads its output with `process_output` and stops it with `process_stop`. [Keep a command running](../configuration/execution.md#keep-a-command-running) Use `alsvth doctor` to see the host's containment status. To format each edit or to hold a turn open until the tests pass, list your own commands under `execution.checks`. [Check the work with your own commands](../configuration/execution.md#check-the-work-with-your-own-commands) Public web fetches use the active network and tool policy. [Inspect what can leave the workspace](../safety.md#review-effects)
 
+## Look up code
+
+Configure a language server under `language_servers` and the model can ask it about code with `code_lookup`: where a name is defined, implemented, and used, what it is, which symbols a file or the project has, and which errors and warnings a file has. For example, the model can find every caller of a function before changing it, without reading each file. [Look up code with language servers](../configuration/tools.md#look-up-code-with-language-servers)
+
 ## Search the web
 
 Give the model a search service under `web_search` and it can look things up with the `web_search` tool, then read a result with `web_fetch`. Each search sends its query to the service and returns titles, links and snippets. Searches are public fetches, so the active policy decides whether each one waits for your approval. Without a service, `web_search` is listed as unavailable and never offered to the model.

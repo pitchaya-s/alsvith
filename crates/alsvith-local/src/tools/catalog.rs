@@ -2,13 +2,14 @@ use alsvith_core::{Effect, ToolSpec, question::QUESTION_TOOL};
 use serde_json::json;
 
 use super::{
+    code::CODE_TOOL,
     filesystem::{MAX_CONTEXT_LINES, MAX_PATCH_BYTES, MAX_PATCH_STRIP},
     process::background::{self, OUTPUT_TOOL, START_TOOL, STOP_TOOL},
     search::SEARCH_TOOL,
     todo::TODO_TOOL,
 };
 
-pub(super) const BUILTIN_TOOLS: [(&str, Effect); 15] = [
+pub(super) const BUILTIN_TOOLS: [(&str, Effect); 16] = [
     ("files_read", Effect::WorkspaceRead),
     ("files_list", Effect::WorkspaceRead),
     ("files_search", Effect::WorkspaceRead),
@@ -16,6 +17,7 @@ pub(super) const BUILTIN_TOOLS: [(&str, Effect); 15] = [
     ("files_replace", Effect::WorkspaceEdit),
     ("files_patch", Effect::WorkspaceEdit),
     ("git_inspect", Effect::WorkspaceRead),
+    (CODE_TOOL, Effect::WorkspaceRead),
     ("process_run", Effect::Process),
     (START_TOOL, Effect::Process),
     (OUTPUT_TOOL, Effect::LocalCompute),
@@ -82,6 +84,9 @@ pub(super) fn specification(name: &str) -> ToolSpec {
     }
     if name == SEARCH_TOOL {
         return super::search::specification();
+    }
+    if name == CODE_TOOL {
+        return super::code::specification(&[]);
     }
     let path = json!({"type":"string","description":"workspace-relative path"});
     let (description, properties, required) = match name {

@@ -20,6 +20,8 @@ A saved request carries its recipient and workspace scope. Review the selected c
 
 Contained commands use the host's Linux sandbox when available. Check `alsvth doctor` before relying on contained execution. Under the shipped policies a command works on a copy of the permitted files and its changes are discarded. Workspace mode lets a command read and change the whole workspace folder, including paths that `workspace.exclude` withholds from the file tools. Its output goes to the selected provider, so list secrets under `execution.process.hide`. Commands under `execution.checks` run in the same sandbox without a review, because you wrote them. [Tools](guides/tools.md) · [Let commands change the workspace](configuration/policies.md#let-commands-change-the-workspace)
 
+Language servers under `language_servers` run in the same sandbox by default. They read the workspace, change only the folders you list under `writable`, and have no network. [Look up code with language servers](configuration/tools.md#look-up-code-with-language-servers)
+
 MCP can start a configured local program with your operating-system authority or contact a remote server. Review its command and destination, then enable the tools you intend to use. [MCP](guides/mcp.md)
 
 ## Credentials and conversations

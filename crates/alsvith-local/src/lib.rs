@@ -5,6 +5,7 @@ pub mod credentials;
 pub mod engine;
 #[cfg(unix)]
 pub mod gateway;
+mod lsp;
 pub mod matching;
 pub mod mcp;
 pub mod output;

@@ -190,6 +190,7 @@ return {
     },
     ["queued_requests_per_session"] = 32,
   },
+  ["language_servers"] = {},
   ["mcp"] = {},
   ["notifications"] = {
     ["completion"] = "status",
