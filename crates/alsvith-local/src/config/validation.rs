@@ -322,6 +322,7 @@ impl Settings {
                         | "effort"
                         | "context"
                         | "tasks"
+                        | "todo"
                         | "usage"
                 ),
                 "unknown statusline module {name:?}"

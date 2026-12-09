@@ -47,6 +47,7 @@ impl Presentation {
             .style
             .validate()
             .context("ui.presentation.reasoning.style")?;
+        self.todo.validate().context("ui.presentation.todo")?;
         let toast = &self.clipboard_toast;
         ensure!(
             !toast.text.trim().is_empty()

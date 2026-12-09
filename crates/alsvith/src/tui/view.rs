@@ -30,6 +30,7 @@ mod reasoning;
 mod review;
 mod suggestions;
 mod toast;
+mod todo;
 mod tool;
 mod transcript;
 mod user;

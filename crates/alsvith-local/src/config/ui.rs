@@ -134,6 +134,7 @@ impl Default for Statusline {
                 "model".into(),
                 "effort".into(),
                 "context".into(),
+                "todo".into(),
                 "tasks".into(),
             ],
         }

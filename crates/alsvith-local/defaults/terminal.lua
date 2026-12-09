@@ -50,8 +50,9 @@ return {
     status = {
       left = { "policy", "archive", "imported", "workspace", "profile" },
       center = { "run" },
-      right = { "model", "effort", "context", "tasks" },
+      right = { "model", "effort", "context", "todo", "tasks" },
     },
+    tools = { todo_update = "expanded" },
     keys = {
       global = {
         f1 = "commands.open",

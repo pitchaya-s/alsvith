@@ -65,6 +65,7 @@ from terminal.stdio_mcp import stdio_connections
 from terminal.steering import steer_running_turn
 from terminal.supervisor_mcp import discovery_timeout, supervisor_mcp
 from terminal.supervised_terminal import recover_attached_terminal, run_detached_from_terminal
+from terminal.todo import todo_journeys
 from terminal.tool_streaming import tool_call_streaming
 from terminal.tool_permissions import input_policy_journeys, invalid_input_policies
 from terminal.tool_presets import session_tool_presets
@@ -213,6 +214,7 @@ def main():
             customization_journeys(Path(temporary), server.server_port)
             composer_journeys(Path(temporary), server.server_port)
             window_journeys(Path(temporary), server.server_port)
+            todo_journeys(Path(temporary), server.server_port)
             managed_connections(Path(temporary), server.server_port)
             profile_connections(Path(temporary), server.server_port)
             stdio_connections(Path(temporary), server.server_port)

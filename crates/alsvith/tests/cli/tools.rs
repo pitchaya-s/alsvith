@@ -64,6 +64,76 @@ return settings
 }
 
 #[test]
+fn a_todo_update_needs_no_workspace_and_a_bad_list_goes_back_to_the_model() {
+    let (fixture, server) = Fixture::new(vec![
+        chat_call(
+            "todo_update",
+            json!({"items": [
+                {"text": "Collect the dates", "status": "done"},
+                {"text": "Draft the plan", "status": "in_progress"},
+                {"text": "Send it", "status": "in_progress"},
+            ]}),
+            true,
+        ),
+        chat_call(
+            "todo_update",
+            json!({"items": [
+                {"text": "Collect the dates", "status": "done"},
+                {"text": "Draft the plan", "status": "in_progress"},
+                {"text": "Send it", "status": "pending"},
+            ]}),
+            true,
+        ),
+        chat_text("The plan is drafted."),
+    ]);
+    fixture.config("openai_compatible");
+    let run = events(
+        successful(
+            fixture
+                .app()
+                .args(["--no-workspace", "run", "--json", "Plan the week."])
+                .output()
+                .unwrap(),
+        )
+        .as_bytes(),
+    );
+    let results: Vec<_> = run
+        .iter()
+        .filter(|event| event["event"] == "tool_finished")
+        .map(|event| &event["result"])
+        .collect();
+    assert_eq!(results.len(), 2, "{run:?}");
+    assert_eq!(results[0]["status"], "invalid");
+    assert!(
+        results[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("at most one item in_progress")
+    );
+    assert_eq!(results[1]["status"], "completed");
+    assert_eq!(results[1]["source"], "1 of 3 done");
+    assert_eq!(
+        results[1]["content"],
+        "[x] Collect the dates\n[>] Draft the plan\n[ ] Send it"
+    );
+    assert!(
+        !run.iter()
+            .any(|event| event["event"] == "approval_required")
+    );
+
+    let requests = server.join().unwrap();
+    let advertised = requests[0].body["tools"].as_array().unwrap();
+    assert!(
+        advertised
+            .iter()
+            .any(|tool| tool["function"]["name"] == "todo_update"),
+        "{advertised:?}"
+    );
+    let returned = requests[2].body["messages"].to_string();
+    assert!(returned.contains("[>] Draft the plan"), "{returned}");
+}
+
+#[test]
 fn the_loop_guard_stops_identical_read_batches_and_leaves_the_session_resumable() {
     check_read_loop(
         &["agenda.md", "agenda.md", "agenda.md"],

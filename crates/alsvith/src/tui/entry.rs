@@ -2,6 +2,7 @@ use std::{cell::RefCell, collections::VecDeque};
 
 use crate::safe_text;
 use alsvith_core::{Status, ToolResult};
+use alsvith_local::tools::TodoList;
 
 use super::rendered::RenderedLine;
 
@@ -36,6 +37,8 @@ pub(super) struct Tool {
     pub source: Option<String>,
     pub status: Status,
     pub expanded: bool,
+    /// The list a completed to-do update set, drawn in place of the result text.
+    pub todo: Option<TodoList>,
 }
 
 pub(super) struct Reasoning {
@@ -97,6 +100,7 @@ impl Entry {
             source: result.source.clone(),
             status: result.status,
             expanded,
+            todo: TodoList::from_result(result),
         });
         block
     }

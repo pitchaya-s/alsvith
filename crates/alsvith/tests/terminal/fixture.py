@@ -122,6 +122,10 @@ class Fixture(http.server.BaseHTTPRequestHandler):
                 finish = "tool_calls"
             elif last["tool_call_id"] == "second_delegate":
                 delta = {"content": "Child summary verified."}
+            elif last["tool_call_id"] == "release_steps":
+                delta = {"content": "The release steps are listed."}
+            elif last["tool_call_id"] == "release_done":
+                delta = {"content": "Every release step is done."}
             elif last["tool_call_id"] == "disabled_edit":
                 delta = {"content": "The disabled edit returned a receipt."}
             elif last["tool_call_id"] == "restored_edit":
@@ -170,6 +174,17 @@ class Fixture(http.server.BaseHTTPRequestHandler):
                 "path": "fixture.md",
                 "old": "Before review.",
                 "new": "Changed under review.",
+            })
+            finish = "tool_calls"
+        elif last["content"] in ("List the release steps.", "Finish the release steps."):
+            finished = last["content"] == "Finish the release steps."
+            steps = [
+                ("Tag the commit", "done"),
+                ("Build the archive", "done" if finished else "in_progress"),
+                ("Publish the release notes for every supported platform", "done" if finished else "pending"),
+            ]
+            delta = tool_call("release_done" if finished else "release_steps", "todo_update", {
+                "items": [{"text": text, "status": status} for text, status in steps],
             })
             finish = "tool_calls"
         elif last["content"] == "Review the agenda and update its status.":

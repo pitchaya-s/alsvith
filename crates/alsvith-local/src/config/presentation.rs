@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 pub use defaults::DEFAULT_PRESENTATION_LUA;
 pub use markdown::{CodeBlocks, Heading, Markdown, TableBorder, TableLayout, Tables};
 pub use template::{Condition, Template, Token};
-pub use text::{BlockSize, Marker, Reasoning, StyleSpec, UserMessage};
+pub use text::{BlockSize, Marker, Reasoning, StyleSpec, TodoRow, TodoRows, UserMessage};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(from = "Overrides")]
@@ -30,9 +30,18 @@ pub struct Presentation {
     pub welcome: Welcome,
     pub composer: ComposerPresentation,
     pub reasoning: Reasoning,
+    pub todo: TodoRows,
     pub user_message: UserMessage,
     pub command_suggestions: CommandSuggestions,
     pub clipboard_toast: ClipboardToast,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TodoOverrides {
+    pending: Option<TodoRow>,
+    in_progress: Option<TodoRow>,
+    done: Option<TodoRow>,
 }
 
 #[derive(Deserialize)]
@@ -49,6 +58,7 @@ struct Overrides {
     welcome: Option<WelcomeOverrides>,
     composer: Option<ComposerOverrides>,
     reasoning: Option<Reasoning>,
+    todo: Option<TodoOverrides>,
     user_message: Option<UserMessage>,
     command_suggestions: Option<CommandSuggestionOverrides>,
     clipboard_toast: Option<ClipboardToast>,
@@ -250,6 +260,14 @@ impl From<Overrides> for Presentation {
         }
         if let Some(reasoning) = overrides.reasoning {
             result.reasoning = reasoning;
+        }
+        if let Some(todo) = overrides.todo {
+            let defaults = result.todo;
+            result.todo = TodoRows {
+                pending: todo.pending.unwrap_or(defaults.pending),
+                in_progress: todo.in_progress.unwrap_or(defaults.in_progress),
+                done: todo.done.unwrap_or(defaults.done),
+            };
         }
         if let Some(user_message) = overrides.user_message {
             result.user_message = user_message;

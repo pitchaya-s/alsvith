@@ -6,6 +6,7 @@ mod filesystem;
 mod lua;
 pub(crate) mod process;
 mod question;
+mod todo;
 mod web;
 
 use std::{
@@ -40,6 +41,7 @@ pub use admission::{AdmittedMcpTools, AdmittedTools};
 pub use lua::LuaTool;
 pub use process::sandbox_available;
 pub(crate) use process::workspace_supported;
+pub use todo::{TodoItem, TodoList, TodoStatus};
 
 pub(crate) const DELEGATE_TOOL: &str = "agents_delegate";
 
@@ -452,6 +454,9 @@ fn prepare(
 ) -> Result<Box<dyn Action>> {
     if call.name == "web_fetch" {
         return web::prepare(call.arguments);
+    }
+    if call.name == todo::TODO_TOOL {
+        return todo::prepare(call.arguments);
     }
     let workspace = workspace.context("this tool needs a workspace")?;
     if call.name == "process_run" {

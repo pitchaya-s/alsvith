@@ -31,6 +31,12 @@ Open `/tasks` for running tasks and `/queue` for saved requests. Open `/review` 
 
 Use `/pause` to hold a turn at its next safe boundary and `/continue` to resume it. Use `/plan MESSAGE` to draft a plan and `/plans` to inspect the saved plan or approve execution. [Plans and background work](automation.md)
 
+## Follow the model's to-do list
+
+For work with several steps, the model can keep a to-do list with the `todo_update` tool. Each update appears in the transcript with one row for each step, and the status line shows the progress, such as `To-do 2/5`, until every step is done. Under the shipped policies the list needs no approval, because it changes nothing outside the conversation.
+
+Set `ui.tools.todo_update = "collapsed"` to keep only the heading, and change the row marks under `ui.presentation.todo`. To turn the list off for a profile, set `profiles.NAME.tools = { exclude = { "todo_update" } }`. [Presentation settings](../configuration/presentation.md#user-messages-reasoning-and-feedback)
+
 ## Leave the terminal while a turn runs
 
 The window title names the conversation and changes when an approval or a question is waiting. When the terminal window is in the background, Alsvith sends a desktop notification as a turn finishes or needs you. Terminals such as iTerm2, kitty, WezTerm, and Ghostty show these notifications. [Notification settings](../configuration/terminal.md#hook-and-notification-options)

@@ -6,7 +6,7 @@ use crate::config::lua;
 
 use super::{
     CommandSuggestions, Component, ComposerPresentation, Labels, Markdown, Presentation, Reasoning,
-    Slot, StatusComponents, Template, ToolRenderer, UserMessage, Welcome,
+    Slot, StatusComponents, Template, TodoRows, ToolRenderer, UserMessage, Welcome,
 };
 
 pub const DEFAULT_PRESENTATION_LUA: &str = include_str!("../../../defaults/presentation.lua");
@@ -37,6 +37,7 @@ impl Default for Presentation {
             welcome: Welcome,
             composer: ComposerPresentation,
             reasoning: Reasoning,
+            todo: TodoRows,
             user_message: UserMessage,
             renderers: BTreeMap<String, ToolRenderer>,
             command_suggestions: CommandSuggestions,
@@ -59,6 +60,7 @@ impl Default for Presentation {
                     welcome,
                     composer,
                     reasoning,
+                    todo,
                     user_message,
                     renderers,
                     command_suggestions,
@@ -74,6 +76,7 @@ impl Default for Presentation {
                     welcome,
                     composer,
                     reasoning,
+                    todo,
                     user_message,
                     renderers,
                     command_suggestions,

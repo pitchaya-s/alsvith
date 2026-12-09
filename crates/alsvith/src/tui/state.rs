@@ -9,6 +9,7 @@ use alsvith_local::session::{RequestStatus, TurnReceipt, user_prompt};
 use alsvith_local::{
     engine::{Engine, Invocation, Options},
     store::{ResumeBlocker, SessionHistory, SessionPreset, SessionState},
+    tools::TodoList,
 };
 use alsvith_protocol::SessionActivity;
 use anyhow::Result;
@@ -50,6 +51,8 @@ pub(super) struct Session {
     pub task: Option<Task>,
     pub queue: Queue,
     pub notice: String,
+    /// The model's to-do list from its latest completed update in the loaded history.
+    pub todo: Option<TodoList>,
     pub stream: String,
     pub reasoning_stream: String,
     pub context: Option<ContextUsage>,
@@ -132,6 +135,7 @@ impl Session {
             task: None,
             queue: Queue::default(),
             notice,
+            todo: None,
             stream: String::new(),
             reasoning_stream: String::new(),
             context: None,
@@ -185,6 +189,7 @@ impl Session {
         self.editor.clear_history();
         self.transcript = Transcript::default();
         self.archive = None;
+        self.todo = None;
         self.context = None;
         self.last_input = None;
         self.output_total = 0;
@@ -330,6 +335,11 @@ impl Session {
             EventBody::QuestionReplied { .. } => self.notice = "Answer recorded".into(),
             EventBody::ToolStarted { name, plan, .. } => {
                 self.notice = format!("Running {} · {}", safe_text(&name), safe_text(&plan.target))
+            }
+            EventBody::ToolFinished { result, .. } => {
+                if let Some(list) = TodoList::from_result(&result) {
+                    self.todo = Some(list);
+                }
             }
             EventBody::ContextCompacted { omitted_messages } => self.omitted = omitted_messages,
             EventBody::ContextOverflowRetry { .. } if live => {

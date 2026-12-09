@@ -32,6 +32,9 @@ return {
         web_fetch = {
           label = "Fetch",
         },
+        todo_update = {
+          label = "To-do",
+        },
       },
       labels = {
         user = "",
@@ -66,6 +69,17 @@ return {
         expanded = false,
         label = "Reasoning summary",
         style = { foreground = "muted" },
+      },
+      todo = {
+        pending = { marker = { text = "☐ " } },
+        in_progress = {
+          marker = { text = "▸ ", style = { foreground = "accent" } },
+          style = { bold = true },
+        },
+        done = {
+          marker = { text = "☑ ", style = { foreground = "success" } },
+          style = { foreground = "muted" },
+        },
       },
       markdown = {
         paragraphs = { size = { after = 1 } },

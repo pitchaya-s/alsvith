@@ -128,13 +128,13 @@ Hooks can observe model start and retry, a requested review, a finished tool, or
 | `picker.placement` | `"fullscreen"` or `"inspector"`. Default `"fullscreen"` | Choose where a picker opens. An undersized inspector falls back to fullscreen. |
 | `reviews.auto_open`, `questions.auto_open` | `"local"`, `"always"`, or `"manual"`. Default `"local"` | Open prompts for the active local turn, every eligible prompt, or on an explicit request. |
 | `status.left`, `status.center`, `status.right` | Lists of status modules | Arrange the indicators in three groups. |
-| `tools.NAME` | `"collapsed"` or `"expanded"` | Set transcript detail disclosure for a tool. Use `tools.default` for the default disclosure. |
+| `tools.NAME` | `"collapsed"` or `"expanded"` | Set transcript detail disclosure for a tool. Use `tools.default` for the default disclosure. The shipped settings expand `todo_update`. |
 | `keys`, `actions` | Keymaps and command definitions | [Keys and actions](terminal-actions.md) |
 | `hooks` | List of event handlers | Start a terminal action on a matching lifecycle event. |
 | `presentation` | Display settings | [Presentation and Markdown](presentation.md) |
 | `onboarding` | Provider wizard settings | [Setup wizard](onboarding.md) |
 
-Status modules show `archive` and `imported` flags, `workspace`, `profile`, `agent`, `policy`, editing `mode`, `run` state, `model`, `effort`, `context` usage, active `tasks`, or latest request `usage`.
+Status modules show `archive` and `imported` flags, `workspace`, `profile`, `agent`, `policy`, editing `mode`, `run` state, `model`, `effort`, `context` usage, `todo` progress while the model's list has open items, active `tasks`, or latest request `usage`.
 
 Set `themes.NAME.accent` for highlights, `muted` for secondary text, `warning` for warnings, and `success` for successful states. The palette accepts `cyan`, `blue`, `green`, `magenta`, `yellow`, `white`, and RGB hex. Set `composer_background` and `composer_foreground` for the input and user-message surface.
 

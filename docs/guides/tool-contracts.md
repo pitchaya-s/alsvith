@@ -261,6 +261,50 @@ Effect `process`.
 }
 ```
 
+## `todo_update`
+
+Show the user your steps for multi-step work. Each call replaces the list. Keep one item in_progress and mark each done when it is finished.
+
+Effect `local_compute`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "enum": [
+              "pending",
+              "in_progress",
+              "done"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "status"
+        ],
+        "type": "object"
+      },
+      "maxItems": 50,
+      "type": "array"
+    }
+  },
+  "required": [
+    "items"
+  ],
+  "type": "object"
+}
+```
+
 ## `user_ask`
 
 Ask the operator for decisions needed to continue. Use stable IDs and concise choices. Answers are returned as JSON. Never request passwords, keys, or secrets.

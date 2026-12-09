@@ -158,6 +158,32 @@ impl Marker {
     }
 }
 
+/// How the rows of the model's to-do list look, by the state of the item.
+#[derive(Clone, Debug, Deserialize, Serialize, Hash)]
+#[serde(deny_unknown_fields)]
+pub struct TodoRows {
+    pub pending: TodoRow,
+    pub in_progress: TodoRow,
+    pub done: TodoRow,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, Hash)]
+#[serde(default, deny_unknown_fields)]
+pub struct TodoRow {
+    pub marker: Marker,
+    pub style: StyleSpec,
+}
+
+impl TodoRows {
+    pub(super) fn validate(&self) -> Result<()> {
+        for row in [&self.pending, &self.in_progress, &self.done] {
+            row.marker.validate()?;
+            row.style.validate()?;
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn validate_marker(text: &str) -> Result<()> {
     ensure!(
         text.chars().count() <= 12 && !text.chars().any(crate::tools::unsafe_display_character),

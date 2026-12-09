@@ -132,7 +132,7 @@ def validation_and_review(root):
             wait_for(terminal, "Ask a question")
             turn(terminal, "Calculate the reviewed workshop total.")
             wait_for(terminal, "Review pending | lua_workshop_total")
-            wait_for(terminal, "Lua tool")
+            wait_for(terminal, "Local tool")
             assert not model_results
             terminal.sendcontrol("y")
             wait_for(terminal, "The calculation returned a receipt.")

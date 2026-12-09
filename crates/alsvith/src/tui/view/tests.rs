@@ -396,6 +396,55 @@ fn custom_tool_title_follows_disclosure_and_keeps_outcome() {
 }
 
 #[test]
+fn a_todo_update_shows_its_items_with_the_declared_markers() {
+    let mut fixture = Fixture {
+        settings: declared_settings(
+            r#"return {
+  ui = {
+    presentation = {
+      slots = { "transcript", "composer" },
+      todo = { done = { marker = { text = "ok " } } },
+    },
+  },
+}"#,
+        ),
+        ..Fixture::default()
+    };
+    let mut result = ToolResult {
+        call_id: "tool-call".into(),
+        name: "todo_update".into(),
+        status: Status::Completed,
+        content: "[x] Read the parser\n[>] Add a failing test for the nested case\n[ ] Fix it"
+            .into(),
+        source: Some("1 of 3 done".into()),
+    };
+    fixture.transcript.push(Entry::tool(&result, true));
+    let wide = snapshot(62, 12, &fixture.view());
+    assert!(wide.contains("[-] To-do 1 of 3 done | done"), "{wide}");
+    for row in [
+        "ok Read the parser",
+        "▸ Add a failing test for the nested case",
+        "☐ Fix it",
+    ] {
+        assert!(wide.contains(row), "{wide}");
+    }
+    let narrow = snapshot(24, 14, &fixture.view());
+    assert!(
+        narrow.contains("▸ Add a failing test") && narrow.contains("    for the nested case"),
+        "{narrow}"
+    );
+
+    result.status = Status::Invalid;
+    result.content = "mark at most one item in_progress".into();
+    fixture.transcript.push(Entry::tool(&result, true));
+    let refused = snapshot(62, 12, &fixture.view());
+    assert!(
+        refused.contains("mark at most one item in_progress"),
+        "{refused}"
+    );
+}
+
+#[test]
 fn declared_labels_cover_empty_streaming_and_composer_modes() {
     let mut fixture = Fixture {
         settings: declared_settings(

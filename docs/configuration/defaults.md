@@ -2118,6 +2118,10 @@ return {
           ["label"] = "Command",
           ["title"] = alsvith.null,
         },
+        ["todo_update"] = {
+          ["label"] = "To-do",
+          ["title"] = alsvith.null,
+        },
         ["web_fetch"] = {
           ["label"] = "Fetch",
           ["title"] = alsvith.null,
@@ -2139,6 +2143,37 @@ return {
         },
         ["right"] = {
           "status_right",
+        },
+      },
+      ["todo"] = {
+        ["done"] = {
+          ["marker"] = {
+            ["style"] = {
+              ["foreground"] = "success",
+            },
+            ["text"] = "☑ ",
+          },
+          ["style"] = {
+            ["foreground"] = "muted",
+          },
+        },
+        ["in_progress"] = {
+          ["marker"] = {
+            ["style"] = {
+              ["foreground"] = "accent",
+            },
+            ["text"] = "▸ ",
+          },
+          ["style"] = {
+            ["bold"] = true,
+          },
+        },
+        ["pending"] = {
+          ["marker"] = {
+            ["style"] = {},
+            ["text"] = "☐ ",
+          },
+          ["style"] = {},
         },
       },
       ["tool_title"] = "{tool.label}{?tool.has_source} {tool.source}{/}",
@@ -2206,11 +2241,14 @@ return {
         "model",
         "effort",
         "context",
+        "todo",
         "tasks",
       },
     },
     ["theme"] = "terminal",
-    ["tools"] = {},
+    ["tools"] = {
+      ["todo_update"] = "expanded",
+    },
   },
   ["workflows"] = {},
   ["workspace"] = {

@@ -309,6 +309,11 @@ impl Controller {
                         Some(format!("Effort {}", engine.effort))
                     }
                     "context" => Some(session.context_summary()),
+                    "todo" => session
+                        .todo
+                        .as_ref()
+                        .filter(|list| list.done() < list.items.len())
+                        .map(|list| format!("To-do {}/{}", list.done(), list.items.len())),
                     "tasks" if count > 0 || pending > 0 => Some(tasks.clone()),
                     "usage" => session.usage_summary(),
                     _ => None,

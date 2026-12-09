@@ -65,14 +65,14 @@ def workflow(settings, profile=None):
         "goal": {
             "objective": "Summarize {{topic}} in {{count}} bullets",
             "acceptance": "Compare the summary to the notes",
-            "total_tokens": 8192,
+            "total_tokens": 16384,
         },
     }
     if profile:
         task["profile"] = profile
     settings["workflows"] = {"digest": {
         "inputs": {"topic": {"type": "string"}, "count": {"type": "integer", "default": 3}},
-        "limits": {"total_tokens": 8192},
+        "limits": {"total_tokens": 16384},
         "tasks": {"brief": task},
     }}
 

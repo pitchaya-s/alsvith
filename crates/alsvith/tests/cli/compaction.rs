@@ -46,7 +46,7 @@ fn source_turn() -> String {
 }
 
 fn new_turn() -> String {
-    "Move on to the Nimbus group. ".to_owned() + &"Draft reading group details. ".repeat(174)
+    "Move on to the Nimbus group. ".to_owned() + &"Draft reading group details. ".repeat(130)
 }
 
 #[test]

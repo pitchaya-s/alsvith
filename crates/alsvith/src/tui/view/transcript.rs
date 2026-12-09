@@ -13,7 +13,7 @@ use ratatui::{
 
 use super::{
     Palette, View, clipped, composition::ChromeValues, draw_lines, inline, markdown, reasoning,
-    tool::ToolView, user, wrapped,
+    todo, tool::ToolView, user, wrapped,
 };
 use crate::tui::{
     entry::{Entry, EntryKey, Role, Transcript},
@@ -95,6 +95,7 @@ impl<'a> TranscriptContent<'a> {
         viewport.palette.hash(&mut hash);
         presentation.markdown.hash(&mut hash);
         presentation.reasoning.hash(&mut hash);
+        presentation.todo.hash(&mut hash);
         presentation.user_message.hash(&mut hash);
         presentation.labels.user.hash(&mut hash);
         Self {
@@ -184,7 +185,9 @@ impl<'a> TranscriptContent<'a> {
                             .unwrap_or(self.presentation.reasoning.expanded),
                     ));
                 }
-                if !entry.text.is_empty() {
+                if let Some(list) = entry.tool.as_ref().and_then(|tool| tool.todo.as_ref()) {
+                    content.extend(todo::render(list, width, &self.presentation.todo, palette));
+                } else if !entry.text.is_empty() {
                     let answer = if entry.markdown {
                         markdown::render(&entry.text, width, &self.presentation.markdown, palette)
                     } else {

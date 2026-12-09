@@ -191,7 +191,10 @@ pub(super) fn render(
             "Conversation | Local history",
             "Saves the current view in the timeline. Future replies use the selected history.",
         ),
-        Some(Effect::LocalCompute) => ("Lua tool", "Runs the configured Lua calculation."),
+        Some(Effect::LocalCompute) => (
+            "Local tool",
+            "Runs inside Alsvith. Nothing outside the conversation changes.",
+        ),
         Some(Effect::OperatorInput) => ("Question", "Opens a form for the operator."),
         Some(Effect::WorkspaceEdit) if conversation.is_some() => (
             "Conversation and workspace | Local disk",

@@ -19,7 +19,7 @@ Each effect takes `"allow"`, `"ask"`, or `"deny"`. Allow admits an otherwise eli
 | --- | --- | --- |
 | `label` | Policy name | Display text in the terminal. |
 | `order` | Unset | Numeric sort order for menus and cycling. |
-| `local_compute` | `"allow"` | Bounded Lua tool computation. |
+| `local_compute` | `"allow"` | Tools that change nothing outside the conversation: Lua tools and the model's to-do list. |
 | `operator_input` | `"allow"` | Model questions sent to the operator. |
 | `workspace_read` | `"allow"` | Reading and searching eligible workspace paths. |
 | `workspace_edit` | `"ask"` | Managed edits and filesystem changes. |

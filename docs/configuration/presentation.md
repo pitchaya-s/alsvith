@@ -130,6 +130,7 @@ Set `markdown.enabled` to control rendering, and `markdown.render_markdown_fence
 | `user_message.markdown` | Boolean, `false` by default. Format Markdown in the user's own prompts. |
 | `reasoning.enabled`, `reasoning.expanded` | Show reasoning summaries when available and choose the initial disclosure state. Defaults true and false. |
 | `reasoning.label`, `reasoning.style` | Name and style of the reasoning block. |
+| `todo.pending`, `todo.in_progress`, `todo.done` | How a row of the model's to-do list looks in each state. Each takes `marker = { text, style }` for the leading mark and `style` for the row. |
 | `command_suggestions.enabled` | Boolean, `true` by default. Open the inline menu automatically for a `/` command or an `@` file reference. |
 | `command_suggestions.max_rows`, `command_suggestions.empty_text` | Menu height, 1–20 rows, default 6, and text for an empty command list. |
 | `command_suggestions.hints` | Up to eight entries with `action` and `label`. Accepts the suggestion actions, `editor.complete_or_focus`, and `editor.submit`. |
