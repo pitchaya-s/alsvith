@@ -175,7 +175,24 @@ return {
   ["mcp"] = {},
   ["notifications"] = {
     ["completion"] = "status",
-    ["include_content"] = false,
+    ["unfocused"] = {
+      ["approval"] = {
+        ["alert"] = "desktop",
+        ["text"] = "Alsvith: Approval needed",
+      },
+      ["failed"] = {
+        ["alert"] = "desktop",
+        ["text"] = "Alsvith: Turn failed",
+      },
+      ["finished"] = {
+        ["alert"] = "desktop",
+        ["text"] = "Alsvith: Turn finished",
+      },
+      ["question"] = {
+        ["alert"] = "desktop",
+        ["text"] = "Alsvith: Question waiting",
+      },
+    },
   },
   ["policies"] = {
     ["approve-for-me"] = {
@@ -878,6 +895,7 @@ return {
     },
     ["composer_lines"] = 7,
     ["editor"] = alsvith.null,
+    ["enhanced_keys"] = true,
     ["hooks"] = {
       {
         ["effect"] = {
@@ -1881,6 +1899,7 @@ return {
         ["empty_transcript"] = "",
         ["streaming"] = "",
         ["user"] = "",
+        ["window_title"] = "{?review_pending}Approval needed · {/}{?question_pending}Question · {/}{title} · Alsvith",
       },
       ["markdown"] = {
         ["block_quotes"] = {

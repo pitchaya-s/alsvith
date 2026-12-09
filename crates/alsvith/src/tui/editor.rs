@@ -2,8 +2,7 @@ use std::io;
 
 use anyhow::{Context, Result};
 use crossterm::{
-    cursor::{MoveTo, Show},
-    event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste},
+    cursor::MoveTo,
     execute,
     terminal::{
         Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode,
@@ -12,20 +11,18 @@ use crossterm::{
 };
 use ratatui::{DefaultTerminal, Terminal, backend::CrosstermBackend};
 
+use super::window;
+
 pub(super) async fn edit(
     terminal: &mut DefaultTerminal,
     text: String,
     command: Option<Vec<String>>,
     filename: &'static str,
+    enhanced_keys: bool,
 ) -> Result<Result<String>> {
-    execute!(
-        io::stdout(),
-        DisableMouseCapture,
-        DisableBracketedPaste,
-        Show,
-        LeaveAlternateScreen,
-    )
-    .context("suspend the terminal for the editor")?;
+    window::release()
+        .and_then(|()| execute!(io::stdout(), LeaveAlternateScreen))
+        .context("suspend the terminal for the editor")?;
     disable_raw_mode()?;
     let result = crate::tui::external::edit(text, command, filename).await;
     enable_raw_mode()?;
@@ -34,8 +31,8 @@ pub(super) async fn edit(
         EnterAlternateScreen,
         Clear(ClearType::All),
         MoveTo(0, 0),
-        EnableBracketedPaste,
     )
+    .and_then(|()| window::claim(enhanced_keys))
     .context("return to the terminal from the editor")?;
     // A new full-screen buffer can paint from scratch without a cursor-position query.
     *terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;

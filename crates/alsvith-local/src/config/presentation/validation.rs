@@ -151,6 +151,7 @@ impl Presentation {
             ("composer", &labels.composer),
             ("composer_normal", &labels.composer_normal),
             ("streaming", &labels.streaming),
+            ("window_title", &labels.window_title),
         ] {
             template
                 .validate(Scope::Chrome)

@@ -44,6 +44,10 @@ Use `alsvth config check` to validate the saved file and `alsvth config explain 
 
 Resize a review to at least 42 columns by 12 rows, then scroll the displayed diff. Check the shortcuts shown beside the controls if a configuration changed them. Markdown tables adapt to available width, so widening the terminal can expose additional columns. [Terminal controls](guides/terminal.md) · [Presentation settings](configuration/presentation.md#style-markdown)
 
+## Shift+Enter sends the draft
+
+Shift+Enter inserts a line break only in a terminal that reports modified keys. Press Ctrl+J in other terminals. If stray characters appear when Alsvith starts, set `ui.enhanced_keys = false`. [Terminal options](configuration/terminal.md#terminal-options)
+
 ## Sessions fail to open or search
 
 Run `alsvth store check` to verify the session database. It lists damaged pages, broken references, and a storage layout from another version. If you have a backup, `alsvth store restore FILE` verifies it and `--yes` replaces the damaged database after saving a copy. [Back up and restore](commands/local.md#alsvth-store)

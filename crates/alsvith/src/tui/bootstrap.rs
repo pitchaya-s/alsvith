@@ -16,7 +16,7 @@ use crate::{
 use super::{onboarding::Onboarding, open_terminal, restore_terminal};
 
 pub(crate) async fn configure(config: &LoadedConfig, data: &Path) -> Result<bool> {
-    let mut terminal = open_terminal()?;
+    let mut terminal = open_terminal(config.settings.ui.enhanced_keys)?;
     let result = connect(config, data, &mut terminal, &mut EventStream::new()).await;
     restore_terminal(result).map(|result| result.is_some())
 }

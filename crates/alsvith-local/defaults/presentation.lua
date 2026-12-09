@@ -41,6 +41,7 @@ return {
         composer = "",
         composer_normal = "Normal mode",
         streaming = "",
+        window_title = "{?review_pending}Approval needed · {/}{?question_pending}Question · {/}{title} · Alsvith",
       },
       welcome = {
         enabled = true,

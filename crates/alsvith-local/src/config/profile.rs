@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -119,14 +120,101 @@ pub struct Command {
 #[serde(default, deny_unknown_fields)]
 pub struct Notifications {
     pub completion: String,
-    pub include_content: bool,
+    pub unfocused: UnfocusedAlerts,
 }
 
 impl Default for Notifications {
     fn default() -> Self {
         Self {
             completion: "status".into(),
-            include_content: false,
+            unfocused: UnfocusedAlerts::default(),
         }
+    }
+}
+
+/// How to reach the user while the terminal window is in the background, by what happened.
+/// The shipped Lua defaults set each one. Without them every alert is off.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UnfocusedAlerts {
+    pub approval: UnfocusedAlert,
+    pub question: UnfocusedAlert,
+    pub finished: UnfocusedAlert,
+    pub failed: UnfocusedAlert,
+}
+
+impl UnfocusedAlerts {
+    pub(super) fn validate(&self) -> Result<()> {
+        for (name, alert) in [
+            ("approval", &self.approval),
+            ("question", &self.question),
+            ("finished", &self.finished),
+            ("failed", &self.failed),
+        ] {
+            ensure!(
+                alert.text.len() <= 160 && !alert.text.chars().any(char::is_control),
+                "notifications.unfocused.{name}.text must be a single line of up to 160 bytes"
+            );
+            ensure!(
+                alert.alert != AlertKind::Desktop || !alert.text.trim().is_empty(),
+                "notifications.unfocused.{name} needs text for a desktop notification"
+            );
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UnfocusedAlert {
+    pub alert: AlertKind,
+    /// The desktop notification's text. `{title}` stands for the conversation's title.
+    pub text: String,
+}
+
+impl UnfocusedAlert {
+    pub fn text_for(&self, title: &str) -> String {
+        self.text.replace("{title}", title)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlertKind {
+    Desktop,
+    Bell,
+    #[default]
+    None,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_desktop_alert_needs_one_line_of_text() -> Result<()> {
+        let read = |unfocused: &str| -> Result<UnfocusedAlerts> {
+            crate::config::read_lua(&format!("return {{ {unfocused} }}"), "test alerts")
+        };
+        let alerts = read(r#"approval = { alert = "desktop", text = "{title} needs you" }"#)?;
+        alerts.validate()?;
+        assert_eq!(alerts.approval.text_for("Plan"), "Plan needs you");
+        assert_eq!(alerts.finished.alert, AlertKind::None);
+        read(r#"failed = { alert = "bell" }"#)?.validate()?;
+
+        for unfocused in [
+            r#"question = { alert = "desktop" }"#,
+            r#"question = { alert = "desktop", text = "two\nlines" }"#,
+        ] {
+            let error = read(unfocused)?.validate().unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("notifications.unfocused.question"),
+                "{error}"
+            );
+        }
+        assert!(read(r#"finished = { alert = "popup" }"#).is_err());
+        Ok(())
     }
 }

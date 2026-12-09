@@ -1,10 +1,9 @@
-use std::io::Write;
-
 use alsvith_core::EventBody;
 use alsvith_local::config::hooks::{Intent, Lifecycle, Signal};
 use uuid::Uuid;
 
 use super::Controller;
+use crate::tui::window::{self, Alert};
 
 pub(super) fn lifecycle(body: &EventBody) -> Option<(Lifecycle, String, &'static str)> {
     Some(match body {
@@ -53,8 +52,7 @@ impl Controller {
             view.follow_latest();
         }
         if bell {
-            let mut screen = std::io::stdout().lock();
-            let _ = screen.write_all(b"\x07").and_then(|()| screen.flush());
+            window::alert(Alert::Bell);
         }
     }
 }

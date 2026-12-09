@@ -71,6 +71,9 @@ def line_editing_keys(root, port):
         wait_for(terminal, "one", present=False)
         terminal.send("zero")
         terminal.send(ALT + "f")
-        terminal.send(" five\r")
+        terminal.send(" five")
+        # A terminal that reports modified keys sends Shift+Enter this way.
+        terminal.send("\x1b[13;2u")
+        terminal.send("six\r")
         wait_for(terminal, "Fixture response.")
-        assert Fixture.requests[-1]["messages"][-1]["content"].strip() == "zero four five"
+        assert Fixture.requests[-1]["messages"][-1]["content"].strip() == "zero four five\nsix"

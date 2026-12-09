@@ -11,10 +11,13 @@ use anyhow::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Controller, Update};
+use super::{Controller, Update, attention::Need};
 use crate::{
     safe_text,
-    tui::state::{Draft, SaveState, Task, first_line},
+    tui::{
+        state::{Draft, SaveState, Task, first_line},
+        window::{self, Alert},
+    },
 };
 
 enum Launch {
@@ -416,9 +419,12 @@ impl Controller {
             if view.engine.config.settings.notifications.completion == "bell"
                 && session != self.current
             {
-                use std::io::Write as _;
-                let _ = std::io::stdout().write_all(b"\x07");
-                let _ = std::io::stdout().flush();
+                window::alert(Alert::Bell);
+            }
+            match lifecycle {
+                Lifecycle::RunCompleted => self.alert(session, Need::Finished),
+                Lifecycle::RunFailed => self.alert(session, Need::Failed),
+                _ => {}
             }
             self.run_ui_hooks(session, lifecycle.into());
         }

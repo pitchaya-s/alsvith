@@ -1,6 +1,7 @@
 import http.server
 import json
 from pathlib import Path
+import re
 import sys
 import threading
 import time
@@ -345,12 +346,22 @@ class Display:
         self.screen = pyte.Screen(width, height)
         self.stream = pyte.Stream(self.screen)
         self.bells = 0
+        self.notifications = []
+        self.unread = ""
         self.tail = ""
 
     def write(self, text):
         self.bells += text.count("\x07")
         self.tail = (self.tail + text)[-2000:]
+        self.unread += text
+        self.notifications += re.findall(r"\x1b\]9;(.*?)\x1b\\", self.unread)
+        # Keep a desktop notification that the next write will complete.
+        started = self.unread.rfind("\x1b]9;")
+        self.unread = self.unread[started:] if started > self.unread.rfind("\x1b\\") else self.unread[-3:]
         self.stream.feed(text)
+
+    def title(self):
+        return self.screen.title
 
     def flush(self):
         pass

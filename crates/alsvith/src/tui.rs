@@ -13,6 +13,7 @@ mod rendered;
 mod state;
 mod suggestions;
 mod view;
+pub(crate) mod window;
 
 pub(crate) use bootstrap::configure;
 
@@ -22,10 +23,7 @@ use alsvith_local::engine::{Engine, Options};
 use anyhow::{Context, Result};
 use crossterm::{
     cursor::MoveTo,
-    event::{
-        DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-        Event, EventStream,
-    },
+    event::{DisableMouseCapture, EnableMouseCapture, Event, EventStream},
     execute,
     terminal::{Clear, ClearType},
 };
@@ -35,28 +33,23 @@ use tokio::sync::mpsc;
 use controller::{Channels, Controller, TerminalAction};
 
 pub(crate) async fn run(engine: Engine, options: Options, ephemeral_key: bool) -> Result<()> {
-    let mut terminal = open_terminal()?;
+    let mut terminal = open_terminal(engine.config.settings.ui.enhanced_keys)?;
     let result = interact(&mut terminal, engine, options, ephemeral_key).await;
     restore_terminal(result)
 }
 
-fn open_terminal() -> Result<ratatui::DefaultTerminal> {
+fn open_terminal(enhanced_keys: bool) -> Result<ratatui::DefaultTerminal> {
     let terminal = ratatui::try_init()?;
-    crate::cli::build::full_screen(true);
-    if let Err(error) = execute!(
-        io::stdout(),
-        Clear(ClearType::All),
-        MoveTo(0, 0),
-        EnableBracketedPaste
-    ) {
+    let prepared = execute!(io::stdout(), Clear(ClearType::All), MoveTo(0, 0))
+        .and_then(|()| window::claim(enhanced_keys));
+    if let Err(error) = prepared {
         return restore_terminal(Err(error.into()));
     }
     Ok(terminal)
 }
 
 fn restore_terminal<T>(result: Result<T>) -> Result<T> {
-    crate::cli::build::full_screen(false);
-    let release = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
+    let release = window::release();
     let restored = ratatui::try_restore();
     let value = result?;
     release?;
@@ -99,7 +92,14 @@ async fn interact(
                             dimensions.height = height;
                         }
                         Event::Paste(text) => app.paste(&text),
-                        _ => continue,
+                        Event::FocusGained => {
+                            app.window_focused(true);
+                            continue;
+                        }
+                        Event::FocusLost => {
+                            app.window_focused(false);
+                            continue;
+                        }
                     }
                     match app.take_terminal_action() {
                         Some(TerminalAction::Copy(text)) => {
@@ -110,7 +110,8 @@ async fn interact(
                         }
                         Some(TerminalAction::Edit { text, command, target }) => {
                             drop(input);
-                            let edited = editor::edit(terminal, text, command, target.filename()).await?;
+                            let keys = app.enhanced_keys();
+                            let edited = editor::edit(terminal, text, command, target.filename(), keys).await?;
                             mouse = false;
                             input = EventStream::new();
                             dimensions = terminal.size()?;
@@ -158,6 +159,9 @@ async fn interact(
                 }
                 if dirty {
                     terminal.draw(|frame| app.paint(frame))?;
+                    if let Some(title) = app.changed_window_title() {
+                        window::set_title(title)?;
+                    }
                     dirty = false;
                 }
             }

@@ -143,6 +143,12 @@ pub(super) struct RenderedFrame {
     pub plan_ready: bool,
 }
 
+/// The terminal window's title for this view, from the configured label.
+pub(super) fn window_title(view: &View<'_>) -> String {
+    let label = &view.settings.presentation.labels.window_title;
+    composition::ChromeValues::new(view, u16::MAX).render(label)
+}
+
 pub(super) fn render(frame: &mut Frame<'_>, view: &View<'_>) -> RenderedFrame {
     let area = frame.area();
     if area.is_empty() {

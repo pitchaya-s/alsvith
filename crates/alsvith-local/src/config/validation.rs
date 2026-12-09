@@ -298,6 +298,7 @@ impl Settings {
             ),
             "unknown completion notification mode"
         );
+        self.notifications.unfocused.validate()?;
         for name in self
             .ui
             .status

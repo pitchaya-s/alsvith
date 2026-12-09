@@ -61,7 +61,9 @@ pub use policy::{
 };
 pub(crate) use process::host_path;
 pub use process::{ProcessMode, ProcessSettings};
-pub use profile::{Command, Execution, Notifications, PlanningSettings, Profile};
+pub use profile::{
+    AlertKind, Command, Execution, Notifications, PlanningSettings, Profile, UnfocusedAlert,
+};
 pub use providers::{ProviderConfig, ProviderKind, StructuredOutputMode, validate_provider};
 pub use reasoning::ReasoningSummary;
 pub use sampling::Sampling;

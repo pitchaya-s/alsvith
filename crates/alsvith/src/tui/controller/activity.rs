@@ -209,6 +209,7 @@ impl Controller {
         if queue_changed {
             self.refresh_queue_picker(parent);
         }
+        self.alert_pending();
         let reviews = self.sync_reviews();
         let questions = self.sync_questions();
         reviews || questions || changed || progressed || revised || queue_changed || notice_changed

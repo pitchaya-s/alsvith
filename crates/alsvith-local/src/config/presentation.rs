@@ -160,6 +160,7 @@ struct LabelOverrides {
     composer: Option<Template>,
     composer_normal: Option<Template>,
     streaming: Option<Template>,
+    window_title: Option<Template>,
     user: Option<String>,
     assistant: Option<String>,
 }
@@ -172,6 +173,8 @@ pub struct Labels {
     pub composer: Template,
     pub composer_normal: Template,
     pub streaming: Template,
+    /// The terminal window's title. Empty leaves the title alone.
+    pub window_title: Template,
     pub user: String,
     pub assistant: String,
 }
@@ -220,6 +223,7 @@ impl From<Overrides> for Presentation {
                 composer: labels.composer.unwrap_or(defaults.composer),
                 composer_normal: labels.composer_normal.unwrap_or(defaults.composer_normal),
                 streaming: labels.streaming.unwrap_or(defaults.streaming),
+                window_title: labels.window_title.unwrap_or(defaults.window_title),
                 user: labels.user.unwrap_or(defaults.user),
                 assistant: labels.assistant.unwrap_or(defaults.assistant),
             };

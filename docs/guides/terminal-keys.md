@@ -96,7 +96,7 @@ These are the shipped shortcuts. The focused composer, transcript, picker, or fo
 | Input | Use |
 | --- | --- |
 | Enter | Submit the draft. |
-| Shift+Enter, Ctrl+J | Insert a line break. |
+| Shift+Enter, Ctrl+J | Insert a line break. Shift+Enter needs a terminal that reports modified keys, such as kitty, Ghostty, foot, or Alacritty. Ctrl+J works everywhere. |
 | Ctrl+Z, Alt+Z | Undo or redo draft edits. |
 | Ctrl+A, Ctrl+E | Move to the start or end of the line. |
 | Alt+B, Alt+F, Ctrl+Left, Ctrl+Right | Move back or forward one word. |

@@ -31,6 +31,10 @@ Open `/tasks` for running tasks and `/queue` for saved requests. Open `/review` 
 
 Use `/pause` to hold a turn at its next safe boundary and `/continue` to resume it. Use `/plan MESSAGE` to draft a plan and `/plans` to inspect the saved plan or approve execution. [Plans and background work](automation.md)
 
+## Leave the terminal while a turn runs
+
+The window title names the conversation and changes when an approval or a question is waiting. When the terminal window is in the background, Alsvith sends a desktop notification as a turn finishes or needs you. Terminals such as iTerm2, kitty, WezTerm, and Ghostty show these notifications. [Notification settings](../configuration/terminal.md#hook-and-notification-options)
+
 ## Work in a small terminal
 
 A review needs at least 42 columns and 12 rows. Scroll the diff before approving. Markdown tables can wrap or stack on narrower screens. Use `/layout` to switch layouts and `/reload` to apply saved Lua layout, Markdown, and keybinding changes. [Customize the terminal](../configuration/terminal.md)

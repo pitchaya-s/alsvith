@@ -72,6 +72,7 @@ from terminal.tools import (
     approval_profiles, default_policy_cycle, parallel_reads_and_review, workspace_tool_access,
 )
 from terminal.watch import cancel_dispatched_integration, reattach_during_review
+from terminal.window import window_journeys
 from terminal.workspace import large_workspace_source
 from terminal.workspace_checkpoints import workspace_checkpoints
 from terminal.workspace_rewind import workspace_rewinds
@@ -211,6 +212,7 @@ def main():
             large_workspace_source(Path(temporary), server.server_port)
             customization_journeys(Path(temporary), server.server_port)
             composer_journeys(Path(temporary), server.server_port)
+            window_journeys(Path(temporary), server.server_port)
             managed_connections(Path(temporary), server.server_port)
             profile_connections(Path(temporary), server.server_port)
             stdio_connections(Path(temporary), server.server_port)

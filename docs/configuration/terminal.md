@@ -120,6 +120,7 @@ Hooks can observe model start and retry, a requested review, a finished tool, or
 | `layouts` | Map of layout names to grids | Place built-in panels and custom components. |
 | `input` | `"standard"` or `"vim"`. Default `"standard"` | Choose the composer editing mode. |
 | `mouse` | Boolean, `true` | Capture mouse input for shortcuts, scrolling, focus, and copying. |
+| `enhanced_keys` | Boolean, `true` | Ask the terminal to report modified keys, so that Shift+Enter differs from Enter. Turn it off if your terminal prints stray characters at startup. |
 | `editor` | Optional executable and argument list | Choose the external editor. When omitted, look up `VISUAL` and then `EDITOR`. |
 | `reading_width` | 40–240 columns or `alsvith.null`. Default `alsvith.null` | Cap the reading column or use the available width. The start screen has its own width. |
 | `composer_lines` | 2–12 rows, default 7 | Limit the expanded composer height. |
@@ -157,4 +158,17 @@ Each `ui.hooks` table has required `on` and `effect`, optional `profile`, and `v
 
 Set `effect.kind` to `"notice"` with `text`, `"bell"`, `"follow_transcript"`, or `"script"` with Lua `code`. A script reads `event.name`, `event.profile`, `event.foreground`, and optional `event.tool` and `event.status`. Return `nil` or an `action` table with `"notice"` and `text`, `"bell"`, or `"follow_transcript"`. Follow applies to the foreground transcript.
 
-`notifications.completion` accepts `"status"` by default, `"bell"` for an audible background completion, or `"none"` for silent completion. `notifications.include_content` is reserved. Completion notices carry status information.
+`notifications.completion` accepts `"status"` by default, `"bell"` for an audible background completion, or `"none"` for silent completion. Completion notices carry status information.
+
+`notifications.unfocused` decides how Alsvith reaches you while its terminal window is in the background. It has one table for each event: `approval` and `question` for a request that starts to wait for you, and `finished` and `failed` for a turn that ends. In each table, `alert` is `"desktop"` for a desktop notification through the terminal, `"bell"` for the terminal bell, or `"none"`. `text` is the notification's wording, where `{title}` stands for the conversation's title. The shipped text leaves the title out. Alsvith alerts you only in a terminal that reports when its window loses focus.
+
+```lua
+return {
+  notifications = {
+    unfocused = {
+      approval = { text = "{title} needs an approval" },
+      finished = { alert = "bell" },
+    },
+  },
+}
+```

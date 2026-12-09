@@ -41,6 +41,7 @@ return {
     layout = "conversation",
     input = "standard",
     mouse = true,
+    enhanced_keys = true,
     reading_width = alsvith.null,
     composer_lines = 7,
     picker = { sort_by = "relevance", placement = "fullscreen" },
@@ -397,6 +398,14 @@ return {
           text = "Finished in background",
         },
       },
+    },
+  },
+  notifications = {
+    unfocused = {
+      approval = { alert = "desktop", text = "Alsvith: Approval needed" },
+      question = { alert = "desktop", text = "Alsvith: Question waiting" },
+      finished = { alert = "desktop", text = "Alsvith: Turn finished" },
+      failed = { alert = "desktop", text = "Alsvith: Turn failed" },
     },
   },
   themes = {

@@ -153,44 +153,44 @@ impl Controller {
                 None => None,
             },
         };
-        let rendered = view::render(
-            frame,
-            &View {
-                title: &session.name,
-                metadata: scope,
-                editor: &session.editor,
-                submap,
-                editor_focused: session.focus == Focus::Editor,
-                transcript,
-                stream: if session.is_archived() {
-                    ""
-                } else {
-                    &session.stream
-                },
-                reasoning_stream: if session.is_archived() {
-                    ""
-                } else {
-                    &session.reasoning_stream
-                },
-                review_pending: session.has_reviews(),
-                question_pending: session.has_questions(),
-                attachments: &session.source_paths,
-                status,
-                hints: &hints,
-                settings,
-                layout: session
-                    .layout_override
-                    .as_deref()
-                    .filter(|name| settings.has_layout(name)),
-                theme: engine.config.settings.themes.get(&settings.theme),
-                suggestions: suggestions.as_ref(),
-                welcome_commands: welcome_commands.as_deref(),
-                clipboard_toast: self.clipboard_toast_until.is_some(),
-                panel_focused: self.page_has_focus(),
-                panel_switch: panel_switch.as_deref(),
-                overlay,
+        let view = View {
+            title: &session.name,
+            metadata: scope,
+            editor: &session.editor,
+            submap,
+            editor_focused: session.focus == Focus::Editor,
+            transcript,
+            stream: if session.is_archived() {
+                ""
+            } else {
+                &session.stream
             },
-        );
+            reasoning_stream: if session.is_archived() {
+                ""
+            } else {
+                &session.reasoning_stream
+            },
+            review_pending: session.has_reviews(),
+            question_pending: session.has_questions(),
+            attachments: &session.source_paths,
+            status,
+            hints: &hints,
+            settings,
+            layout: session
+                .layout_override
+                .as_deref()
+                .filter(|name| settings.has_layout(name)),
+            theme: engine.config.settings.themes.get(&settings.theme),
+            suggestions: suggestions.as_ref(),
+            welcome_commands: welcome_commands.as_deref(),
+            clipboard_toast: self.clipboard_toast_until.is_some(),
+            panel_focused: self.page_has_focus(),
+            panel_switch: panel_switch.as_deref(),
+            overlay,
+        };
+        let window_title = view::window_title(&view);
+        let rendered = view::render(frame, &view);
+        self.window_title = window_title;
         self.painted_review = match (&self.modal, rendered.overlay_scroll.is_some()) {
             (Some(Modal::Review(review)), true) if review.proposal.is_some() => {
                 Some(super::PaintedReview::Tool(review.target))

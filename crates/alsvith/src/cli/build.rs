@@ -1,22 +1,11 @@
 //! What this executable is, for `--version`, `doctor` and crash reports.
 
-use std::{
-    io,
-    panic::{self, PanicHookInfo},
-    sync::atomic::{AtomicBool, Ordering},
-};
+use std::panic::{self, PanicHookInfo};
 
-use crossterm::{
-    cursor::Show,
-    event::{DisableBracketedPaste, DisableMouseCapture},
-    execute,
-    terminal::disable_raw_mode,
-};
+use crossterm::terminal::disable_raw_mode;
 
 /// The release, source commit and target, such as `0.1.0 (1a2b3c4d5e6f, x86_64-unknown-linux-gnu)`.
 pub(crate) const VERSION: &str = version();
-
-static FULL_SCREEN: AtomicBool = AtomicBool::new(false);
 
 const fn version() -> &'static str {
     if env!("ALSVITH_BUILD_COMMIT").is_empty() {
@@ -38,28 +27,16 @@ const fn version() -> &'static str {
     }
 }
 
-/// Record whether the terminal interface owns the screen, so a crash can hand it back.
-pub(crate) fn full_screen(active: bool) {
-    FULL_SCREEN.store(active, Ordering::SeqCst);
-}
-
 /// After a crash, release the terminal modes the interface set and say how to report it.
 ///
-/// The terminal library's own hook leaves raw mode and the alternate screen. Mouse reporting
-/// and bracketed paste would otherwise outlive the process and garble the shell.
+/// The terminal library's own hook leaves raw mode and the alternate screen. The modes the
+/// interface turned on itself would otherwise outlive the process and garble the shell.
 pub(crate) fn report_crashes() {
     let previous = panic::take_hook();
     panic::set_hook(Box::new(move |info: &PanicHookInfo<'_>| {
         // A prompt outside the full-screen interface can also hold the terminal in raw mode.
         let _ = disable_raw_mode();
-        if FULL_SCREEN.swap(false, Ordering::SeqCst) {
-            let _ = execute!(
-                io::stdout(),
-                DisableMouseCapture,
-                DisableBracketedPaste,
-                Show
-            );
-        }
+        let _ = crate::tui::window::release();
         if closed_pipe(info) {
             // The reader went away, as with `alsvth sessions list | head`. Rust ignores
             // SIGPIPE, so end the way the signal would have, without a crash report.

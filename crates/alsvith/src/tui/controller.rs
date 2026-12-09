@@ -2,6 +2,7 @@ mod actions;
 mod activity;
 mod agents;
 mod approval;
+mod attention;
 mod checkpoints;
 mod clipboard;
 mod compaction;
@@ -241,6 +242,10 @@ pub(super) struct Controller {
     painted_plan: Option<Uuid>,
     painted_question: Option<(QuestionTarget, QuestionViewport)>,
     painted_task: Option<TaskTarget>,
+    attention: attention::Attention,
+    /// The window title the latest frame asks for, and the one the terminal was last sent.
+    window_title: String,
+    sent_window_title: String,
 }
 
 impl Controller {
@@ -272,7 +277,24 @@ impl Controller {
             painted_plan: None,
             painted_question: None,
             painted_task: None,
+            attention: attention::Attention::default(),
+            window_title: String::new(),
+            sent_window_title: String::new(),
         }
+    }
+
+    pub(super) fn enhanced_keys(&self) -> bool {
+        self.session().engine.config.settings.ui.enhanced_keys
+    }
+
+    /// The window title to send to the terminal, when the latest frame changed it. An empty
+    /// title leaves the terminal's own in place.
+    pub(super) fn changed_window_title(&mut self) -> Option<&str> {
+        if self.window_title.is_empty() || self.window_title == self.sent_window_title {
+            return None;
+        }
+        self.sent_window_title.clone_from(&self.window_title);
+        Some(&self.sent_window_title)
     }
 
     pub(super) fn take_terminal_action(&mut self) -> Option<TerminalAction> {

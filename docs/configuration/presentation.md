@@ -47,6 +47,7 @@ Tune paragraphs, headings, code, lists, tables, quotes, rules, links, and inline
 | `labels.composer_placeholder` | Template inside an empty composer. |
 | `labels.composer`, `labels.composer_normal` | Templates above the composer in insert and normal mode. |
 | `labels.streaming` | Template shown during streaming. |
+| `labels.window_title` | Template for the terminal window's title. The shipped title names the conversation and says when an approval or a question is waiting. Set it to `""` to leave the title alone. |
 | `labels.user`, `labels.assistant` | Plain author labels, empty by default. |
 
 Insert a template value with `{name}`, or show a fragment conditionally with `{?condition}text{/}`. Double braces display literal braces.
