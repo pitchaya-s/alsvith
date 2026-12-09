@@ -38,6 +38,8 @@ mod resilience;
 #[cfg(target_os = "linux")]
 #[path = "cli/review.rs"]
 mod review;
+#[path = "cli/search.rs"]
+mod search;
 #[path = "cli/shell.rs"]
 mod shell;
 #[cfg(unix)]
@@ -188,6 +190,7 @@ fn read_request(stream: &TcpStream) -> Request {
         }
         headers.push_str(&line);
     }
+    // A GET request, such as a search, has no body.
     let len: usize = headers
         .lines()
         .find_map(|line| {
@@ -195,13 +198,17 @@ fn read_request(stream: &TcpStream) -> Request {
             name.eq_ignore_ascii_case("content-length")
                 .then(|| value.trim().parse().unwrap())
         })
-        .unwrap();
+        .unwrap_or(0);
     let mut bytes = vec![0; len];
     std::io::Read::read_exact(&mut reader, &mut bytes).unwrap();
     Request {
         route,
         headers,
-        body: serde_json::from_slice(&bytes).unwrap(),
+        body: if len == 0 {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        },
     }
 }
 

@@ -29,6 +29,21 @@ Matches print as `path:line: text` and context lines as `path-line- text`. A sea
 
 When contained execution is available, `process_run` runs a reviewed command. Under the shipped policies the command sees a copy of the permitted workspace files and can use programs from `/usr/bin`. To build and test a project in place, set `execution.process.mode = "workspace"`. [Let commands change the workspace](../configuration/policies.md#let-commands-change-the-workspace) Use `alsvth doctor` to see the host's containment status. To format each edit or to hold a turn open until the tests pass, list your own commands under `execution.checks`. [Check the work with your own commands](../configuration/execution.md#check-the-work-with-your-own-commands) Public web fetches use the active network and tool policy. [Inspect what can leave the workspace](../safety.md#review-effects)
 
+## Search the web
+
+Give the model a search service under `web_search` and it can look things up with the `web_search` tool, then read a result with `web_fetch`. Each search sends its query to the service and returns titles, links and snippets. Searches are public fetches, so the active policy decides whether each one waits for your approval. Without a service, `web_search` is listed as unavailable and never offered to the model.
+
+```lua
+return {
+  web_search = {
+    provider = "brave",
+    credential = "env:BRAVE_API_KEY",
+  },
+}
+```
+
+Use `provider = "tavily"` with a Tavily key, or `provider = "searxng"` with the `endpoint` of a SearXNG instance whose JSON format is turned on. [Search settings](../configuration/tools.md#search-the-web)
+
 ## Add a Lua tool
 
 Define a bounded Lua calculation under `custom_tools`. Alsvith exposes it as `lua_NAME` and validates its input and optional output against the declared schemas. Add it to the profile's tool selection. [Tool configuration](../configuration/tools.md#define-a-local-tool) · [Tool commands](../commands/tools.md)

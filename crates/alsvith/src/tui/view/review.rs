@@ -218,7 +218,7 @@ pub(super) fn render(
         ),
         Some(Effect::PublicFetch) => (
             "Public fetch | External site",
-            "The destination receives the requested URL.",
+            "The destination receives the address or search query shown here.",
         ),
         Some(Effect::Process) => (
             "Contained process | Local",

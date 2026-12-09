@@ -12,6 +12,20 @@ Use `profiles.NAME.tools` to choose which eligible tools the profile offers to t
 
 Use exact model-facing tool names. Run `alsvth tools list --all` for the names and availability reasons under your selected provider and workspace. Use an approval policy to control when an eligible tool requires review. [Tool contracts](../guides/tool-contracts.md) · [Approval policies](policies.md)
 
+## Search the web
+
+`web_search` chooses the search service behind the `web_search` tool. The tool stays unavailable until `provider` is set.
+
+| Key | Value | Effect |
+| --- | --- | --- |
+| `provider` | `"brave"`, `"tavily"` or `"searxng"`. Unset by default | Send searches to the Brave Search API, the Tavily API, or a SearXNG instance. |
+| `endpoint` | URL. The service's search address by default | Send searches to another address, such as a gateway of your own. SearXNG has no default, so give its `/search` address. The address must use HTTPS or an HTTP loopback IP. |
+| `credential` | `env:NAME` or `keyring:NAME`. Unset by default | Read the API key that Brave and Tavily require. For SearXNG it is optional and sent as a bearer token. |
+| `results` | 1–10, `5` | Return this many results when the model does not ask for a number. |
+| `timeout_seconds` | 1–60, `15` | Stop a search that takes longer. |
+
+A search is a `public_fetch` effect, so the policy's `public_fetch` rule and `tool_rules.web_search` decide whether it needs approval. A search follows no redirects, uses no proxy and keeps no cookies, and only titles, links and snippets reach the model. [Approval policies](policies.md)
+
 ## Define a local tool
 
 Each `custom_tools` entry supplies a description, an input schema, an optional output schema, and a bounded Lua handler.

@@ -6,6 +6,7 @@ mod filesystem;
 mod lua;
 pub(crate) mod process;
 mod question;
+mod search;
 mod todo;
 mod web;
 
@@ -107,6 +108,7 @@ pub struct Toolbox {
     planning: Option<Planning>,
     admission: Option<Arc<AdmittedTools>>,
     edit_recorder: Option<EditRecorder>,
+    search: Option<Arc<crate::config::WebSearch>>,
 }
 
 impl Toolbox {
@@ -137,7 +139,17 @@ impl Toolbox {
             planning: None,
             admission: None,
             edit_recorder: None,
+            search: None,
         })
+    }
+
+    /// Offer `web_search` through this service when it names one.
+    pub fn with_web_search(mut self, settings: &crate::config::WebSearch) -> Self {
+        self.search = settings
+            .provider
+            .is_some()
+            .then(|| Arc::new(settings.clone()));
+        self
     }
 
     pub fn with_config_scope(mut self, scope: ConfigScope) -> Self {
@@ -402,6 +414,14 @@ impl Tools for Toolbox {
         );
         if call.name == QUESTION_TOOL {
             return Ok(PreparedTool::Question(arguments(call.arguments.clone())?));
+        }
+        if call.name == search::SEARCH_TOOL {
+            let settings = self
+                .search
+                .clone()
+                .context("web search is not configured")?;
+            let action = search::prepare(call.arguments.clone(), settings)?;
+            return Ok(self.attend(&call.name, action));
         }
         if let Some(tool) = self.lua_tools.get(&call.name) {
             let tool = tool.clone();

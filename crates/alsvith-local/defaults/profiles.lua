@@ -39,6 +39,10 @@ return {
       integration = "deny",
     },
   },
+  web_search = {
+    results = 5,
+    timeout_seconds = 15,
+  },
   execution = {
     concurrent_turns = 4,
     queued_requests_per_session = 32,

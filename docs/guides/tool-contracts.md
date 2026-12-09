@@ -412,3 +412,30 @@ Effect `public_fetch`.
   "type": "object"
 }
 ```
+
+## `web_search`
+
+Ask to search the web. Returns titles, links and snippets. Read a result with web_fetch.
+
+Effect `public_fetch`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "query": {
+      "maxLength": 400,
+      "type": "string"
+    },
+    "results": {
+      "maximum": 10,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "query"
+  ],
+  "type": "object"
+}
+```

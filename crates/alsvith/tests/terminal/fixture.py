@@ -72,6 +72,7 @@ class Fixture(http.server.BaseHTTPRequestHandler):
     mcp_requests = []
     approved_calls = []
     foreground_seen = threading.Event()
+    searches = []
     stop_long_turn = threading.Event()
     child_started = threading.Event()
     stop_child_turn = threading.Event()
@@ -81,6 +82,13 @@ class Fixture(http.server.BaseHTTPRequestHandler):
     reject_compaction = threading.Event()
 
     def do_GET(self):
+        if self.path.startswith("/search?"):
+            self.searches.append(self.path)
+            self.send("application/json", json.dumps({"results": [
+                {"title": "Release <b>notes</b>", "url": "https://example.com/notes", "content": "What changed in 2.0"},
+                {"title": "Changelog", "url": "https://example.com/changes", "content": "Every change"},
+            ]}).encode())
+            return
         if self.path != "/v1/models":
             self.send_error(404)
             return
@@ -128,6 +136,9 @@ class Fixture(http.server.BaseHTTPRequestHandler):
                 delta = {"content": "Child summary verified."}
             elif last["tool_call_id"] == "release_steps":
                 delta = {"content": "The release steps are listed."}
+            elif last["tool_call_id"] == "release_search":
+                found = "https://example.com/notes" in last["content"]
+                delta = {"content": "The search found the notes." if found else "The search found nothing."}
             elif last["tool_call_id"] == "release_done":
                 delta = {"content": "Every release step is done."}
             elif last["tool_call_id"] == "disabled_edit":
@@ -179,6 +190,9 @@ class Fixture(http.server.BaseHTTPRequestHandler):
                 "old": "Before review.",
                 "new": "Changed under review.",
             })
+            finish = "tool_calls"
+        elif last["content"] == "Search for the release notes.":
+            delta = tool_call("release_search", "web_search", {"query": "alsvith release notes"})
             finish = "tool_calls"
         elif last["content"] in ("List the release steps.", "Finish the release steps."):
             finished = last["content"] == "Finish the release steps."

@@ -3,10 +3,11 @@ use serde_json::json;
 
 use super::{
     filesystem::{MAX_CONTEXT_LINES, MAX_PATCH_BYTES, MAX_PATCH_STRIP},
+    search::SEARCH_TOOL,
     todo::TODO_TOOL,
 };
 
-pub(super) const BUILTIN_TOOLS: [(&str, Effect); 11] = [
+pub(super) const BUILTIN_TOOLS: [(&str, Effect); 12] = [
     ("files_read", Effect::WorkspaceRead),
     ("files_list", Effect::WorkspaceRead),
     ("files_search", Effect::WorkspaceRead),
@@ -16,6 +17,7 @@ pub(super) const BUILTIN_TOOLS: [(&str, Effect); 11] = [
     ("git_inspect", Effect::WorkspaceRead),
     ("process_run", Effect::Process),
     ("web_fetch", Effect::PublicFetch),
+    (SEARCH_TOOL, Effect::PublicFetch),
     (QUESTION_TOOL, Effect::OperatorInput),
     (TODO_TOOL, Effect::LocalCompute),
 ];
@@ -53,6 +55,9 @@ pub(super) fn specification(name: &str) -> ToolSpec {
     }
     if name == TODO_TOOL {
         return super::todo::specification();
+    }
+    if name == SEARCH_TOOL {
+        return super::search::specification();
     }
     let path = json!({"type":"string","description":"workspace-relative path"});
     let (description, properties, required) = match name {

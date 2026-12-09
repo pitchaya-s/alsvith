@@ -34,6 +34,7 @@ mod providers;
 mod reasoning;
 mod sampling;
 pub mod schedule;
+mod search;
 pub mod skills;
 mod tool_filter;
 mod ui;
@@ -67,6 +68,7 @@ pub use profile::{
 pub use providers::{ProviderConfig, ProviderKind, StructuredOutputMode, validate_provider};
 pub use reasoning::ReasoningSummary;
 pub use sampling::Sampling;
+pub use search::{MAX_SEARCH_RESULTS, SearchProvider, WebSearch};
 pub(crate) use tool_filter::list;
 pub use tool_filter::{SelectionDefault, ToolFilter};
 pub use ui::{
@@ -120,6 +122,7 @@ pub struct Settings {
     pub themes: BTreeMap<String, Theme>,
     pub workspace: WorkspaceConfig,
     pub skills: skills::Discovery,
+    pub web_search: WebSearch,
 }
 
 impl Settings {

@@ -54,6 +54,7 @@ pub enum ToolBlock {
     Connection,
     CatalogChanged,
     Admission,
+    Unconfigured,
 }
 
 impl ToolBlock {
@@ -72,6 +73,7 @@ impl ToolBlock {
             Self::Connection => "the MCP connection is closed",
             Self::CatalogChanged => "the MCP tool catalog changed",
             Self::Admission => "outside this request's admitted tool selection",
+            Self::Unconfigured => "set web_search.provider to choose a search service",
         }
     }
 }
@@ -198,6 +200,9 @@ impl Toolbox {
     ) -> std::result::Result<Rule, ToolBlock> {
         if !self.enabled {
             return Err(ToolBlock::Model);
+        }
+        if name == super::search::SEARCH_TOOL && self.search.is_none() {
+            return Err(ToolBlock::Unconfigured);
         }
         if !tool_selected(self.exposed.as_ref(), name) {
             return Err(ToolBlock::ToolList);

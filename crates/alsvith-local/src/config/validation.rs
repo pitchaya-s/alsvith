@@ -59,6 +59,7 @@ impl Settings {
             "execution.planning.apply_prompt must contain text and fit within 64 KiB"
         );
         self.workspace.validate()?;
+        self.web_search.validate()?;
         self.execution.process.validate()?;
         self.execution.checks.validate()?;
         ensure!(

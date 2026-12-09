@@ -2287,6 +2287,10 @@ return {
       ["todo_update"] = "expanded",
     },
   },
+  ["web_search"] = {
+    ["results"] = 5,
+    ["timeout_seconds"] = 15,
+  },
   ["workflows"] = {},
   ["workspace"] = {
     ["checkpoints"] = {

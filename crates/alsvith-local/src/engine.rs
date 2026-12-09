@@ -336,6 +336,7 @@ impl Engine {
         )?
         .with_config_scope(config.scope.clone())
         .with_process_settings(&config.settings.execution.process)
+        .with_web_search(&config.settings.web_search)
         .with_checks(config.settings.execution.checks.for_profile(&name))
         .with_lua_tools(&config.settings.custom_tools);
         let context = ContextPlan::load(

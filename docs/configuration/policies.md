@@ -23,7 +23,7 @@ Each effect takes `"allow"`, `"ask"`, or `"deny"`. Allow admits an otherwise eli
 | `operator_input` | `"allow"` | Model questions sent to the operator. |
 | `workspace_read` | `"allow"` | Reading and searching eligible workspace paths. |
 | `workspace_edit` | `"ask"` | Managed edits and filesystem changes. |
-| `public_fetch` | `"ask"` | Supported public web fetches. |
+| `public_fetch` | `"ask"` | Supported public web fetches and web searches. |
 | `process` | `"ask"` | Contained command execution. |
 | `process_mode` | Follows `execution.process.mode` | Where a command runs. `"projection"` uses a copy of the permitted files. `"workspace"` uses the workspace folder itself. |
 | `process_network` | Follows `execution.process.network` | Let a workspace command use the host network. |
