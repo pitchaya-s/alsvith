@@ -75,12 +75,14 @@ impl RestorePage {
                 body: "",
                 scroll: 0,
                 dockable: false,
+                diff: false,
             },
             RestoreState::Stopped(message) => Overlay::Detail {
                 title: "Restore stopped",
                 body: message,
                 scroll: self.scroll,
                 dockable: false,
+                diff: false,
             },
         }
     }
@@ -179,6 +181,7 @@ impl Controller {
             title: "Restored edit".into(),
             body: safe_text(&body),
             scroll: 0,
+            diff: false,
         }));
     }
 

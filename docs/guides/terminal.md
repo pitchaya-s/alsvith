@@ -27,6 +27,8 @@ Use `/provider`, `/model`, and `/effort` to choose inference settings. Use `/pro
 
 ## Inspect requests and approvals
 
+Open `/diff` to read the workspace's uncommitted changes, including files Git does not track yet, with added and removed lines colored. It compares the workspace folder with the last commit, or shows what your own command prints when `ui.diff.command` is set. [Diff options](../configuration/terminal.md#terminal-options)
+
 Open `/tasks` for running tasks and `/queue` for saved requests. Open `/review` or press F2 for pending approvals. Read the proposed effect and destination before deciding. Ctrl+Y approves a review and Ctrl+N declines. Open `/questions` to answer a question from a running turn.
 
 Use `/pause` to hold a turn at its next safe boundary and `/continue` to resume it. Use `/plan MESSAGE` to draft a plan and `/plans` to inspect the saved plan or approve execution. [Plans and background work](automation.md)

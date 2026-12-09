@@ -40,6 +40,7 @@ impl ReviewPage {
                 body: "",
                 scroll: 0,
                 dockable: false,
+                diff: false,
             },
         }
     }

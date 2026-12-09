@@ -550,6 +550,13 @@ return {
         ["label"] = "Copy the selected transcript entry",
         ["takes_argument"] = false,
       },
+      ["diff"] = {
+        ["action"] = "diff.open",
+        ["args"] = alsvith.null,
+        ["enabled"] = true,
+        ["label"] = "Show the workspace's uncommitted changes",
+        ["takes_argument"] = false,
+      },
       ["edit"] = {
         ["action"] = "editor.external",
         ["args"] = alsvith.null,
@@ -941,6 +948,10 @@ return {
       },
     },
     ["composer_lines"] = 7,
+    ["diff"] = {
+      ["max_bytes"] = 1048576,
+      ["untracked"] = true,
+    },
     ["editor"] = alsvith.null,
     ["enhanced_keys"] = true,
     ["hooks"] = {

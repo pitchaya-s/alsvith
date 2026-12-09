@@ -64,6 +64,7 @@ impl Controller {
             title: "Saved approval".into(),
             body: safe_text(&body),
             scroll: 0,
+            diff: false,
         }));
     }
 

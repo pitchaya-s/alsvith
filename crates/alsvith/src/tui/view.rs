@@ -116,6 +116,8 @@ pub(super) enum Overlay<'a> {
         body: &'a str,
         scroll: usize,
         dockable: bool,
+        /// Color added and removed lines.
+        diff: bool,
     },
 }
 

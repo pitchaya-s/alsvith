@@ -598,6 +598,7 @@ fn detail_splits_only_when_both_panes_fit() {
         body: "first\n    indented second",
         scroll: 0,
         dockable: true,
+        diff: false,
     });
     let wide = snapshot(100, 30, &view);
     assert!(

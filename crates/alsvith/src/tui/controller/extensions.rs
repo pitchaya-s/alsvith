@@ -42,6 +42,7 @@ impl Controller {
                     title: "Session settings rejected".into(),
                     body: safe_text(&format!("{error:#}")),
                     scroll: 0,
+                    diff: false,
                 }));
                 return;
             }

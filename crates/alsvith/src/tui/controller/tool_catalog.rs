@@ -102,6 +102,7 @@ impl Controller {
                 session.engine.profile
             )),
             scroll: 0,
+            diff: false,
         }));
     }
 }

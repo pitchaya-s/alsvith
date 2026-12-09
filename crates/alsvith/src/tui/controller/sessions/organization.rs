@@ -90,6 +90,7 @@ impl OrganizationPage {
             }),
             scroll: 0,
             dockable: false,
+            diff: false,
         }
     }
 

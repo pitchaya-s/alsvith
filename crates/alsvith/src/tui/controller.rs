@@ -3,6 +3,7 @@ mod activity;
 mod agents;
 mod approval;
 mod attention;
+mod changes;
 mod checkpoints;
 mod clipboard;
 mod compaction;
@@ -124,6 +125,8 @@ pub(super) enum Update {
     Resource(Uuid, String, Result<(ResourceMention, String)>),
     /// What a status command printed, for the conversation it ran for.
     Status(Uuid, String, Result<String>),
+    /// The workspace's changes, for the conversation `/diff` was asked in.
+    Diff(Uuid, Result<super::diff::Changes>),
 }
 
 #[derive(Clone, Copy)]
@@ -224,6 +227,8 @@ enum Page {
         title: String,
         body: String,
         scroll: usize,
+        /// Color added and removed lines.
+        diff: bool,
     },
 }
 
@@ -627,13 +632,14 @@ impl Controller {
             }
             Update::Prompt(session, command, result) => self.mcp_prompt_loaded(session, &command, result),
             Update::Resource(session, mention, result) => self.mcp_resource_loaded(session, &mention, result),
+            Update::Diff(view, result) => self.diff_loaded(view, result),
             Update::Status(view, name, result) => {
                 return self.sessions.contains_key(&view)
                     && self.status.finished(view, name, result)
                     && view == self.current;
             }
             Update::Source(request, title, result) if self.request == request => match result {
-                Ok(body) => self.set_page(Some(Page::Detail { title, body: safe_text(&body), scroll: 0 })),
+                Ok(body) => self.set_page(Some(Page::Detail { title, body: safe_text(&body), scroll: 0, diff: false })),
                 Err(error) => self.set_notice(format!("Cannot open source · {error:#}")),
             },
             _ => {}

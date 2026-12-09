@@ -201,6 +201,7 @@ impl Controller {
             title: format!("MCP · {id}"),
             body: safe_text(&body),
             scroll: 0,
+            diff: false,
         }));
     }
 

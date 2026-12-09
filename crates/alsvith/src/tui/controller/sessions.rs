@@ -123,6 +123,7 @@ impl Controller {
                 title: source,
                 body: entry.text.clone(),
                 scroll: 0,
+                diff: false,
             }));
             return;
         }

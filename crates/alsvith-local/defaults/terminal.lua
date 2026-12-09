@@ -53,6 +53,7 @@ return {
       share_placeholder = "[Output of {command} +{lines} lines]",
     },
     mentions = { mcp_resources = true, resource_placeholder = "[@{mention} +{lines} lines]" },
+    diff = { untracked = true, max_bytes = 1048576 },
     paste = {
       attach_extensions = { "png", "jpg", "jpeg", "gif", "webp" },
       collapse_lines = 10,
@@ -389,6 +390,10 @@ return {
       context = {
         action = "context.open",
         label = "Inspect context and sources",
+      },
+      diff = {
+        action = "diff.open",
+        label = "Show the workspace's uncommitted changes",
       },
       compact = {
         action = "context.compact",

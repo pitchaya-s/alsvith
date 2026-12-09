@@ -21,6 +21,7 @@ pub struct Ui {
     pub shell: ShellEscape,
     pub paste: PasteSettings,
     pub mentions: MentionSettings,
+    pub diff: DiffSettings,
     pub reading_width: Option<u16>,
     pub composer_lines: u16,
     pub keys: Keys,
@@ -48,6 +49,7 @@ impl Default for Ui {
             shell: ShellEscape::default(),
             paste: PasteSettings::default(),
             mentions: MentionSettings::default(),
+            diff: DiffSettings::default(),
             reading_width: None,
             composer_lines: 7,
             keys: Keys::default(),
@@ -121,6 +123,50 @@ impl ShellEscape {
             (1..=80).contains(&self.share_placeholder.chars().count())
                 && !self.share_placeholder.chars().any(char::is_control),
             "ui.shell.share_placeholder needs 1 to 80 characters on one line"
+        );
+        Ok(())
+    }
+}
+
+/// What `/diff` shows.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DiffSettings {
+    /// A program and arguments whose output is the diff, run in the workspace folder. Without
+    /// it, Git compares the working tree with the last commit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<Vec<String>>,
+    /// Show the files Git does not track yet as added.
+    pub untracked: bool,
+    /// The most bytes of the diff that are shown.
+    pub max_bytes: usize,
+}
+
+impl Default for DiffSettings {
+    fn default() -> Self {
+        Self {
+            command: None,
+            untracked: true,
+            max_bytes: 1024 * 1024,
+        }
+    }
+}
+
+impl DiffSettings {
+    pub(crate) fn validate(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.command.as_ref().is_none_or(|argv| {
+                (1..=32).contains(&argv.len())
+                    && !argv[0].trim().is_empty()
+                    && argv
+                        .iter()
+                        .all(|part| part.len() <= 4096 && !part.chars().any(char::is_control))
+            }),
+            "ui.diff.command needs a program and up to 31 arguments on one line each"
+        );
+        anyhow::ensure!(
+            (4096..=16 * 1024 * 1024).contains(&self.max_bytes),
+            "ui.diff.max_bytes must be from 4096 to 16777216"
         );
         Ok(())
     }
@@ -481,6 +527,7 @@ pub const UI_ACTIONS: &[&str] = &[
     "memory.save",
     "context.open",
     "context.compact",
+    "diff.open",
     "history.open",
     "tools.open",
     "mcp.open",

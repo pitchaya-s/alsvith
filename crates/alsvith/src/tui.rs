@@ -2,6 +2,7 @@ mod bootstrap;
 mod commands;
 mod composer;
 mod controller;
+mod diff;
 mod dropped;
 mod entry;
 pub(crate) mod external;

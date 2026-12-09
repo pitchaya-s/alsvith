@@ -98,6 +98,7 @@ pub(super) fn draw(
             title,
             body,
             scroll,
+            diff,
             ..
         }) => {
             rendered.overlay_scroll = Some(inspection::render(
@@ -107,6 +108,7 @@ pub(super) fn draw(
                     title,
                     body,
                     scroll: *scroll,
+                    diff: *diff,
                 },
                 &keys.detail,
                 focus,

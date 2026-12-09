@@ -72,8 +72,8 @@ pub use search::{MAX_SEARCH_RESULTS, SearchProvider, WebSearch};
 pub(crate) use tool_filter::list;
 pub use tool_filter::{SelectionDefault, ToolFilter};
 pub use ui::{
-    ActionBinding, Disclosure, PasteSettings, PromptAutoOpen, PromptSettings, STATUS_MODULES,
-    ShellEscape, StatusCommand, Statusline, Theme, UI_ACTIONS, Ui,
+    ActionBinding, DiffSettings, Disclosure, PasteSettings, PromptAutoOpen, PromptSettings,
+    STATUS_MODULES, ShellEscape, StatusCommand, Statusline, Theme, UI_ACTIONS, Ui,
 };
 pub use validation::validate_id;
 pub use workflow::{Workflow, WorkflowPlan};

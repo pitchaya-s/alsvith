@@ -137,6 +137,7 @@ impl Controller {
             title: "Request".into(),
             body: detail,
             scroll: 0,
+            diff: false,
         }));
     }
 }

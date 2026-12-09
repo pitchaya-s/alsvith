@@ -146,10 +146,12 @@ impl Controller {
                     title,
                     body,
                     scroll,
+                    diff,
                 }) => Some(Overlay::Detail {
                     title,
                     body,
                     scroll: *scroll,
+                    diff: *diff,
                     dockable: true,
                 }),
                 None => None,

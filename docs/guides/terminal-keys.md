@@ -30,6 +30,7 @@ Type `/` at the start of a draft to find enabled commands, or `@` before a word 
 | `/attach [PATH]` | Choose a permitted workspace text file or attach it by path. |
 | `/clear-attachments` | Remove selected sources from the draft. |
 | `/context` | Inspect model, reasoning, workspace scope, context usage, and sources. |
+| `/diff` | Show the workspace's uncommitted changes, new files included. |
 | `/compact` | Request compaction of earlier context for the settled conversation. |
 | `/tools` | Browse tool availability, inspect permissions, and adjust the current selection. |
 | `/skills` | Browse discovered skills and groups and adjust the current selection. |

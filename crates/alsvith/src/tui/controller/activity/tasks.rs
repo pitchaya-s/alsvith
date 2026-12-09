@@ -39,6 +39,7 @@ impl TaskPage {
             body: &self.body,
             scroll: self.scroll,
             dockable: true,
+            diff: false,
         }
     }
 }

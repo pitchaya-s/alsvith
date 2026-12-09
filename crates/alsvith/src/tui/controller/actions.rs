@@ -186,9 +186,11 @@ impl Controller {
                     title: "Context".into(),
                     body: self.session().context_detail(),
                     scroll: 0,
+                    diff: false,
                 }));
             }
             "context.compact" => self.compact_context(),
+            "diff.open" => self.open_diff(),
             "source.attach" => self.attach(PathBuf::from(argument)),
             "workspace.open" => self.workspace_picker(query.trim(), args.sort_by, args.placement),
             "skill.use" => self.use_skill(selection),

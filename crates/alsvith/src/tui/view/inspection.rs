@@ -4,6 +4,7 @@ use alsvith_local::config::{ActionArgs, KeyBinding};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
+    style::Style,
     text::Line,
     widgets::Clear,
 };
@@ -21,6 +22,25 @@ pub(super) struct Detail<'a> {
     pub title: &'a str,
     pub body: &'a str,
     pub scroll: usize,
+    /// Color added and removed lines, and file and hunk headers.
+    pub diff: bool,
+}
+
+/// The color of one line of a unified diff.
+fn diff_style(line: &str, palette: Palette) -> Style {
+    if line.starts_with("diff ")
+        || line.starts_with("--- ")
+        || line.starts_with("+++ ")
+        || line.starts_with("@@")
+    {
+        Style::new().fg(palette.accent)
+    } else if line.starts_with('+') {
+        Style::new().fg(palette.success)
+    } else if line.starts_with('-') {
+        Style::new().fg(palette.warning)
+    } else {
+        Style::default()
+    }
 }
 
 pub(super) fn render(
@@ -44,8 +64,16 @@ pub(super) fn render(
     let width = usize::from(area.width);
     let lines: Vec<_> = safe_text(detail.body)
         .split('\n')
-        .flat_map(|line| literal_rows(&line.replace('\t', "    "), width))
-        .map(Line::raw)
+        .flat_map(|line| {
+            let style = if detail.diff {
+                diff_style(line, palette)
+            } else {
+                Style::default()
+            };
+            literal_rows(&line.replace('\t', "    "), width)
+                .into_iter()
+                .map(move |row| Line::styled(row, style))
+        })
         .collect();
     let height = usize::from(content.height);
     let limit = lines.len().saturating_sub(height);
