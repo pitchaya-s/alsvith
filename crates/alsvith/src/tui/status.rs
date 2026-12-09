@@ -29,6 +29,8 @@ pub(super) struct StatusSources {
     due: BTreeMap<(Uuid, String), Instant>,
     running: BTreeSet<(Uuid, String)>,
     branch: Option<Branch>,
+    /// How many background processes the shown conversation had at the last look.
+    processes: usize,
 }
 
 struct Branch {
@@ -127,6 +129,11 @@ impl StatusSources {
 
     pub(super) fn branch(&self) -> Option<&str> {
         self.branch.as_ref()?.name.as_deref()
+    }
+
+    /// Note how many background processes run. Returns whether the number changed.
+    pub(super) fn refresh_processes(&mut self, running: usize) -> bool {
+        std::mem::replace(&mut self.processes, running) != running
     }
 }
 

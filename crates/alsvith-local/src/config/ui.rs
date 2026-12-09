@@ -380,6 +380,7 @@ pub const STATUS_MODULES: &[&str] = &[
     "effort",
     "context",
     "tasks",
+    "processes",
     "todo",
     "usage",
 ];
@@ -565,6 +566,8 @@ pub const UI_ACTIONS: &[&str] = &[
     "context.compact",
     "diff.open",
     "picture.paste",
+    "processes.open",
+    "processes.stop",
     "history.open",
     "tools.open",
     "mcp.open",

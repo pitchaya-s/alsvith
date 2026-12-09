@@ -37,6 +37,7 @@ from terminal.layouts import responsive_layouts, welcome_layout
 from terminal.mcp_prompts import mcp_prompt_journeys
 from terminal.status_line import status_line_journeys
 from terminal.changes import change_journeys
+from terminal.processes import process_journeys
 from terminal.mcp import managed_connections, profile_connections
 from terminal.mcp_catalog import stdio_catalog_refresh
 from terminal.mcp_catalog_http import http_catalog_refresh
@@ -233,6 +234,7 @@ def main():
             mcp_prompt_journeys(Path(temporary), server.server_port)
             status_line_journeys(Path(temporary), server.server_port)
             change_journeys(Path(temporary), server.server_port)
+            process_journeys(Path(temporary), server.server_port)
             managed_connections(Path(temporary), server.server_port)
             profile_connections(Path(temporary), server.server_port)
             stdio_connections(Path(temporary), server.server_port)

@@ -45,6 +45,55 @@ pub struct ProcessSettings {
     pub protect: Vec<String>,
     /// Workspace paths a workspace command cannot see.
     pub hide: Vec<String>,
+    /// Commands the model leaves running with `process_start`.
+    pub background: BackgroundSettings,
+}
+
+/// Limits for commands that keep running in the background.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BackgroundSettings {
+    /// How many can run at once. 0 removes the tools that start and follow them.
+    pub max_processes: u8,
+    /// Seconds one may run before it is stopped.
+    pub timeout_seconds: u32,
+    /// The most recent output kept for each, in bytes.
+    pub output_bytes: usize,
+    /// Seconds `process_start` waits for a command's first output before it answers.
+    pub start_seconds: u8,
+}
+
+impl Default for BackgroundSettings {
+    fn default() -> Self {
+        Self {
+            max_processes: 4,
+            timeout_seconds: 3600,
+            output_bytes: 64 * 1024,
+            start_seconds: 2,
+        }
+    }
+}
+
+impl BackgroundSettings {
+    fn validate(&self) -> Result<()> {
+        ensure!(
+            self.max_processes <= 16,
+            "execution.process.background.max_processes must be from 0 to 16"
+        );
+        ensure!(
+            (1..=86_400).contains(&self.timeout_seconds),
+            "execution.process.background.timeout_seconds must be from 1 to 86400"
+        );
+        ensure!(
+            (4096..=4 * 1024 * 1024).contains(&self.output_bytes),
+            "execution.process.background.output_bytes must be from 4096 to 4194304"
+        );
+        ensure!(
+            self.start_seconds <= 30,
+            "execution.process.background.start_seconds must be from 0 to 30"
+        );
+        Ok(())
+    }
 }
 
 impl Default for ProcessSettings {
@@ -62,6 +111,7 @@ impl Default for ProcessSettings {
             // A command that could write here could plant code that later runs unconfined.
             protect: vec![".git".into(), ".alsvith".into()],
             hide: Vec::new(),
+            background: BackgroundSettings::default(),
         }
     }
 }
@@ -122,7 +172,7 @@ impl ProcessSettings {
                 "execution.process.env value for {name:?} must fit within 4096 bytes"
             );
         }
-        Ok(())
+        self.background.validate()
     }
 }
 

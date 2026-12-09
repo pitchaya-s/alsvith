@@ -20,6 +20,7 @@ use std::{
 
 use crate::session::DelegationOrigin;
 pub use crate::session::TurnInput as Invocation;
+pub use crate::tools::process::background::ProcessSummary;
 use alsvith_core::{Effect, Model, ReasoningEffort, Rule, Tools};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
@@ -137,6 +138,21 @@ impl Engine {
             rules,
             blocked: tool.blocked,
         })
+    }
+
+    /// The commands the model left running in this conversation, and those that ended lately.
+    pub fn background_processes(&self) -> Vec<ProcessSummary> {
+        self.toolbox.background().summaries()
+    }
+
+    /// How many commands the model left running are still running.
+    pub fn running_background_processes(&self) -> usize {
+        self.toolbox.background().running()
+    }
+
+    /// Stop a command the model left running, and report its last output.
+    pub async fn stop_background_process(&self, number: u32) -> Result<String> {
+        self.toolbox.background().stop(number).await
     }
 
     pub fn tool_catalog(&self, include_disabled: bool) -> Vec<ToolInfo> {

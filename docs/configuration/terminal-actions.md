@@ -88,6 +88,7 @@ Picker arguments cover commands, sessions, tasks, queue, history, tools, MCP, sk
 | `source.attach`, `source.clear`, `memory.open`, `memory.save`, `context.open`, `context.compact` | Select prompt sources, browse and save notes, inspect model context, or compact it. |
 | `diff.open` | Show the workspace's uncommitted changes. |
 | `picture.paste` | Attach the picture on the clipboard to the next message. |
+| `processes.open`, `processes.stop` | Show the commands the model left running, or stop one by number, or `all`. |
 | `editor.external`, `editor.submit`, `editor.newline`, `editor.undo`, `editor.redo`, `editor.complete_or_focus` | Edit in a configured program, send a prompt, insert a newline, navigate the edit history, or complete input and move focus. |
 | `shell.run` | Run the argument as a command of your own on the terminal, under `ui.shell`. |
 | `history.previous`, `history.next` | Step through stored prompts in the composer. |

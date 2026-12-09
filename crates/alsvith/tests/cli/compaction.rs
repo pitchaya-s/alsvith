@@ -8,7 +8,7 @@ fn configure(fixture: &Fixture) {
     let config = fixture.config("openai_compatible");
     let content = fs::read_to_string(&config)
         .unwrap()
-        .replace("context_window = 16384", "context_window = 4096")
+        .replace("context_window = 16384", "context_window = 5120")
         .replace(
             "wall_seconds = 15",
             "wall_seconds = 15, output_tokens = 256",

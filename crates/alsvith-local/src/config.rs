@@ -61,7 +61,7 @@ pub use policy::{
     ToolRuleDecision, ToolRules, WorkspacePaths,
 };
 pub(crate) use process::host_path;
-pub use process::{ProcessMode, ProcessSettings};
+pub use process::{BackgroundSettings, ProcessMode, ProcessSettings};
 pub use profile::{
     AlertKind, Command, Execution, Notifications, PlanningSettings, Profile, UnfocusedAlert,
 };

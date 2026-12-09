@@ -136,6 +136,9 @@ class Fixture(http.server.BaseHTTPRequestHandler):
                 delta = {"content": "Child summary verified."}
             elif last["tool_call_id"] == "release_steps":
                 delta = {"content": "The release steps are listed."}
+            elif last["tool_call_id"] == "preview_start":
+                started = "preview ready" in last["content"]
+                delta = {"content": "The preview server runs." if started else "The preview server did not start."}
             elif last["tool_call_id"] == "release_search":
                 found = "https://example.com/notes" in last["content"]
                 delta = {"content": "The search found the notes." if found else "The search found nothing."}
@@ -189,6 +192,11 @@ class Fixture(http.server.BaseHTTPRequestHandler):
                 "path": "fixture.md",
                 "old": "Before review.",
                 "new": "Changed under review.",
+            })
+            finish = "tool_calls"
+        elif last["content"] == "Start the preview server.":
+            delta = tool_call("preview_start", "process_start", {
+                "argv": ["sh", "-c", "echo preview ready; while true; do sleep 1; done"],
             })
             finish = "tool_calls"
         elif last["content"] == "Search for the release notes.":

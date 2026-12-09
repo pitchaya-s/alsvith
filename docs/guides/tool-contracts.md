@@ -231,6 +231,31 @@ Effect `workspace_read`.
 }
 ```
 
+## `process_output`
+
+Read what a process started with process_start printed since you last read it, and whether it still runs. Without number, list the processes.
+
+Effect `local_compute`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "number": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "wait_seconds": {
+      "description": "wait this long for new output when there is none yet",
+      "maximum": 30,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "type": "object"
+}
+```
+
 ## `process_run`
 
 Ask to run a system executable inside an isolated copy of selected workspace files. Use argv, not shell syntax.
@@ -256,6 +281,58 @@ Effect `process`.
   },
   "required": [
     "argv"
+  ],
+  "type": "object"
+}
+```
+
+## `process_start`
+
+Ask to start a program that keeps running in the background, such as a development server or a file watcher, where process_run would run it. Returns its number and first output. Read more with process_output and end it with process_stop. Use argv, not shell syntax.
+
+Effect `process`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "argv": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 40,
+      "minItems": 1,
+      "type": "array"
+    },
+    "scratch": {
+      "description": "make the disposable workspace copy writable",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "argv"
+  ],
+  "type": "object"
+}
+```
+
+## `process_stop`
+
+Stop a process started with process_start and read its last output.
+
+Effect `local_compute`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "number": {
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "number"
   ],
   "type": "object"
 }

@@ -167,6 +167,12 @@ return {
       ["revision_instructions"] = "Revise the saved plan using the operator's feedback and return the complete revised plan.",
     },
     ["process"] = {
+      ["background"] = {
+        ["max_processes"] = 4,
+        ["output_bytes"] = 65536,
+        ["start_seconds"] = 2,
+        ["timeout_seconds"] = 3600,
+      },
       ["env"] = {},
       ["hide"] = alsvith.array({}),
       ["mode"] = "projection",
@@ -691,6 +697,13 @@ return {
         ["label"] = "Change tool approvals",
         ["takes_argument"] = false,
       },
+      ["processes"] = {
+        ["action"] = "processes.open",
+        ["args"] = alsvith.null,
+        ["enabled"] = true,
+        ["label"] = "Show the commands the model left running",
+        ["takes_argument"] = false,
+      },
       ["profile"] = {
         ["action"] = "profile.open",
         ["args"] = alsvith.null,
@@ -889,6 +902,13 @@ return {
         ["enabled"] = true,
         ["label"] = "Send a correction to the running turn",
         ["takes_argument"] = false,
+      },
+      ["stop-process"] = {
+        ["action"] = "processes.stop",
+        ["args"] = alsvith.null,
+        ["enabled"] = true,
+        ["label"] = "Stop a command the model left running, by number or all",
+        ["takes_argument"] = true,
       },
       ["tasks"] = {
         ["action"] = "tasks.open",
@@ -2351,6 +2371,7 @@ return {
         "context",
         "todo",
         "tasks",
+        "processes",
       },
     },
     ["theme"] = "terminal",

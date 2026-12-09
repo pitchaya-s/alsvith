@@ -32,6 +32,8 @@ Type `/` at the start of a draft to find enabled commands, or `@` before a word 
 | `/context` | Inspect model, reasoning, workspace scope, context usage, and sources. |
 | `/diff` | Show the workspace's uncommitted changes, new files included. |
 | `/picture` | Attach the picture on the clipboard to the next message. |
+| `/processes` | Show the commands the model left running, with their latest output. |
+| `/stop-process NUMBER` | Stop a command the model left running. `/stop-process all` stops every one. |
 | `/compact` | Request compaction of earlier context for the settled conversation. |
 | `/tools` | Browse tool availability, inspect permissions, and adjust the current selection. |
 | `/skills` | Browse discovered skills and groups and adjust the current selection. |

@@ -1,3 +1,4 @@
+pub(crate) mod background;
 #[cfg(target_os = "linux")]
 mod linux;
 
@@ -117,6 +118,60 @@ impl Action for ProcessAction {
                 "contained process execution is unavailable on this platform".into(),
             )
         }
+    }
+}
+
+/// Prepare a command that keeps running in the background once its call is approved.
+pub(super) fn prepare_start(
+    workspace: &Workspace,
+    request: Request,
+    project_workspace: bool,
+    scope: &ProcessScope,
+    processes: background::Processes,
+) -> Result<Box<dyn Action>> {
+    let settings = scope.settings.background.clone();
+    anyhow::ensure!(
+        settings.max_processes > 0,
+        "background processes are turned off in execution.process.background"
+    );
+    processes.ensure_room(settings.max_processes)?;
+    let command = request.argv.join(" ");
+    // The plan states the background limit in place of the one for commands that finish.
+    let mut limited = scope.clone();
+    let mut process_settings = (*scope.settings).clone();
+    process_settings.timeout_seconds = settings.timeout_seconds;
+    limited.settings = Arc::new(process_settings);
+    #[cfg(target_os = "linux")]
+    {
+        let (mut plan, subject, sandbox) =
+            linux::Sandbox::prepare(workspace, request, project_workspace, &limited)?;
+        plan.preview.push_str(
+            "\nKeeps running in the background until it ends, is stopped, or the conversation closes",
+        );
+        let subject = subject.map(|subject| ApprovalSubject {
+            fingerprint: format!("background {}", subject.fingerprint),
+            summary: format!("Start {command} in the background in the workspace"),
+        });
+        Ok(Box::new(background::StartAction {
+            plan,
+            subject,
+            command,
+            processes,
+            settings,
+            sandbox,
+        }))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (
+            workspace,
+            request,
+            project_workspace,
+            limited,
+            command,
+            processes,
+        );
+        anyhow::bail!("contained process execution is unavailable on this platform")
     }
 }
 

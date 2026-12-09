@@ -3,11 +3,12 @@ use serde_json::json;
 
 use super::{
     filesystem::{MAX_CONTEXT_LINES, MAX_PATCH_BYTES, MAX_PATCH_STRIP},
+    process::background::{self, OUTPUT_TOOL, START_TOOL, STOP_TOOL},
     search::SEARCH_TOOL,
     todo::TODO_TOOL,
 };
 
-pub(super) const BUILTIN_TOOLS: [(&str, Effect); 12] = [
+pub(super) const BUILTIN_TOOLS: [(&str, Effect); 15] = [
     ("files_read", Effect::WorkspaceRead),
     ("files_list", Effect::WorkspaceRead),
     ("files_search", Effect::WorkspaceRead),
@@ -16,6 +17,9 @@ pub(super) const BUILTIN_TOOLS: [(&str, Effect); 12] = [
     ("files_patch", Effect::WorkspaceEdit),
     ("git_inspect", Effect::WorkspaceRead),
     ("process_run", Effect::Process),
+    (START_TOOL, Effect::Process),
+    (OUTPUT_TOOL, Effect::LocalCompute),
+    (STOP_TOOL, Effect::LocalCompute),
     ("web_fetch", Effect::PublicFetch),
     (SEARCH_TOOL, Effect::PublicFetch),
     (QUESTION_TOOL, Effect::OperatorInput),
@@ -49,7 +53,27 @@ pub(super) fn workspace_process(network: bool) -> ToolSpec {
     }
 }
 
+/// The contract for commands that keep running, built from the one for commands that finish.
+pub(super) fn process_start(run: ToolSpec) -> ToolSpec {
+    ToolSpec {
+        name: START_TOOL.into(),
+        description: format!(
+            "Ask to start a program that keeps running in the background, such as a development server or a file watcher, where process_run would run it. Returns its number and first output. Read more with process_output and end it with process_stop. {}",
+            run.description
+                .split_once(". ")
+                .map_or("", |(_, rest)| rest)
+        ),
+        ..run
+    }
+}
+
 pub(super) fn specification(name: &str) -> ToolSpec {
+    if name == OUTPUT_TOOL || name == STOP_TOOL {
+        return background::specification(name);
+    }
+    if name == START_TOOL {
+        return process_start(specification("process_run"));
+    }
     if name == QUESTION_TOOL {
         return super::question::specification();
     }

@@ -172,7 +172,7 @@ Hooks can observe model start and retry, a requested review, a finished tool, or
 | `presentation` | Display settings | [Presentation and Markdown](presentation.md) |
 | `onboarding` | Provider wizard settings | [Setup wizard](onboarding.md) |
 
-Status modules show `archive` and `imported` flags, `workspace`, the workspace's Git `branch`, `profile`, `agent`, `policy`, editing `mode`, `run` state, `model`, `effort`, `context` usage, `todo` progress while the model's list has open items, active `tasks`, or latest request `usage`. The `branch` module names the checked-out branch, or the start of the commit when no branch is checked out, and follows a change within two seconds.
+Status modules show `archive` and `imported` flags, `workspace`, the workspace's Git `branch`, `profile`, `agent`, `policy`, editing `mode`, `run` state, `model`, `effort`, `context` usage, `todo` progress while the model's list has open items, active `tasks`, running background `processes`, or latest request `usage`. The `branch` module names the checked-out branch, or the start of the commit when no branch is checked out, and follows a change within two seconds.
 
 Set `themes.NAME.label` to describe the theme in `/theme`, in up to 80 characters. Set `accent` for highlights, `muted` for secondary text, `warning` for warnings, and `success` for successful states. The palette accepts `cyan`, `blue`, `green`, `magenta`, `yellow`, `white`, and RGB hex. Set `composer_background` and `composer_foreground` for the input and user-message surface.
 

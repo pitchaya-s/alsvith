@@ -27,6 +27,7 @@ mod picker_input;
 mod pictures;
 mod plans;
 mod presets;
+mod processes;
 mod question_input;
 mod questions;
 mod queue;
@@ -130,6 +131,8 @@ pub(super) enum Update {
     Diff(Uuid, Result<super::diff::Changes>),
     /// The picture read from the clipboard, for the conversation it is attached to.
     Picture(Uuid, Result<Vec<u8>>),
+    /// The numbers of the background processes `/stop-process` stopped, or why it could not.
+    ProcessesStopped(Uuid, Vec<Result<u32>>),
 }
 
 #[derive(Clone, Copy)]
@@ -376,8 +379,13 @@ impl Controller {
         let engine = self.session().engine.clone();
         let status = &engine.config.settings.ui.status;
         let directory = engine.workspace.as_ref().map(PathBuf::from);
-        let changed =
+        let mut changed =
             status.shows("branch") && self.status.refresh_branch(directory.as_deref(), now);
+        if status.shows("processes") {
+            changed |= self
+                .status
+                .refresh_processes(engine.running_background_processes());
+        }
         let shown = status
             .commands
             .iter()
@@ -637,6 +645,9 @@ impl Controller {
             Update::Resource(session, mention, result) => self.mcp_resource_loaded(session, &mention, result),
             Update::Diff(view, result) => self.diff_loaded(view, result),
             Update::Picture(view, result) => return self.picture_pasted(view, result),
+            Update::ProcessesStopped(view, results) => {
+                return self.processes_stopped(view, results);
+            }
             Update::Status(view, name, result) => {
                 return self.sessions.contains_key(&view)
                     && self.status.finished(view, name, result)

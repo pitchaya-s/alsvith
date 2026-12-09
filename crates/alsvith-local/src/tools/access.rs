@@ -10,7 +10,14 @@ use crate::{
     mcp::{RemoteServer, valid_tool_name},
 };
 
-use super::{DELEGATE_TOOL, Toolbox, process, web};
+use super::{
+    DELEGATE_TOOL, Toolbox,
+    process::{
+        self,
+        background::{OUTPUT_TOOL, START_TOOL, STOP_TOOL},
+    },
+    web,
+};
 
 #[derive(Serialize)]
 pub struct CallAccess {
@@ -55,6 +62,7 @@ pub enum ToolBlock {
     CatalogChanged,
     Admission,
     Unconfigured,
+    BackgroundOff,
 }
 
 impl ToolBlock {
@@ -74,6 +82,9 @@ impl ToolBlock {
             Self::CatalogChanged => "the MCP tool catalog changed",
             Self::Admission => "outside this request's admitted tool selection",
             Self::Unconfigured => "set web_search.provider to choose a search service",
+            Self::BackgroundOff => {
+                "set execution.process.background.max_processes to start background processes"
+            }
         }
     }
 }
@@ -210,6 +221,17 @@ impl Toolbox {
         if planning.is_some_and(|planning| !planning.allows(effect)) {
             return Err(ToolBlock::Planning);
         }
+        if matches!(name, START_TOOL | OUTPUT_TOOL | STOP_TOOL) {
+            if self.process_settings.background.max_processes == 0 {
+                return Err(ToolBlock::BackgroundOff);
+            }
+            // Following processes is offered only where they can be started.
+            if name != START_TOOL
+                && (!self.process_available || policy.rule(Effect::Process) == Rule::Deny)
+            {
+                return Err(ToolBlock::Sandbox);
+            }
+        }
         let effect_ceiling = policy.rule(effect);
         let permission = approval
             .unwrap_or(effect_ceiling)
@@ -265,8 +287,8 @@ pub(crate) fn validate_tool_rules(tool_rules: &ToolRules) -> Result<()> {
                 }
                 if let Some(prefix) = &rule.argv_prefix {
                     ensure!(
-                        name == "process_run",
-                        "argv_prefix is available for process_run"
+                        name == "process_run" || name == START_TOOL,
+                        "argv_prefix is available for process_run and process_start"
                     );
                     ensure!(
                         prefix
@@ -276,7 +298,7 @@ pub(crate) fn validate_tool_rules(tool_rules: &ToolRules) -> Result<()> {
                             && prefix
                                 .iter()
                                 .all(|argument| process::valid_argument(argument)),
-                        "tool_rules for process_run rule {index} needs a valid executable and argument prefix"
+                        "tool_rules for {name} rule {index} needs a valid executable and argument prefix"
                     );
                 }
                 if let Some(host) = &rule.url_host {

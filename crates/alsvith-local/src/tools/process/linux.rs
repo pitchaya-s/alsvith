@@ -302,6 +302,19 @@ impl Sandbox {
         }
     }
 
+    /// Start the command and hand it over to be followed in the background.
+    pub(super) fn spawn(mut self) -> std::result::Result<super::background::Spawned, String> {
+        let child = self
+            .command
+            .spawn()
+            .map_err(|error| format!("failed to launch the isolated command: {error}"))?;
+        Ok(super::background::Spawned {
+            child,
+            snapshot: self._snapshot,
+            timeout: self.timeout,
+        })
+    }
+
     pub(super) async fn run(mut self, cancel: CancellationToken) -> Ended {
         if cancel.is_cancelled() {
             return Ended::NotStarted("command cancelled before launch".into());

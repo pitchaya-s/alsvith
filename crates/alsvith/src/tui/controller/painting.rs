@@ -328,6 +328,11 @@ impl Controller {
                     "tasks" if count > 0 || pending > 0 => Some(tasks.clone()),
                     "usage" => session.usage_summary(),
                     "branch" => self.status.branch().map(str::to_owned),
+                    "processes" => match session.engine.running_background_processes() {
+                        0 => None,
+                        1 => Some("1 process".into()),
+                        count => Some(format!("{count} processes")),
+                    },
                     name if settings.status.commands.contains_key(name) => {
                         self.status.value(self.current, name).map(str::to_owned)
                     }

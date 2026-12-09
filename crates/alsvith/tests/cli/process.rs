@@ -442,3 +442,87 @@ fn the_machine_default_applies_to_policies_that_do_not_choose() {
         "{copy}"
     );
 }
+
+#[test]
+fn a_background_command_keeps_running_until_the_model_stops_it() {
+    let call = |index: usize, name: &str, arguments: Value| {
+        chat_call(name, arguments, true).replace("call_demo", &format!("call-{index}"))
+    };
+    let server = "echo serving; while true; do sleep 1; echo tick; done";
+    let replies = vec![
+        call(0, "process_start", json!({"argv": ["sh", "-c", server]})),
+        call(1, "process_output", json!({"number": 1, "wait_seconds": 3})),
+        call(
+            2,
+            "process_start",
+            json!({"argv": ["sh", "-c", "echo second"]}),
+        ),
+        call(3, "process_output", json!({})),
+        call(4, "process_stop", json!({"number": 1})),
+        call(5, "process_output", json!({"number": 9})),
+        chat_text("Finished."),
+    ];
+    let (fixture, server_thread) = Fixture::new(replies);
+    let settings = format!(
+        "{WORKSPACE_POLICY} execution = {{ process = {{ background = {{ max_processes = 1 }} }} }},"
+    );
+    let Some((receipts, requests)) = run_commands(&fixture, server_thread, &settings, 6) else {
+        return;
+    };
+    let content = |index: usize| receipts[index]["content"].as_str().unwrap().to_owned();
+    let status = |index: usize| receipts[index]["status"].as_str().unwrap().to_owned();
+    assert_eq!(status(0), "completed", "{}", content(0));
+    assert!(
+        content(0).starts_with("Started process 1."),
+        "{}",
+        content(0)
+    );
+    assert!(
+        content(0).contains("New output:\nserving"),
+        "{}",
+        content(0)
+    );
+    assert!(
+        content(1).starts_with("Process 1 is running"),
+        "{}",
+        content(1)
+    );
+    assert!(content(1).contains("tick"), "{}", content(1));
+    assert!(
+        !content(1).contains("New output:\nserving"),
+        "{}",
+        content(1)
+    );
+    // The limit refuses the call before it is offered for approval.
+    assert_eq!(status(2), "invalid");
+    assert!(
+        content(2).contains("limit of 1 running background processes is reached"),
+        "{}",
+        content(2)
+    );
+    assert!(
+        content(3).starts_with(&format!("Process 1: `sh -c {server}`, running for")),
+        "{}",
+        content(3)
+    );
+    assert!(
+        content(4).starts_with("Process 1 was stopped after"),
+        "{}",
+        content(4)
+    );
+    assert_eq!(status(5), "failed");
+    assert!(
+        content(5).contains("there is no process 9"),
+        "{}",
+        content(5)
+    );
+    let offered: Vec<_> = requests[0].body["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["function"]["name"].as_str().unwrap().to_owned())
+        .collect();
+    for name in ["process_start", "process_output", "process_stop"] {
+        assert!(offered.iter().any(|offered| offered == name), "{offered:?}");
+    }
+}

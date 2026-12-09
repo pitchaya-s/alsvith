@@ -86,6 +86,29 @@ return {
 
 Write `path`, `read`, and `write` entries as absolute paths or with a leading `~/`. A missing path is skipped. `protect` and `hide` take paths relative to the workspace folder. A command starts with `HOME` set to an empty temporary folder at your home path, so tools find the paths you list in their usual places.
 
+### Keep a command running
+
+The model can start a command that keeps running, such as a development server or a file watcher, with `process_start`. The command runs in the same sandbox as `process_run`, under the same policy, and waits for the same review. The model reads what the command printed since its last look with `process_output`, and ends it with `process_stop`. A background process stops when it ends by itself, when its time limit passes, when the model or you stop it, or when its conversation closes, its settings are reloaded, or Alsvith exits.
+
+```lua
+return {
+  execution = {
+    process = {
+      background = { max_processes = 2, timeout_seconds = 7200 },
+    },
+  },
+}
+```
+
+| Key under `execution.process.background` | Default | Effect |
+| --- | --- | --- |
+| `max_processes` | 4, from 0 to 16 | How many background processes can run at once in a conversation. `0` removes `process_start`, `process_output`, and `process_stop`. |
+| `timeout_seconds` | 3,600, from 1 to 86,400 | Stop a background process that runs longer. |
+| `output_bytes` | 65,536, from 4,096 to 4,194,304 | Keep this much of the latest output of each process. The model is told how much older output was dropped. |
+| `start_seconds` | 2, from 0 to 30 | How long `process_start` waits for the first output before it answers. |
+
+An approval to run a command does not approve starting it in the background. In the terminal, the `processes` status module counts the running background processes. `/processes` lists them with their latest output, and `/stop-process NUMBER` or `/stop-process all` stops them.
+
 Keep `.git` protected unless you want commands to commit. A command that can write there can install a Git hook, and Git runs that hook outside the sandbox the next time you commit. A workspace command needs a project folder. Alsvith refuses a workspace that contains your home folder or a system folder.
 
 ## Check the work with your own commands

@@ -69,7 +69,7 @@ return {
     status = {
       left = { "policy", "archive", "imported", "workspace", "profile" },
       center = { "run" },
-      right = { "model", "effort", "context", "todo", "tasks" },
+      right = { "model", "effort", "context", "todo", "tasks", "processes" },
     },
     tools = { todo_update = "expanded" },
     keys = {
@@ -404,6 +404,15 @@ return {
       picture = {
         action = "picture.paste",
         label = "Attach the picture on the clipboard",
+      },
+      processes = {
+        action = "processes.open",
+        label = "Show the commands the model left running",
+      },
+      ["stop-process"] = {
+        action = "processes.stop",
+        label = "Stop a command the model left running, by number or all",
+        takes_argument = true,
       },
       compact = {
         action = "context.compact",

@@ -112,6 +112,8 @@ pub struct Toolbox {
     edit_recorder: Option<EditRecorder>,
     search: Option<Arc<crate::config::WebSearch>>,
     folder_guides: Option<filesystem::FolderGuides>,
+    /// Commands the model started that keep running, shared by every copy of this toolbox.
+    background: process::background::Processes,
 }
 
 impl Toolbox {
@@ -146,6 +148,7 @@ impl Toolbox {
             edit_recorder: None,
             search: None,
             folder_guides: None,
+            background: Default::default(),
         })
     }
 
@@ -298,6 +301,11 @@ impl Toolbox {
         &self.policy
     }
 
+    /// The commands the model started that keep running.
+    pub(crate) fn background(&self) -> &process::background::Processes {
+        &self.background
+    }
+
     pub(crate) fn workspace(&self) -> Option<&Workspace> {
         self.workspace.as_ref()
     }
@@ -334,6 +342,13 @@ impl Toolbox {
                 specification: match self.policy.command_mode() {
                     crate::config::ProcessMode::Workspace if name == "process_run" => {
                         catalog::workspace_process(self.policy.command_network())
+                    }
+                    crate::config::ProcessMode::Workspace
+                        if name == process::background::START_TOOL =>
+                    {
+                        catalog::process_start(catalog::workspace_process(
+                            self.policy.command_network(),
+                        ))
                     }
                     _ => specification(name),
                 },
@@ -470,6 +485,16 @@ impl Tools for Toolbox {
         if call.name == QUESTION_TOOL {
             return Ok(PreparedTool::Question(arguments(call.arguments.clone())?));
         }
+        if call.name == process::background::OUTPUT_TOOL
+            || call.name == process::background::STOP_TOOL
+        {
+            let action = process::background::prepare(
+                &call.name,
+                call.arguments.clone(),
+                self.background.clone(),
+            )?;
+            return Ok(self.attend(call, action));
+        }
         if call.name == search::SEARCH_TOOL {
             let settings = self
                 .search
@@ -491,9 +516,24 @@ impl Tools for Toolbox {
                 return Ok(self.attend(call, action));
             }
         }
+        let project_workspace = self.policy.workspace_read == Rule::Allow;
+        if call.name == process::background::START_TOOL {
+            let workspace = self
+                .workspace
+                .clone()
+                .context("this tool needs a workspace")?;
+            let request = arguments(call.arguments.clone())?;
+            let process = self.process_scope();
+            let background = self.background.clone();
+            return tokio::task::spawn_blocking(move || {
+                process::prepare_start(&workspace, request, project_workspace, &process, background)
+            })
+            .await
+            .context("tool planner stopped")?
+            .map(|action| self.attend(call, action));
+        }
         let owned = call.clone();
         let workspace = self.workspace.clone();
-        let project_workspace = self.policy.workspace_read == Rule::Allow;
         let recorder = self.edit_recorder.clone();
         let scope = self.config_scope.clone();
         let process = self.process_scope();
