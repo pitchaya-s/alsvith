@@ -11,7 +11,7 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
-use super::{commands::CommandMenu, composer::Editor, entry::Transcript};
+use super::{composer::Editor, entry::Transcript, suggestions::Suggestions};
 
 mod blocks;
 mod composer;
@@ -61,7 +61,7 @@ pub(super) struct View<'a> {
     pub settings: &'a Ui,
     pub layout: Option<&'a str>,
     pub theme: Option<&'a Theme>,
-    pub commands: Option<&'a CommandMenu<'a>>,
+    pub suggestions: Option<&'a Suggestions<'a>>,
     pub welcome_commands: Option<&'a [&'a str]>,
     pub clipboard_toast: bool,
     pub panel_focused: bool,

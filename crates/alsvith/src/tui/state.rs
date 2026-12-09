@@ -22,6 +22,7 @@ use super::{
     composer::Editor,
     entry::{Entry, Transcript},
     keys::Focus,
+    suggestions::Mentions,
 };
 
 pub(super) struct Session {
@@ -34,6 +35,7 @@ pub(super) struct Session {
     pub options: Options,
     pub editor: Editor,
     pub command_cursor: CommandCursor,
+    pub mentions: Mentions,
     pub focus: Focus,
     pub layout_override: Option<String>,
     transcript: Transcript,
@@ -115,6 +117,7 @@ impl Session {
             options,
             editor: Editor::default(),
             command_cursor: CommandCursor::default(),
+            mentions: Mentions::default(),
             focus: Focus::Editor,
             layout_override: None,
             transcript: Transcript::default(),

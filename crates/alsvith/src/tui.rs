@@ -11,6 +11,7 @@ mod picker;
 mod questionnaire;
 mod rendered;
 mod state;
+mod suggestions;
 mod view;
 
 pub(crate) use bootstrap::configure;

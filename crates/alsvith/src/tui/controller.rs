@@ -4,7 +4,6 @@ mod agents;
 mod approval;
 mod checkpoints;
 mod clipboard;
-mod commands;
 mod compaction;
 mod connections;
 mod discovery;
@@ -32,6 +31,7 @@ mod reviews;
 mod runs;
 mod sessions;
 mod skills;
+mod suggestions;
 mod tool_catalog;
 mod transcript;
 mod workspaces;
@@ -112,6 +112,7 @@ pub(super) enum Update {
     PresetLoaded(u64, Uuid, Preset, Options, Result<Arc<Engine>>),
     Reloaded(u64, Uuid, Result<Box<ReloadedSession>>),
     Source(u64, String, Result<String>),
+    Mentions(Uuid, u64, Result<Vec<PathBuf>>),
 }
 
 #[derive(Clone, Copy)]
@@ -281,9 +282,8 @@ impl Controller {
     pub(super) fn finish_external_edit(&mut self, target: EditorTarget, result: Result<String>) {
         match (target, result) {
             (EditorTarget::Draft, Ok(draft)) => {
-                let session = self.session_mut();
-                session.editor.set(draft);
-                session.command_cursor.sync(&session.editor);
+                self.session_mut().editor.set(draft);
+                self.sync_suggestions();
             }
             (EditorTarget::Extensions(section), Ok(lua)) => {
                 self.finish_extension_edit(section, &lua)
@@ -472,6 +472,7 @@ impl Controller {
                         if let Some(history) = history { view.load(history); }
                         view.saved_preset = preset;
                         view.command_cursor = Default::default();
+                        view.mentions.clear();
                         view.notice = "Configuration reloaded".into();
                         if id == self.current {
                             self.submaps.clear();
@@ -485,6 +486,9 @@ impl Controller {
             },
             Update::PresetLoaded(request, id, preset, options, result) if self.finish_settings_request(request, id) => {
                 self.preset_loaded(id, preset, options, result);
+            }
+            Update::Mentions(session, request, result) => {
+                return self.mentions_loaded(session, request, result);
             }
             Update::Source(request, title, result) if self.request == request => match result {
                 Ok(body) => self.set_page(Some(Page::Detail { title, body: safe_text(&body), scroll: 0 })),

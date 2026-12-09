@@ -26,7 +26,7 @@ With the same scratch folder, explicitly attach a text file and withhold automat
 alsvth --workspace ./alsvith-scratch --no-share-workspace run --attach status.txt "Summarize the status in one line."
 ```
 
-In the terminal, type `@` or use `/attach` to choose a text file. Use `alsvth --no-workspace` to start a personal conversation. [Permissions and data](../safety.md#choose-what-the-model-receives)
+In the terminal, type `@` and part of a file name, or use `/attach`, to choose a text file. Use `alsvth --no-workspace` to start a personal conversation. [Permissions and data](../safety.md#choose-what-the-model-receives)
 
 ## Find the conversation again
 

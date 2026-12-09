@@ -4,11 +4,13 @@ use ratatui::{
     text::{Line, Span},
 };
 
+use unicode_width::UnicodeWidthStr;
+
 use super::{Palette, clipped, inline};
-use crate::tui::commands::CommandMenu;
+use crate::tui::suggestions::Suggestions;
 
 pub(super) fn rows(
-    menu: &CommandMenu<'_>,
+    menu: &Suggestions<'_>,
     settings: &CommandSuggestions,
     room: usize,
     width: usize,
@@ -34,26 +36,32 @@ pub(super) fn rows(
     let visible = visible.min(room - usize::from(show_position));
     let start = menu.selected.saturating_sub(visible - 1);
     let window = &menu.rows[start..start + visible];
+    // Rows without labels, such as paths, may use the whole width.
+    let labelled = window.iter().any(|row| !row.label.is_empty());
     let name_width = window
         .iter()
-        .map(|command| command.name.len() + 1)
+        .map(|row| row.text.width())
         .max()
         .unwrap_or_default()
-        .min(if width >= 30 { width / 2 } else { width });
+        .min(if labelled && width >= 30 {
+            width / 2
+        } else {
+            width
+        });
     let mut rows = Vec::with_capacity(visible + usize::from(show_position));
-    for (index, command) in window.iter().enumerate() {
-        let name = clipped(&format!("/{}", command.name), name_width);
+    for (index, row) in window.iter().enumerate() {
+        let name = clipped(&inline(&row.text), name_width);
         let style = if start + index == menu.selected {
             palette.heading().add_modifier(Modifier::REVERSED)
         } else {
             palette.heading()
         };
-        let padding = name_width - name.len() + 2;
+        let padding = name_width - name.width() + 2;
         let mut spans = vec![Span::styled(name, style)];
-        if width > name_width + 2 {
+        if labelled && width > name_width + 2 {
             spans.push(Span::raw(" ".repeat(padding)));
             spans.push(Span::styled(
-                clipped(&inline(command.label), width - name_width - 2),
+                clipped(&inline(row.label), width - name_width - 2),
                 palette.quiet(),
             ));
         }

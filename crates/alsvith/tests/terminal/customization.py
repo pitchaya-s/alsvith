@@ -8,7 +8,6 @@ import json
 import shutil
 import sys
 import time
-from contextlib import contextmanager
 from pathlib import Path
 
 import pexpect
@@ -26,20 +25,6 @@ def customized(root, port, name):
         settings["imports"] = ["scenario.lua"]
 
     return Journey(root, name, port, configure)
-
-
-@contextmanager
-def attended(journey, ready, size=(118, 29)):
-    """Open the terminal, wait for `ready`, and expect a clean exit after the scenario."""
-    journey.cli("config", "check")
-    with journey.tty(size=size) as terminal:
-        wait_for(terminal, ready)
-        yield terminal
-        # Allow the reliable settled event to follow any provisional stream.
-        time.sleep(0.2)
-        terminal.sendcontrol("d")
-        terminal.expect(pexpect.EOF)
-    assert terminal.exitstatus == 0, (terminal.exitstatus, terminal.signalstatus)
 
 
 def customization_journeys(root, port):
@@ -72,7 +57,7 @@ def shipped_defaults(root, port):
     assert tool["effect"] == "integration"
     assert tool["schema"]["required"] == ["query"]
     assert tool["output_schema"]["properties"]["exists"]["type"] == "boolean"
-    with attended(journey, "Ask a question") as terminal:
+    with journey.attended("Ask a question") as terminal:
         terminal.send("/")
         wait_for(terminal, "Down browse")
         terminal.send("arch")
@@ -136,7 +121,7 @@ def shipped_defaults(root, port):
 
 def bare_layout_without_tools(root, port):
     journey = customized(root, port, "bare_layout_without_tools")
-    with attended(journey, "Start with anything.", size=(42, 12)) as terminal:
+    with journey.attended("Start with anything.", size=(42, 12)) as terminal:
         assert "F1 palette" not in terminal.logfile_read.text()
         terminal.send("/bra")
         wait_for(terminal, "/branch")
@@ -147,7 +132,7 @@ def bare_layout_without_tools(root, port):
 
 
 def vim_normal_mode_keys(root, port):
-    with attended(customized(root, port, "vim_normal_mode_keys"), "Insert") as terminal:
+    with customized(root, port, "vim_normal_mode_keys").attended("Insert") as terminal:
         terminal.send("\x1b")
         time.sleep(0.18)
         wait_for(terminal, "Normal")
@@ -158,7 +143,7 @@ def vim_normal_mode_keys(root, port):
 
 
 def relevant_memory_notes(root, port):
-    with attended(customized(root, port, "relevant_memory_notes"), "Ask a question") as terminal:
+    with customized(root, port, "relevant_memory_notes").attended("Ask a question") as terminal:
         terminal.send("/remX Tuesday | The study group is at 6 pm.")
         terminal.sendcontrol("a")
         terminal.send("\x1b[C" * len("/rem"))
@@ -174,14 +159,14 @@ def relevant_memory_notes(root, port):
 
 
 def key_bound_prompt_command(root, port):
-    with attended(customized(root, port, "key_bound_prompt_command"), "Ask a question") as terminal:
+    with customized(root, port, "key_bound_prompt_command").attended("Ask a question") as terminal:
         terminal.sendcontrol("b")
         wait_for(terminal, "Fixture response.")
         assert "write a brief" in Fixture.requests[-1]["messages"][-1]["content"]
 
 
 def sticky_key_submaps(root, port):
-    with attended(customized(root, port, "sticky_key_submaps"), "Ask a question") as terminal:
+    with customized(root, port, "sticky_key_submaps").attended("Ask a question") as terminal:
         terminal.sendcontrol("k")
         wait_for(terminal, "Navigation keys")
         terminal.send("x")
@@ -215,7 +200,7 @@ def external_editor_round_trip(root, port):
         settings["ui"] = {"editor": [sys.executable, str(script)]}
 
     journey = Journey(root, "external_editor_round_trip", port, configure)
-    with attended(journey, "Ask a question") as terminal:
+    with journey.attended("Ask a question") as terminal:
         terminal.send("A draft for the editor.")
         terminal.send("\x1be")
         wait_for(terminal, "Editor round trip")
@@ -227,7 +212,7 @@ def external_editor_round_trip(root, port):
 
 def completion_hooks(root, port):
     journey = customized(root, port, "completion_hooks")
-    with attended(journey, "Ask a question") as terminal:
+    with journey.attended("Ask a question") as terminal:
         turn(terminal, "A slow background task")
         wait_for(terminal, "Waiting for model")
         turn(terminal, "/new")
@@ -279,7 +264,7 @@ return settings
 
 def command_palette_and_suggestions(root, port):
     journey = customized(root, port, "command_palette_and_suggestions")
-    with attended(journey, "Ask a question") as terminal:
+    with journey.attended("Ask a question") as terminal:
         terminal.sendcontrol("p")
         wait_for(terminal, "Commands")
         terminal.send("jobs")

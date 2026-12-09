@@ -1640,6 +1640,7 @@ return {
         ["escape"] = "suggestions.dismiss",
         ["pagedown"] = "suggestions.page_next",
         ["pageup"] = "suggestions.page_previous",
+        ["tab"] = "suggestions.accept",
         ["up"] = "suggestions.previous",
       },
       ["transcript"] = {
@@ -1818,7 +1819,7 @@ return {
             ["label"] = "browse",
           },
           {
-            ["action"] = "editor.complete_or_focus",
+            ["action"] = "suggestions.accept",
             ["label"] = "complete",
           },
           {

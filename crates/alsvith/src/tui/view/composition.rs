@@ -71,7 +71,7 @@ impl Composition {
         let mut shortcuts = Vec::new();
         if let Some(commands) = welcome
             && show_hints
-            && view.commands.is_none()
+            && view.suggestions.is_none()
         {
             let (rows, targets) = welcome::shortcuts(
                 commands,
@@ -82,7 +82,7 @@ impl Composition {
             shortcuts = targets;
         }
 
-        let suggestion_room = u16::from(view.commands.is_some());
+        let suggestion_room = u16::from(view.suggestions.is_some());
         let mut budget = area
             .height
             .saturating_sub(transcript_reserve + 1 + suggestion_room);

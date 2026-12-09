@@ -41,7 +41,7 @@ impl Composer {
             &labels.composer
         });
         let budget = available.saturating_sub(transcript_reserve).max(1);
-        let reserve = u16::from(view.commands.is_some() && budget > 1);
+        let reserve = u16::from(view.suggestions.is_some() && budget > 1);
         let mut extra = budget - 1 - reserve;
         let attachments = if extra > 0 && !view.attachments.is_empty() {
             extra -= 1;
@@ -66,7 +66,7 @@ impl Composer {
             .editor
             .composition(width, usize::from(line_limit.max(1).min(extra + 1)));
         let remaining = usize::from(extra + 1 + reserve) - draft.rows.len();
-        let suggestions = view.commands.map_or_else(Vec::new, |menu| {
+        let suggestions = view.suggestions.map_or_else(Vec::new, |menu| {
             suggestions::rows(
                 menu,
                 &view.settings.presentation.command_suggestions,

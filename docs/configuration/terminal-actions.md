@@ -16,7 +16,7 @@ All keymaps live under `ui.keys`. Set a key to an action string or to `{ action 
 | `plan` | Saved plan details and the revision editor. |
 | `organization` | Session labels, folders, tags, and archive form. |
 | `detail` | Read-only detail views. |
-| `suggestions` | Inline command suggestions while the menu is open. Its entries take action strings. |
+| `suggestions` | Inline command and file suggestions while the menu is open. Its entries take action strings. |
 | `submaps.NAME` | A named set of keys entered with `submap.enter.NAME`. |
 
 Picker names are `commands`, `sessions`, `history`, `forks`, `rewinds`, `timeline`, `branches`, `tasks`, `reviews`, `grants`, `edits`, `checkpoints`, `questions`, `plans`, `queue`, `providers`, `models`, `effort`, `layouts`, `profiles`, `agents`, `policies`, `files`, `workspaces`, `tools`, `mcp`, and `skills`.
@@ -102,6 +102,6 @@ Picker arguments cover commands, sessions, tasks, queue, history, tools, MCP, sk
 | Question | `question.move`, `question.scroll` navigate. `question.toggle` selects an option, `question.mode` switches answer entry, and `question.newline` inserts a newline. `question.previous`, `question.accept`, and `question.skip` move through or settle the form. |
 | Plan | `plan.apply`, `plan.discard`, `plan.revise`, `plan.submit_revision` apply, discard, or revise a draft. `editor.newline`, `editor.undo`, and `editor.redo` apply to revision text. |
 | Organization | `organization.next`, `organization.previous` move between fields. `organization.toggle_archive` flips the archive state and `organization.save` commits changes. |
-| Inline suggestions | `suggestions.previous`, `suggestions.next`, `suggestions.page_previous`, `suggestions.page_next`, `suggestions.dismiss` navigate or close the menu. |
+| Inline suggestions | `suggestions.previous`, `suggestions.next`, `suggestions.page_previous`, `suggestions.page_next` move the highlight. `suggestions.accept` puts the highlighted row in the draft and `suggestions.dismiss` closes the menu. |
 
 Focused detail and form keymaps can use `view.scroll` and `view.dismiss`. Plan and detail keymaps can also bind `panel.focus`. The executable ships a complete starting keymap. [Shipped terminal keys](../guides/terminal-keys.md)

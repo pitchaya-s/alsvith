@@ -47,7 +47,7 @@ impl Controller {
             let session = self.session_mut();
             session.focus = Focus::Editor;
             session.editor.insert(&clean);
-            session.command_cursor.sync(&session.editor);
+            self.sync_suggestions();
         }
     }
 
@@ -70,8 +70,7 @@ impl Controller {
             let name = shortcut.name.clone();
             self.focus_conversation(Focus::Editor);
             let quit = self.choose(Selection::Command(name), None);
-            let session = self.session_mut();
-            session.command_cursor.sync(&session.editor);
+            self.sync_suggestions();
             return Some(quit);
         }
         if let Some(view) = self.viewports()
@@ -116,8 +115,7 @@ impl Controller {
             }
         }
         let quit = self.bound_action(Some(&chord), false)?;
-        let session = self.session_mut();
-        session.command_cursor.sync(&session.editor);
+        self.sync_suggestions();
         Some(quit)
     }
 
@@ -132,8 +130,7 @@ impl Controller {
 
     pub(crate) fn key(&mut self, key: KeyEvent, width: u16, height: u16) -> bool {
         let quit = self.handle_key(key, width, height);
-        let session = self.session_mut();
-        session.command_cursor.sync(&session.editor);
+        self.sync_suggestions();
         quit
     }
 
@@ -211,7 +208,7 @@ impl Controller {
             return Some(quit);
         }
         let chord = chord?;
-        if self.command_menu_key(chord) {
+        if self.suggestion_key(chord) {
             return Some(false);
         }
         let session = self.session();
@@ -315,18 +312,16 @@ impl Controller {
                     self.set_notice(format!("Open /skills and press Space to enable @{name}"));
                 }
             }
-            Selection::Attachment(path) => {
-                if let Some(range) = completion {
-                    self.session_mut().editor.replace(range, "");
-                }
-                self.attach(path);
-            }
+            Selection::Attachment(path) => match completion {
+                Some(range) => self.mention(range, path),
+                None => self.attach(path),
+            },
         }
         false
     }
 
     pub(super) fn complete(&mut self) -> bool {
-        if self.complete_command_suggestion(false) {
+        if self.accept_suggestion() {
             return true;
         }
         let editor = &self.session().editor;
@@ -343,7 +338,9 @@ impl Controller {
     }
 
     pub(super) fn submit_editor(&mut self, scheduling: Scheduling) -> bool {
-        if self.session().editor.text().trim().is_empty() || self.complete_command_suggestion(true)
+        if self.session().editor.text().trim().is_empty()
+            || self.complete_command_suggestion(true)
+            || self.complete_mention()
         {
             return false;
         }
@@ -362,9 +359,9 @@ impl Controller {
 }
 
 pub(super) fn edit_key(editor: &mut Editor, key: KeyEvent, width: usize, vim: bool) {
-    let control = key
-        .modifiers
-        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    let control = ctrl || alt;
     if vim && editor.normal {
         match key.code {
             KeyCode::Char('i') => editor.normal = false,
@@ -398,6 +395,15 @@ pub(super) fn edit_key(editor: &mut Editor, key: KeyEvent, width: usize, vim: bo
         KeyCode::Esc if vim => editor.normal = true,
         KeyCode::Char('a') if control => editor.home(),
         KeyCode::Char('e') if control => editor.end(),
+        KeyCode::Char('u') if ctrl => editor.delete_to_line_start(),
+        KeyCode::Char('k') if ctrl => editor.delete_to_line_end(),
+        KeyCode::Char('w') if ctrl => editor.delete_to_whitespace(),
+        KeyCode::Char('h') if ctrl => editor.backspace(),
+        KeyCode::Char('b') if alt => editor.word_left(),
+        KeyCode::Char('f') if alt => editor.word_right(),
+        KeyCode::Char('d') if alt => editor.delete_word_right(),
+        KeyCode::Backspace if control => editor.delete_word_left(),
+        KeyCode::Delete if control => editor.delete_word_right(),
         KeyCode::Left if control => editor.word_left(),
         KeyCode::Right if control => editor.word_right(),
         KeyCode::Left => editor.left(),

@@ -89,7 +89,7 @@ Rows and columns start at 1. A number uses fixed cells, `"fill"` shares remainin
 
 Define named colors under `themes.NAME` and set `ui.theme = "NAME"`. A theme can supply `accent`, `muted`, `warning`, `success`, `composer_background`, and `composer_foreground`. Conversations use the terminal width by default. Set `ui.reading_width` for a narrower reading column and `ui.composer_lines` for the draft height. Use `ui.status.left`, `center`, and `right` for status indicators such as `agent`, `model`, `policy`, and `usage`.
 
-Use `ui.presentation.labels` to change display labels and `ui.presentation.command_suggestions` for the inline slash menu. `ui.reviews.auto_open` and `ui.questions.auto_open` control when a pending interaction opens. `ui.tools` controls default disclosure of tool details by name. [Shipped settings](defaults.md)
+Use `ui.presentation.labels` to change display labels and `ui.presentation.command_suggestions` for the inline suggestion menu. `ui.reviews.auto_open` and `ui.questions.auto_open` control when a pending interaction opens. `ui.tools` controls default disclosure of tool details by name. [Shipped settings](defaults.md)
 
 ## Respond to terminal events
 

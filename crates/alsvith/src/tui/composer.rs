@@ -77,6 +77,52 @@ impl Editor {
         );
     }
 
+    pub(super) fn delete_word_left(&mut self) {
+        let end = self.value.cursor;
+        self.word_left();
+        self.replace(self.value.cursor..end, "");
+    }
+
+    /// Delete back through the text before the cursor to the white space before it, as a
+    /// shell does. Punctuation such as the `@` of a file reference goes with its word.
+    pub(super) fn delete_to_whitespace(&mut self) {
+        let end = self.value.cursor;
+        let text = self.value.text[..end].trim_end();
+        let start = text
+            .char_indices()
+            .rfind(|(_, character)| character.is_whitespace())
+            .map_or(0, |(at, character)| at + character.len_utf8());
+        self.replace(start..end, "");
+    }
+
+    pub(super) fn delete_word_right(&mut self) {
+        let start = self.value.cursor;
+        self.word_right();
+        self.replace(start..self.value.cursor, "");
+    }
+
+    /// Delete back to the start of the line, or the line break before it when already there.
+    pub(super) fn delete_to_line_start(&mut self) {
+        let end = self.value.cursor;
+        self.home();
+        if self.value.cursor == end {
+            self.backspace();
+        } else {
+            self.replace(self.value.cursor..end, "");
+        }
+    }
+
+    /// Delete to the end of the line, or the line break after it when already there.
+    pub(super) fn delete_to_line_end(&mut self) {
+        let start = self.value.cursor;
+        self.end();
+        if self.value.cursor == start {
+            self.delete();
+        } else {
+            self.replace(start..self.value.cursor, "");
+        }
+    }
+
     pub(super) fn left(&mut self) {
         self.value.cursor = previous(&self.value.text, self.value.cursor);
     }
@@ -349,6 +395,36 @@ mod tests {
         assert_eq!(edit.text(), "xz");
         edit.redo();
         assert_eq!(edit.text(), "xe\u{301}z");
+    }
+
+    #[test]
+    fn deletes_words_and_line_parts_around_the_cursor() {
+        let mut edit = Editor::default();
+        edit.insert("first line\nalpha beta gamma @src/main  ");
+        edit.delete_to_whitespace();
+        assert_eq!(edit.text(), "first line\nalpha beta gamma ");
+        edit.delete_word_left();
+        assert_eq!(edit.text(), "first line\nalpha beta ");
+        edit.word_left();
+        edit.word_left();
+        edit.delete_word_right();
+        assert_eq!(edit.text(), "first line\n beta ");
+        edit.end();
+        edit.delete_to_line_start();
+        assert_eq!(edit.text(), "first line\n");
+        edit.delete_to_line_start();
+        assert_eq!(edit.text(), "first line");
+        edit.home();
+        edit.word_right();
+        edit.delete_to_line_end();
+        assert_eq!(edit.text(), "first");
+        edit.undo();
+        assert_eq!(edit.text(), "first line");
+        edit.insert("\nnext");
+        edit.vertical(-1, 80);
+        edit.end();
+        edit.delete_to_line_end();
+        assert_eq!(edit.text(), "first linenext");
     }
 
     #[test]

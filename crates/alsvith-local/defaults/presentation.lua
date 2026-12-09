@@ -120,7 +120,7 @@ return {
             label = "browse",
           },
           {
-            action = "editor.complete_or_focus",
+            action = "suggestions.accept",
             label = "complete",
           },
           {

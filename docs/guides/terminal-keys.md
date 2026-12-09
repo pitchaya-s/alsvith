@@ -1,6 +1,6 @@
 # Terminal commands and shortcuts
 
-Type `/` at the start of a draft to find enabled commands. F1 opens the command palette. Ctrl+Space completes the highlighted command while the inline suggestions are open. The terminal shows the active controls in pickers and forms.
+Type `/` at the start of a draft to find enabled commands, or `@` before a word to find workspace files. Tab completes the highlighted suggestion. F1 opens the command palette. The terminal shows the active controls in pickers and forms.
 
 ## Change the session's setup
 
@@ -98,6 +98,11 @@ These are the shipped shortcuts. The focused composer, transcript, picker, or fo
 | Enter | Submit the draft. |
 | Shift+Enter, Ctrl+J | Insert a line break. |
 | Ctrl+Z, Alt+Z | Undo or redo draft edits. |
+| Ctrl+A, Ctrl+E | Move to the start or end of the line. |
+| Alt+B, Alt+F, Ctrl+Left, Ctrl+Right | Move back or forward one word. |
+| Ctrl+W | Delete back to the previous space. |
+| Alt+Backspace, Alt+D | Delete the word before or after the cursor. |
+| Ctrl+U, Ctrl+K | Delete to the start or end of the line. |
 | Alt+Up, Alt+Down | Cycle through earlier and later prompts. |
 | Alt+E | Edit the draft in your external editor. |
 | F1, Ctrl+P | Open the command palette. |
@@ -105,8 +110,8 @@ These are the shipped shortcuts. The focused composer, transcript, picker, or fo
 | F2, F4 | Open pending reviews or questions. |
 | F3 | Move focus between the conversation and the docked picker or inspector. |
 | Ctrl+T | Open task activity. |
-| Ctrl+Space | Complete an inline suggestion or change focus. |
-| Tab | Cycle approval policies while composing. |
+| Tab | Complete the highlighted suggestion. Without a suggestion menu, cycle approval policies. |
+| Ctrl+Space | Complete an inline suggestion, open the matching picker, or change focus. |
 | Page Up, Page Down | Scroll the transcript by a page. |
 | Alt+Page Up, Alt+Page Down | Browse older or newer transcript history pages. |
 | Ctrl+End | Follow the latest output. |

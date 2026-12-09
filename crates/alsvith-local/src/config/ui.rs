@@ -249,5 +249,6 @@ pub(super) const SUGGESTION_ACTIONS: &[&str] = &[
     "suggestions.next",
     "suggestions.page_previous",
     "suggestions.page_next",
+    "suggestions.accept",
     "suggestions.dismiss",
 ];

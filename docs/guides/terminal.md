@@ -1,6 +1,8 @@
 # Terminal controls
 
-Type a prompt in the composer and press Enter. Press Ctrl+J for a new line. Type `/` at the start of the draft to browse commands and aliases. F1 opens the command palette, and Ctrl+Space completes the highlighted slash command without submitting it.
+Type a prompt in the composer and press Enter. Press Ctrl+J for a new line. Type `/` at the start of the draft to browse commands and aliases, and press Tab to complete the highlighted one. F1 opens the command palette.
+
+Type `@` and part of a file name to list matching workspace files. Tab or Enter puts the highlighted path in the draft and attaches that file to the turn. Esc closes the list and leaves your text as typed.
 
 In a new session, the start screen groups the composer with the active workspace, model, and approval policy. Click `/sessions` to resume a conversation, `/workspace` to select a folder, `/profile` to apply a preset, or `/tools`, `/tasks`, `/skills`, and `/mcps` to inspect what the session can use. You can also type any of those commands. Once the first turn starts, the conversation uses the full terminal width with the composer at the bottom. [Start screen settings](../configuration/presentation.md#start-screen)
 

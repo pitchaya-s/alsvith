@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import fcntl
 import http.server
 import json
@@ -45,6 +46,19 @@ class Journey:
         )
         terminal.logfile_read = Display(width, height)
         return terminal
+
+    @contextmanager
+    def attended(self, ready, size=(118, 29)):
+        """Open the terminal, wait for `ready`, and expect a clean exit after the scenario."""
+        self.cli("config", "check")
+        with self.tty(size=size) as terminal:
+            wait_for(terminal, ready)
+            yield terminal
+            # Allow the reliable settled event to follow any provisional stream.
+            time.sleep(0.2)
+            terminal.sendcontrol("d")
+            terminal.expect(pexpect.EOF)
+        assert terminal.exitstatus == 0, (terminal.exitstatus, terminal.signalstatus)
 
     def receipt(self, request):
         return json.loads(self.cli("queue", "show", request, "--json").stdout)

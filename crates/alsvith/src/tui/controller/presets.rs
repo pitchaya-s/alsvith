@@ -121,6 +121,7 @@ impl Controller {
                 view.engine = engine;
                 view.options = options;
                 view.command_cursor = Default::default();
+                view.mentions.clear();
                 if update_picker {
                     match preset {
                         Preset::Tools => self.refresh_tool_picker(),

@@ -143,7 +143,7 @@ impl Fixture {
             settings: &self.settings,
             layout: None,
             theme: None,
-            commands: None,
+            suggestions: None,
             welcome_commands: Some(&["sessions", "tools"]),
             clipboard_toast: false,
             panel_focused: true,
@@ -243,24 +243,23 @@ fn welcome_centers_the_draft_and_chrome_then_gives_way_to_full_width_chat() {
 
 #[test]
 fn command_overlay_keeps_the_selected_row_above_the_draft_at_narrow_heights() {
-    use crate::tui::commands::Command;
+    use crate::tui::suggestions::{Suggestion, Suggestions};
 
     let mut fixture = Fixture::default();
     fixture.editor.insert("/");
     fixture.settings.presentation.command_suggestions.max_rows = 2;
-    let commands = CommandMenu {
-        rows: ["agent", "attach", "branch", "model"]
+    let commands = Suggestions {
+        rows: ["/agent", "/attach", "/branch", "/model"]
             .into_iter()
-            .map(|name| Command {
-                name,
+            .map(|name| Suggestion {
+                text: name.into(),
                 label: "Fixture command",
-                takes_argument: false,
             })
             .collect(),
         selected: 3,
     };
     let view = View {
-        commands: Some(&commands),
+        suggestions: Some(&commands),
         ..fixture.view()
     };
     for height in 3..=12 {

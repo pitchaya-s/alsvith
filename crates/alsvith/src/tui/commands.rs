@@ -2,7 +2,10 @@ use alsvith_local::config::Settings;
 
 use alsvith_local::matching::fuzzy_score;
 
-use super::composer::Editor;
+use super::{
+    composer::Editor,
+    suggestions::{Suggestion, Suggestions},
+};
 
 pub(super) struct Command<'a> {
     pub name: &'a str,
@@ -85,4 +88,20 @@ impl CommandCursor {
 pub(super) struct CommandMenu<'a> {
     pub rows: Vec<Command<'a>>,
     pub selected: usize,
+}
+
+impl<'a> CommandMenu<'a> {
+    pub(super) fn suggestions(&self) -> Suggestions<'a> {
+        Suggestions {
+            rows: self
+                .rows
+                .iter()
+                .map(|command| Suggestion {
+                    text: format!("/{}", command.name).into(),
+                    label: command.label,
+                })
+                .collect(),
+            selected: self.selected,
+        }
+    }
 }

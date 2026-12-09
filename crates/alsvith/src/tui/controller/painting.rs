@@ -41,11 +41,11 @@ impl Controller {
                     .collect::<Vec<_>>()
             });
         let status = self.status_line();
-        let commands = self.command_menu();
+        let suggestions = self.suggestions();
         let needs_input = session.has_reviews() || session.has_questions();
         let mut hints = if !needs_input {
             self.submap_hint()
-                .unwrap_or_else(|| Self::conversation_hints(session, commands.is_some()))
+                .unwrap_or_else(|| Self::conversation_hints(session, suggestions.is_some()))
         } else {
             Self::conversation_hints(session, false)
         };
@@ -183,7 +183,7 @@ impl Controller {
                     .as_deref()
                     .filter(|name| settings.has_layout(name)),
                 theme: engine.config.settings.themes.get(&settings.theme),
-                commands: commands.as_ref(),
+                suggestions: suggestions.as_ref(),
                 welcome_commands: welcome_commands.as_deref(),
                 clipboard_toast: self.clipboard_toast_until.is_some(),
                 panel_focused: self.page_has_focus(),

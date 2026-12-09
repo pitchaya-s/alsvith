@@ -87,6 +87,7 @@ return {
         down = "suggestions.next",
         pageup = "suggestions.page_previous",
         pagedown = "suggestions.page_next",
+        tab = "suggestions.accept",
         escape = "suggestions.dismiss",
       },
       picker = {
