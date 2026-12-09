@@ -13,6 +13,7 @@ mod questionnaire;
 mod rendered;
 mod shell;
 mod state;
+mod status;
 mod suggestions;
 mod view;
 pub(crate) mod window;
@@ -178,6 +179,7 @@ async fn interact(
             }
             _ = task_updates.tick() => {
                 app.refresh_scoped_tasks();
+                dirty |= app.refresh_status();
                 dirty |= app.refresh_activity_picker();
             }
             _ = ticks.tick() => {

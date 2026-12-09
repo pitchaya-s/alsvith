@@ -319,6 +319,10 @@ impl Controller {
                         .map(|list| format!("To-do {}/{}", list.done(), list.items.len())),
                     "tasks" if count > 0 || pending > 0 => Some(tasks.clone()),
                     "usage" => session.usage_summary(),
+                    "branch" => self.status.branch().map(str::to_owned),
+                    name if settings.status.commands.contains_key(name) => {
+                        self.status.value(self.current, name).map(str::to_owned)
+                    }
                     _ => None,
                 })
                 .filter(|item: &String| !item.is_empty())

@@ -300,35 +300,7 @@ impl Settings {
             "unknown completion notification mode"
         );
         self.notifications.unfocused.validate()?;
-        for name in self
-            .ui
-            .status
-            .left
-            .iter()
-            .chain(&self.ui.status.center)
-            .chain(&self.ui.status.right)
-        {
-            ensure!(
-                matches!(
-                    name.as_str(),
-                    "archive"
-                        | "imported"
-                        | "workspace"
-                        | "profile"
-                        | "agent"
-                        | "policy"
-                        | "mode"
-                        | "run"
-                        | "model"
-                        | "effort"
-                        | "context"
-                        | "tasks"
-                        | "todo"
-                        | "usage"
-                ),
-                "unknown statusline module {name:?}"
-            );
-        }
+        self.ui.status.validate()?;
         for name in self.ui.tools.keys() {
             ensure!(
                 name == "default"

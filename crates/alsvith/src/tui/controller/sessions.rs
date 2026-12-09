@@ -92,6 +92,7 @@ impl Controller {
                 return false;
             };
             self.sessions.remove(&id);
+            self.status.forget(id);
         }
         self.sessions.insert(view.id, view);
         true

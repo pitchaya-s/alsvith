@@ -74,6 +74,7 @@ use super::{
     picker::{Choice, Picker},
     shell,
     state::Session,
+    status,
     suggestions::Mentioned,
     view::{QuestionViewport, Viewports},
 };
@@ -121,6 +122,8 @@ pub(super) enum Update {
     Prompt(Uuid, String, Result<String>),
     /// The text of an MCP resource mentioned with `@`, for the session it was chosen in.
     Resource(Uuid, String, Result<(ResourceMention, String)>),
+    /// What a status command printed, for the conversation it ran for.
+    Status(Uuid, String, Result<String>),
 }
 
 #[derive(Clone, Copy)]
@@ -265,6 +268,8 @@ pub(super) struct Controller {
     sent_window_title: String,
     /// A theme chosen with `/theme` for this run, in place of `ui.theme`.
     theme_override: Option<String>,
+    /// The Git branch and the output of status commands.
+    status: status::StatusSources,
 }
 
 impl Controller {
@@ -300,6 +305,7 @@ impl Controller {
             window_title: String::new(),
             sent_window_title: String::new(),
             theme_override: None,
+            status: status::StatusSources::default(),
         }
     }
 
@@ -352,6 +358,43 @@ impl Controller {
                 share: settings.share,
             });
         }
+    }
+
+    /// Reads the branch and starts the status commands that are due. Reports whether the
+    /// status line changed.
+    pub(super) fn refresh_status(&mut self) -> bool {
+        let now = Instant::now();
+        let view = self.current;
+        let engine = self.session().engine.clone();
+        let status = &engine.config.settings.ui.status;
+        let directory = engine.workspace.as_ref().map(PathBuf::from);
+        let changed =
+            status.shows("branch") && self.status.refresh_branch(directory.as_deref(), now);
+        let shown = status
+            .commands
+            .iter()
+            .filter(|(name, _)| status.shows(name));
+        for due in self.status.due(view, shown, now) {
+            let tx = self.tx.settled.clone();
+            let directory = directory.clone();
+            let variables = vec![
+                ("ALSVITH_SESSION", view.to_string()),
+                ("ALSVITH_PROFILE", engine.profile.clone()),
+                (
+                    "ALSVITH_MODEL",
+                    format!("{}/{}", engine.provider_id, engine.model.model_name()),
+                ),
+                (
+                    "ALSVITH_WORKSPACE",
+                    engine.workspace.clone().unwrap_or_default(),
+                ),
+            ];
+            tokio::spawn(async move {
+                let result = status::run(&due.command, directory, variables).await;
+                let _ = tx.send(Update::Status(due.view, due.name, result));
+            });
+        }
+        changed
     }
 
     pub(super) fn finish_shell(&mut self, command: &str, outcome: Result<shell::Finished>) {
@@ -584,6 +627,11 @@ impl Controller {
             }
             Update::Prompt(session, command, result) => self.mcp_prompt_loaded(session, &command, result),
             Update::Resource(session, mention, result) => self.mcp_resource_loaded(session, &mention, result),
+            Update::Status(view, name, result) => {
+                return self.sessions.contains_key(&view)
+                    && self.status.finished(view, name, result)
+                    && view == self.current;
+            }
             Update::Source(request, title, result) if self.request == request => match result {
                 Ok(body) => self.set_page(Some(Page::Detail { title, body: safe_text(&body), scroll: 0 })),
                 Err(error) => self.set_notice(format!("Cannot open source · {error:#}")),

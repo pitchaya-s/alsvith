@@ -278,6 +278,102 @@ pub struct Statusline {
     pub left: Vec<String>,
     pub center: Vec<String>,
     pub right: Vec<String>,
+    /// Modules whose text is the first line a command of your own prints.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub commands: BTreeMap<String, StatusCommand>,
+}
+
+/// The status modules built into the terminal.
+pub const STATUS_MODULES: &[&str] = &[
+    "archive",
+    "imported",
+    "workspace",
+    "branch",
+    "profile",
+    "agent",
+    "policy",
+    "mode",
+    "run",
+    "model",
+    "effort",
+    "context",
+    "tasks",
+    "todo",
+    "usage",
+];
+
+/// A status module that shows what a command prints.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatusCommand {
+    /// The program and its arguments, started without a shell in the workspace folder.
+    pub argv: Vec<String>,
+    /// Seconds between runs.
+    #[serde(default = "status_interval")]
+    pub interval_seconds: u32,
+    /// Seconds one run may take before it is stopped.
+    #[serde(default = "status_timeout")]
+    pub timeout_seconds: u32,
+}
+
+fn status_interval() -> u32 {
+    10
+}
+
+fn status_timeout() -> u32 {
+    2
+}
+
+impl Statusline {
+    pub(crate) fn validate(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.commands.len() <= 16,
+            "ui.status.commands accepts up to 16 commands"
+        );
+        for (name, command) in &self.commands {
+            anyhow::ensure!(
+                (1..=40).contains(&name.len())
+                    && name
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+                    && !STATUS_MODULES.contains(&name.as_str()),
+                "ui.status.commands name {name:?} must be 1 to 40 letters, digits, hyphens or underscores and differ from the built-in modules"
+            );
+            anyhow::ensure!(
+                (1..=32).contains(&command.argv.len())
+                    && !command.argv[0].trim().is_empty()
+                    && command
+                        .argv
+                        .iter()
+                        .all(|part| part.len() <= 4096 && !part.chars().any(char::is_control)),
+                "ui.status.commands.{name}.argv needs a program and up to 31 arguments on one line each"
+            );
+            anyhow::ensure!(
+                (1..=3600).contains(&command.interval_seconds),
+                "ui.status.commands.{name}.interval_seconds must be from 1 to 3600"
+            );
+            anyhow::ensure!(
+                (1..=30).contains(&command.timeout_seconds),
+                "ui.status.commands.{name}.timeout_seconds must be from 1 to 30"
+            );
+        }
+        for name in self.left.iter().chain(&self.center).chain(&self.right) {
+            anyhow::ensure!(
+                STATUS_MODULES.contains(&name.as_str()) || self.commands.contains_key(name),
+                "unknown statusline module {name:?}"
+            );
+        }
+        Ok(())
+    }
+
+    /// Whether a module named `name` is shown in one of the three groups.
+    pub fn shows(&self, name: &str) -> bool {
+        self.left
+            .iter()
+            .chain(&self.center)
+            .chain(&self.right)
+            .any(|shown| shown == name)
+    }
 }
 
 impl Default for Statusline {
@@ -298,6 +394,7 @@ impl Default for Statusline {
                 "todo".into(),
                 "tasks".into(),
             ],
+            commands: BTreeMap::new(),
         }
     }
 }
@@ -425,6 +522,60 @@ pub(super) const SUGGESTION_ACTIONS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_commands_add_modules_under_names_of_their_own() {
+        let command = |argv: &[&str]| StatusCommand {
+            argv: argv.iter().map(|part| (*part).to_owned()).collect(),
+            interval_seconds: 10,
+            timeout_seconds: 2,
+        };
+        let mut status = Statusline::default();
+        status.right.push("build".into());
+        let error = status.validate().unwrap_err().to_string();
+        assert!(
+            error.contains("unknown statusline module \"build\""),
+            "{error}"
+        );
+        status
+            .commands
+            .insert("build".into(), command(&["make", "status"]));
+        status.left.push("branch".into());
+        status.validate().unwrap();
+        assert!(status.shows("build") && status.shows("branch") && !status.shows("usage"));
+
+        for (name, invalid, reason) in [
+            (
+                "model",
+                command(&["true"]),
+                "differ from the built-in modules",
+            ),
+            ("two words", command(&["true"]), "letters, digits"),
+            ("empty", command(&[" "]), "needs a program"),
+            ("lines", command(&["echo", "a\nb"]), "needs a program"),
+            (
+                "slow",
+                StatusCommand {
+                    timeout_seconds: 31,
+                    ..command(&["true"])
+                },
+                "timeout_seconds must be from 1 to 30",
+            ),
+            (
+                "rare",
+                StatusCommand {
+                    interval_seconds: 0,
+                    ..command(&["true"])
+                },
+                "interval_seconds must be from 1 to 3600",
+            ),
+        ] {
+            let mut status = Statusline::default();
+            status.commands.insert(name.into(), invalid);
+            let error = status.validate().unwrap_err().to_string();
+            assert!(error.contains(reason), "{name}: {error}");
+        }
+    }
 
     #[test]
     fn a_shell_prefix_cannot_shadow_commands_or_file_references() {

@@ -85,6 +85,25 @@ return {
 
 Rows and columns start at 1. A number uses fixed cells, `"fill"` shares remaining space, and `"content"` sizes a row to fit its contents. Each layout needs a transcript and composer. Add a header, status, hints, inspector, or panels that display named `ui.presentation.components`. The inspector needs at least 30 columns and eight rows to hold a picker. Use F3 to move focus between the dock and conversation. Pick **From configuration** in `/layout` to clear a temporary layout selection.
 
+### Status commands
+
+A status command adds a module that shows what a program of your own prints, such as the state of a build or the ticket you are working on. Name it under `ui.status.commands` and place the name in a group.
+
+```lua
+return {
+  ui = {
+    status = {
+      right = { "model", "context", "ticket" },
+      commands = {
+        ticket = { argv = { "sh", "-c", "git config branch.$(git branch --show-current).ticket" }, interval_seconds = 30 },
+      },
+    },
+  },
+}
+```
+
+The command runs as you, outside the sandbox, in the workspace folder or, without a workspace, the folder Alsvith started in. It starts again every `interval_seconds` while the module is shown, and is stopped after `timeout_seconds`. The module shows the first line of the command's output that has text, up to 80 characters. When the command fails or takes too long, the module reads `NAME unavailable`. The command can read `ALSVITH_SESSION`, `ALSVITH_PROFILE`, `ALSVITH_MODEL` and `ALSVITH_WORKSPACE`. A command's name uses up to 40 letters, digits, hyphens or underscores and differs from the built-in modules, and up to 16 commands are accepted.
+
 ## Set colors and display behavior
 
 Choose a theme with `/theme` or set `ui.theme` in Lua. Alsvith ships `terminal` for dark terminals, `light` for light ones, `contrast` with bright colors, `default` with your terminal's own colors, and `mono` without colors. Define more under `themes.NAME`. A theme can supply a `label` for `/theme`, `accent`, `muted`, `warning`, `success`, `composer_background`, and `composer_foreground`. A choice made with `/theme` lasts until you quit or pick **From configuration**. Conversations use the terminal width by default. Set `ui.reading_width` for a narrower reading column and `ui.composer_lines` for the draft height. Use `ui.status.left`, `center`, and `right` for status indicators such as `agent`, `model`, `policy`, and `usage`.
@@ -141,13 +160,14 @@ Hooks can observe model start and retry, a requested review, a finished tool, or
 | `picker.show_keys` | Boolean, `true` | Show the key bound to each command in the command palette. |
 | `reviews.auto_open`, `questions.auto_open` | `"local"`, `"always"`, or `"manual"`. Default `"local"` | Open prompts for the active local turn, every eligible prompt, or on an explicit request. |
 | `status.left`, `status.center`, `status.right` | Lists of status modules | Arrange the indicators in three groups. |
+| `status.commands.NAME` | A command with `argv`, `interval_seconds` from 1 to 3,600, default 10, and `timeout_seconds` from 1 to 30, default 2 | Add the status module `NAME`, which shows the first line the command prints. [Status commands](#status-commands) |
 | `tools.NAME` | `"collapsed"` or `"expanded"` | Set transcript detail disclosure for a tool. Use `tools.default` for the default disclosure. The shipped settings expand `todo_update`. |
 | `keys`, `actions` | Keymaps and command definitions | [Keys and actions](terminal-actions.md) |
 | `hooks` | List of event handlers | Start a terminal action on a matching lifecycle event. |
 | `presentation` | Display settings | [Presentation and Markdown](presentation.md) |
 | `onboarding` | Provider wizard settings | [Setup wizard](onboarding.md) |
 
-Status modules show `archive` and `imported` flags, `workspace`, `profile`, `agent`, `policy`, editing `mode`, `run` state, `model`, `effort`, `context` usage, `todo` progress while the model's list has open items, active `tasks`, or latest request `usage`.
+Status modules show `archive` and `imported` flags, `workspace`, the workspace's Git `branch`, `profile`, `agent`, `policy`, editing `mode`, `run` state, `model`, `effort`, `context` usage, `todo` progress while the model's list has open items, active `tasks`, or latest request `usage`. The `branch` module names the checked-out branch, or the start of the commit when no branch is checked out, and follows a change within two seconds.
 
 Set `themes.NAME.label` to describe the theme in `/theme`, in up to 80 characters. Set `accent` for highlights, `muted` for secondary text, `warning` for warnings, and `success` for successful states. The palette accepts `cyan`, `blue`, `green`, `magenta`, `yellow`, `white`, and RGB hex. Set `composer_background` and `composer_foreground` for the input and user-message surface.
 
