@@ -137,12 +137,16 @@ pub(crate) async fn run_unattended(
     argv: Vec<String>,
     cwd: Option<String>,
     timeout_seconds: Option<u32>,
+    variables: Vec<(String, String)>,
     cancel: CancellationToken,
 ) -> Result<CommandReport> {
     scope.mode = ProcessMode::Workspace;
-    if let Some(seconds) = timeout_seconds {
+    if timeout_seconds.is_some() || !variables.is_empty() {
         let mut settings = (*scope.settings).clone();
-        settings.timeout_seconds = seconds;
+        if let Some(seconds) = timeout_seconds {
+            settings.timeout_seconds = seconds;
+        }
+        settings.env.extend(variables);
         scope.settings = Arc::new(settings);
     }
     #[cfg(target_os = "linux")]
@@ -177,7 +181,7 @@ pub(crate) async fn run_unattended(
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (workspace, scope, argv, cwd, cancel);
+        let _ = (workspace, scope, argv, cwd, variables, cancel);
         anyhow::bail!("contained process execution is unavailable on this platform")
     }
 }

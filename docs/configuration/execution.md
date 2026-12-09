@@ -90,13 +90,16 @@ Keep `.git` protected unless you want commands to commit. A command that can wri
 
 ## Check the work with your own commands
 
-`execution.checks` names commands that Alsvith runs by itself. A command listed under `after_tool` runs each time one of its tools completes, and the model reads its output with the tool result. A command listed under `before_finish` runs when the model gives its answer. When it exits with an error, the model receives the output and keeps working.
+`execution.checks` names commands that Alsvith runs by itself. A command listed under `before_tool` runs before each call of its tools and can refuse the call: when it exits with an error, the call does not run, and the model receives the command's output as the reason. A command listed under `after_tool` runs each time one of its tools completes, and the model reads its output with the tool result. A command listed under `before_finish` runs when the model gives its answer. When it exits with an error, the model receives the output and keeps working.
 
 ```lua
 return {
   execution = {
     process = { mode = "workspace", path = { "~/.cargo/bin" }, read = { "~/.cargo", "~/.rustup" } },
     checks = {
+      before_tool = {
+        { name = "guard", tools = { "process_run" }, argv = { "./scripts/allow-command" } },
+      },
       after_tool = {
         { name = "format", tools = { "files_edit", "files_patch" }, argv = { "cargo", "fmt" } },
       },
@@ -109,10 +112,13 @@ return {
 }
 ```
 
-With this configuration every edit is formatted, and a turn that changed files ends only after the tests pass. Each command starts in the workspace folder, inside the sandbox that `execution.process` describes, and can change workspace files. These commands come from your configuration, so they start without a review under any policy. Planning turns, turns without a workspace, and delegated agents run none of them. A delegated task counts as a change for the parent turn's finish checks.
+With this configuration `scripts/allow-command` decides whether each command the model asks for may run, every edit is formatted, and a turn that changed files ends only after the tests pass.
+
+A `before_tool` or `after_tool` command finds the tool's name in the `ALSVITH_TOOL` variable and the call's arguments as JSON in `ALSVITH_TOOL_ARGUMENTS`. A before-tool command runs after the call is approved, right before it takes effect, and the commands run in their listed order until one refuses. A before-tool command that cannot start refuses the call too, and so does every before-tool command when the call's arguments are longer than 64 KiB, since the command could not see what the call would do. An after-tool command for such a call runs without `ALSVITH_TOOL_ARGUMENTS`. Each command starts in the workspace folder, inside the sandbox that `execution.process` describes, and can change workspace files. These commands come from your configuration, so they start without a review under any policy. Planning turns, turns without a workspace, and delegated agents run none of them. A delegated task counts as a change for the parent turn's finish checks.
 
 | Key under `execution.checks` | Default | Effect |
 | --- | --- | --- |
+| `before_tool` | Empty | Up to 16 commands that run before a call of one of their tools. The first that fails refuses the call. |
 | `after_tool` | Empty | Up to 16 commands that follow a completed tool call. |
 | `before_finish` | Empty | Up to 16 commands that run in order when the model answers. The first that fails sends the model back. |
 | `finish_attempts` | 3, from 0 to 10 | How many times in one turn a failed finish check sends the model back to work. |
@@ -121,7 +127,7 @@ With this configuration every edit is formatted, and a turn that changed files e
 | --- | --- |
 | `name` | Required label of up to 40 letters, digits, hyphens, or underscores. Unique within its list. |
 | `argv` | Required program and arguments, without shell syntax. Use `{ "sh", "-c", "..." }` for a pipeline. |
-| `tools` | Required under `after_tool`. The tool names that start the command, such as `files_edit` or an MCP tool name. |
+| `tools` | Required under `before_tool` and `after_tool`. The tool names that start the command, such as `files_edit` or an MCP tool name, or `"*"` for every tool. |
 | `when` | Under `before_finish`. `"changed"`, the default, applies the check to a turn in which a tool edited files, ran a command, or delegated a task. `"always"` applies it to every turn. |
 | `cwd` | Optional workspace folder to start in. |
 | `timeout_seconds` | Optional limit from 1 to 3,600. Unset follows `execution.process.timeout_seconds`. |

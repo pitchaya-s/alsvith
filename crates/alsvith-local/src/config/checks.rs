@@ -15,8 +15,10 @@ const MAX_ATTEMPTS: u32 = 10;
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Checks {
+    /// Commands run before a listed tool's call. One that fails refuses the call.
+    pub before_tool: Vec<ToolCheck>,
     /// Commands run after a listed tool completes. The model reads their output.
-    pub after_tool: Vec<AfterTool>,
+    pub after_tool: Vec<ToolCheck>,
     /// Commands the work must pass before a turn ends.
     pub before_finish: Vec<FinishCheck>,
     /// How many times in one turn a failed finish check sends the model back to work.
@@ -26,6 +28,7 @@ pub struct Checks {
 impl Default for Checks {
     fn default() -> Self {
         Self {
+            before_tool: Vec::new(),
             after_tool: Vec::new(),
             before_finish: Vec::new(),
             finish_attempts: 3,
@@ -45,10 +48,10 @@ pub struct CheckCommand<'a> {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct AfterTool {
+pub struct ToolCheck {
     /// A short label shown to the model beside the command's output.
     pub name: String,
-    /// Tool names that start this command when they complete.
+    /// Tool names whose calls start this command. `*` names every tool.
     pub tools: Vec<String>,
     pub argv: Vec<String>,
     /// A workspace folder to start in. Unset starts in the workspace folder.
@@ -107,12 +110,19 @@ macro_rules! command {
         }
     };
 }
-command!(AfterTool);
+command!(ToolCheck);
 command!(FinishCheck);
+
+impl ToolCheck {
+    /// Whether a call of `tool` starts this command.
+    pub fn matches(&self, tool: &str) -> bool {
+        self.tools.iter().any(|name| name == tool || name == "*")
+    }
+}
 
 impl Checks {
     pub fn is_empty(&self) -> bool {
-        self.after_tool.is_empty() && self.before_finish.is_empty()
+        self.before_tool.is_empty() && self.after_tool.is_empty() && self.before_finish.is_empty()
     }
 
     /// The commands that apply to `profile`.
@@ -120,13 +130,15 @@ impl Checks {
         let applies = |command: CheckCommand<'_>| {
             command.profiles.is_empty() || command.profiles.iter().any(|name| name == profile)
         };
-        Self {
-            after_tool: self
-                .after_tool
-                .iter()
+        let tool_checks = |list: &[ToolCheck]| {
+            list.iter()
                 .filter(|hook| applies(hook.command()))
                 .cloned()
-                .collect(),
+                .collect()
+        };
+        Self {
+            before_tool: tool_checks(&self.before_tool),
+            after_tool: tool_checks(&self.after_tool),
             before_finish: self
                 .before_finish
                 .iter()
@@ -144,11 +156,15 @@ impl Checks {
         );
         for (field, commands) in [
             (
-                "after_tool",
-                self.after_tool
+                "before_tool",
+                self.before_tool
                     .iter()
-                    .map(AfterTool::command)
+                    .map(ToolCheck::command)
                     .collect::<Vec<_>>(),
+            ),
+            (
+                "after_tool",
+                self.after_tool.iter().map(ToolCheck::command).collect(),
             ),
             (
                 "before_finish",
@@ -172,21 +188,27 @@ impl Checks {
                 );
             }
         }
-        for hook in &self.after_tool {
-            let name = &hook.name;
-            ensure!(
-                !hook.tools.is_empty() && hook.tools.len() <= 64,
-                "execution.checks.after_tool {name:?} needs 1 to 64 tool names in tools"
-            );
-            for tool in &hook.tools {
+        for (field, hooks) in [
+            ("before_tool", &self.before_tool),
+            ("after_tool", &self.after_tool),
+        ] {
+            for hook in hooks {
+                let name = &hook.name;
                 ensure!(
-                    !tool.is_empty()
-                        && tool.len() <= 128
-                        && tool
-                            .bytes()
-                            .all(|byte| byte.is_ascii_alphanumeric() || b"_-.".contains(&byte)),
-                    "execution.checks.after_tool {name:?} lists {tool:?}, which is not a tool name"
+                    !hook.tools.is_empty() && hook.tools.len() <= 64,
+                    "execution.checks.{field} {name:?} needs 1 to 64 tool names in tools"
                 );
+                for tool in &hook.tools {
+                    ensure!(
+                        tool == "*"
+                            || (!tool.is_empty()
+                                && tool.len() <= 128
+                                && tool.bytes().all(|byte| {
+                                    byte.is_ascii_alphanumeric() || b"_-.".contains(&byte)
+                                })),
+                        "execution.checks.{field} {name:?} lists {tool:?}, which is not a tool name or *"
+                    );
+                }
             }
         }
         Ok(())
@@ -242,6 +264,9 @@ mod tests {
     #[test]
     fn commands_are_bounded_named_once_and_filtered_by_profile() {
         let configured = checks(json!({
+            "before_tool": [
+                {"name": "guard", "tools": ["*"], "argv": ["./guard"], "profiles": ["release"]},
+            ],
             "after_tool": [
                 {"name": "format", "tools": ["files_edit"], "argv": ["cargo", "fmt"]},
                 {"name": "lint", "tools": ["files_edit"], "argv": ["ruff", "check"], "profiles": ["python"]},
@@ -258,6 +283,11 @@ mod tests {
         assert_eq!(code.after_tool.len(), 1);
         assert_eq!(code.before_finish.len(), 1);
         assert_eq!(configured.for_profile("release").before_finish.len(), 2);
+        assert!(code.before_tool.is_empty());
+        let guard = &configured.for_profile("release").before_tool[0];
+        assert!(guard.matches("files_edit") && guard.matches("mcp_server_tool"));
+        assert!(configured.after_tool[0].matches("files_edit"));
+        assert!(!configured.after_tool[0].matches("files_patch"));
         assert!(Checks::default().is_empty() && !code.is_empty());
 
         for (invalid, reason) in [
@@ -284,6 +314,14 @@ mod tests {
             (
                 json!({"after_tool": [{"name": "a", "argv": ["true"], "tools": []}]}),
                 "tool names",
+            ),
+            (
+                json!({"before_tool": [{"name": "a", "argv": ["true"], "tools": ["files*"]}]}),
+                "not a tool name or *",
+            ),
+            (
+                json!({"before_tool": [{"name": "a", "argv": ["true"]}]}),
+                "missing field",
             ),
             (json!({"finish_attempts": 11}), "from 0 to 10"),
         ] {

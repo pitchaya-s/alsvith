@@ -208,11 +208,12 @@ impl Toolbox {
 
     /// Follow `action` with the commands configured for its tool. Planning turns and turns
     /// without a workspace run none.
-    fn attend(&self, tool: &str, action: Box<dyn Action>) -> PreparedTool {
+    fn attend(&self, call: &Call, action: Box<dyn Action>) -> PreparedTool {
         PreparedTool::Action(if self.planning.is_some() || self.workspace.is_none() {
             action
         } else {
-            self.checks.attend(tool, action, || self.check_runner())
+            self.checks
+                .attend(&call.name, &call.arguments, action, || self.check_runner())
         })
     }
 
@@ -449,24 +450,22 @@ impl Tools for Toolbox {
                 .clone()
                 .context("web search is not configured")?;
             let action = search::prepare(call.arguments.clone(), settings)?;
-            return Ok(self.attend(&call.name, action));
+            return Ok(self.attend(call, action));
         }
         if let Some(tool) = self.lua_tools.get(&call.name) {
             let tool = tool.clone();
-            let call = call.clone();
-            let name = call.name.clone();
-            return tokio::task::spawn_blocking(move || tool.prepare(&call))
+            let owned = call.clone();
+            return tokio::task::spawn_blocking(move || tool.prepare(&owned))
                 .await
                 .context("Lua tool planner stopped")?
-                .map(|action| self.attend(&name, action));
+                .map(|action| self.attend(call, action));
         }
         for remote in &self.remote {
             if let Some(action) = remote.prepare(call)? {
-                return Ok(self.attend(&call.name, action));
+                return Ok(self.attend(call, action));
             }
         }
-        let name = call.name.clone();
-        let call = call.clone();
+        let owned = call.clone();
         let workspace = self.workspace.clone();
         let project_workspace = self.policy.workspace_read == Rule::Allow;
         let recorder = self.edit_recorder.clone();
@@ -475,7 +474,7 @@ impl Tools for Toolbox {
         let guides = self.folder_guides.clone();
         tokio::task::spawn_blocking(move || {
             prepare(
-                call,
+                owned,
                 workspace,
                 project_workspace,
                 recorder,
@@ -486,7 +485,7 @@ impl Tools for Toolbox {
         })
         .await
         .context("tool planner stopped")?
-        .map(|action| self.attend(&name, action))
+        .map(|action| self.attend(call, action))
     }
 
     async fn finish_check(&self, cancel: CancellationToken) -> Result<Option<FinishObjection>> {

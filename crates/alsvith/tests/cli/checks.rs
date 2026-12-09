@@ -245,6 +245,80 @@ fn a_command_after_a_tool_call_runs_in_the_workspace_and_reports_to_the_model() 
 }
 
 #[test]
+fn a_command_before_a_tool_call_sees_the_call_and_can_refuse_it() {
+    let edit = |id: &str, path: &str| {
+        chat_call("files_edit", json!({"path": path, "text": "alpha\n"}), true)
+            .replace("call_demo", id)
+    };
+    let Some(turn) = run_turn(
+        vec![
+            edit("allowed", "notes/a.txt"),
+            edit("refused", "secret/b.txt"),
+            chat_call("files_read", json!({"path": "notes/a.txt"}), true)
+                .replace("call_demo", "read"),
+            command("look", "ls notes secret; cat calls.log"),
+            chat_text("Done."),
+        ],
+        r#"before_tool = {
+          { name = 'guard', tools = { '*' }, argv = { 'sh', '-c', [[printf '%s %s\n' "$ALSVITH_TOOL" "$ALSVITH_TOOL_ARGUMENTS" >> calls.log; case "$ALSVITH_TOOL_ARGUMENTS" in *secret/*) echo secret files stay unchanged; exit 1;; esac]] } },
+          { name = 'absent', tools = { 'files_read' }, argv = { 'no-such-guard' } },
+        },"#,
+        |root| {
+            fs::create_dir(root.join("notes")).unwrap();
+            fs::create_dir(root.join("secret")).unwrap();
+        },
+    ) else {
+        return;
+    };
+    assert_eq!(turn.code, Some(0), "{:?}", turn.events.last());
+    let receipt = |id: &str| {
+        turn.events
+            .iter()
+            .find(|event| event["event"] == "tool_finished" && event["result"]["call_id"] == id)
+            .unwrap()["result"]
+            .clone()
+    };
+    assert_eq!(receipt("allowed")["status"], "completed");
+    let refused = receipt("refused");
+    assert_eq!(refused["status"], "failed");
+    let reason = refused["content"].as_str().unwrap();
+    for part in [
+        "The check \"guard\" refused this call. It runs `sh -c",
+        "before files_edit calls, and it reported exit status: 1.",
+        "secret files stay unchanged",
+    ] {
+        assert!(reason.contains(part), "{reason}");
+    }
+    let read = receipt("read");
+    assert_eq!(read["status"], "failed");
+    let reason = read["content"].as_str().unwrap();
+    assert!(
+        reason.contains(
+            "The check \"absent\" could not run before this call, so the call was refused"
+        ) && reason.contains("no-such-guard"),
+        "{reason}"
+    );
+    // The allowed edit happened, the refused one did not, and the guard saw each call.
+    let look = receipt("look")["content"].as_str().unwrap().to_owned();
+    for part in [
+        "a.txt\n",
+        "files_edit {\"path\":\"notes/a.txt\"",
+        "files_edit {\"path\":\"secret/b.txt\"",
+        "files_read {\"path\":\"notes/a.txt\"}",
+        "process_run {",
+    ] {
+        assert!(look.contains(part), "{look}");
+    }
+    assert!(!look.contains("b.txt\n"), "{look}");
+    // The model reads the refusal as the call's result.
+    assert!(
+        turn.requests[2].body["messages"]
+            .to_string()
+            .contains("secret files stay unchanged")
+    );
+}
+
+#[test]
 fn checks_are_validated_with_the_rest_of_the_configuration() {
     let (fixture, _server) = Fixture::new(vec![]);
     for (checks, reason) in [
@@ -255,6 +329,10 @@ fn checks_are_validated_with_the_rest_of_the_configuration() {
         (
             "after_tool = { { name = 'format', argv = { 'true' }, tools = { 'files edit' } } }",
             "is not a tool name",
+        ),
+        (
+            "before_tool = { { name = 'guard', argv = { 'true' }, tools = { 'files_*' } } }",
+            "is not a tool name or *",
         ),
         ("finish_attempts = 50", "from 0 to 10"),
     ] {
