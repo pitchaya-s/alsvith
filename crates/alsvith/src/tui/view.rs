@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use alsvith_local::config::{PickerPlacement, Theme, Ui, presentation::Slot};
 use alsvith_protocol::RememberApproval;
 use ratatui::{
@@ -54,7 +52,8 @@ pub(super) struct View<'a> {
     pub transcript: &'a Transcript,
     pub stream: &'a str,
     pub reasoning_stream: &'a str,
-    pub attachments: &'a [PathBuf],
+    /// The names of the files and pictures attached to the next message.
+    pub attachments: Vec<String>,
     pub status: [String; 3],
     pub hints: &'a str,
     pub review_pending: bool,

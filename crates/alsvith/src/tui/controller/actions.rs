@@ -191,10 +191,15 @@ impl Controller {
             }
             "context.compact" => self.compact_context(),
             "diff.open" => self.open_diff(),
+            "picture.paste" => self.paste_picture(),
             "source.attach" => self.attach(PathBuf::from(argument)),
             "workspace.open" => self.workspace_picker(query.trim(), args.sort_by, args.placement),
             "skill.use" => self.use_skill(selection),
-            "source.clear" => self.session_mut().source_paths.clear(),
+            "source.clear" => {
+                let view = self.session_mut();
+                view.source_paths.clear();
+                view.pictures.clear();
+            }
             "history.previous" => self.session_mut().editor.history_previous(),
             "history.next" => self.session_mut().editor.history_next(),
             "editor.undo" => self.session_mut().editor.undo(),

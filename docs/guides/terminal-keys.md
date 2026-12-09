@@ -31,6 +31,7 @@ Type `/` at the start of a draft to find enabled commands, or `@` before a word 
 | `/clear-attachments` | Remove selected sources from the draft. |
 | `/context` | Inspect model, reasoning, workspace scope, context usage, and sources. |
 | `/diff` | Show the workspace's uncommitted changes, new files included. |
+| `/picture` | Attach the picture on the clipboard to the next message. |
 | `/compact` | Request compaction of earlier context for the settled conversation. |
 | `/tools` | Browse tool availability, inspect permissions, and adjust the current selection. |
 | `/skills` | Browse discovered skills and groups and adjust the current selection. |
@@ -110,6 +111,7 @@ These are the shipped shortcuts. The focused composer, transcript, picker, or fo
 | Ctrl+U, Ctrl+K | Delete to the start or end of the line. |
 | Alt+Up, Alt+Down | Cycle through earlier and later prompts. |
 | Alt+E | Edit the draft in your external editor. |
+| Ctrl+V | Attach the picture on the clipboard to the next message. |
 | F1, Ctrl+P | Open the command palette. |
 | Ctrl+R | Open prompt history. |
 | F2, F4 | Open pending reviews or questions. |

@@ -24,6 +24,7 @@ mod overlay_input;
 mod painting;
 mod panel_focus;
 mod picker_input;
+mod pictures;
 mod plans;
 mod presets;
 mod question_input;
@@ -127,6 +128,8 @@ pub(super) enum Update {
     Status(Uuid, String, Result<String>),
     /// The workspace's changes, for the conversation `/diff` was asked in.
     Diff(Uuid, Result<super::diff::Changes>),
+    /// The picture read from the clipboard, for the conversation it is attached to.
+    Picture(Uuid, Result<Vec<u8>>),
 }
 
 #[derive(Clone, Copy)]
@@ -633,6 +636,7 @@ impl Controller {
             Update::Prompt(session, command, result) => self.mcp_prompt_loaded(session, &command, result),
             Update::Resource(session, mention, result) => self.mcp_resource_loaded(session, &mention, result),
             Update::Diff(view, result) => self.diff_loaded(view, result),
+            Update::Picture(view, result) => return self.picture_pasted(view, result),
             Update::Status(view, name, result) => {
                 return self.sessions.contains_key(&view)
                     && self.status.finished(view, name, result)

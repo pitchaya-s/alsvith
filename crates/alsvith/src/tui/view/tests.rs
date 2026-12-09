@@ -131,7 +131,7 @@ impl Fixture {
             transcript: &self.transcript,
             stream: "",
             reasoning_stream: "",
-            attachments: &[],
+            attachments: Vec::new(),
             status: [
                 "workspace · profile".into(),
                 "1 running".into(),
@@ -305,9 +305,8 @@ fn declared_slots_order_reactive_components_and_keep_the_draft() {
         .transcript
         .push(Entry::message(Role::Assistant, "previous"));
     let mut view = fixture.view();
-    let attachments = [PathBuf::from("note.md")];
     view.stream = "incoming";
-    view.attachments = &attachments;
+    view.attachments = vec!["note.md".into()];
     let live = snapshot(42, 14, &view);
     let lines = live.lines().map(str::trim_end).collect::<Vec<_>>();
     assert_eq!(
@@ -330,7 +329,7 @@ fn declared_slots_order_reactive_components_and_keep_the_draft() {
         ]
     );
     view.stream = "";
-    view.attachments = &[];
+    view.attachments = Vec::new();
     let idle = snapshot(42, 14, &view);
     for text in ["Streaming in", "file attached", "Personal", "F1 palette"] {
         assert!(!idle.contains(text), "unexpected {text:?}\n{idle}");
@@ -494,8 +493,7 @@ fn compact_conversation_keeps_draft_attachments_and_status() {
         .transcript
         .push(Entry::message(Role::Assistant, "Read the **notes**."));
     let mut view = fixture.view();
-    let paths = [PathBuf::from("docs/notes.md")];
-    view.attachments = &paths;
+    view.attachments = vec!["notes.md".into()];
     let screen = snapshot(42, 12, &view);
     for text in [
         "Read the notes.",

@@ -176,7 +176,13 @@ impl Controller {
             },
             review_pending: session.has_reviews(),
             question_pending: session.has_questions(),
-            attachments: &session.source_paths,
+            attachments: session
+                .source_paths
+                .iter()
+                .filter_map(|path| path.file_name())
+                .map(|name| name.to_string_lossy().into_owned())
+                .chain(session.pictures.iter().map(|picture| picture.name.clone()))
+                .collect(),
             status,
             hints: &hints,
             settings,

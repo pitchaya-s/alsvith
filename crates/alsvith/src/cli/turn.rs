@@ -1,16 +1,18 @@
 use std::{
+    fs,
     future::Future,
     io::{self, IsTerminal, Write},
+    path::Path,
     sync::Arc,
 };
 
-use alsvith_core::{Decision, Event, EventBody, Model, Review, Reviewer};
-use alsvith_local::session::{RequestStatus, Scheduling, TurnReceipt};
+use alsvith_core::{Decision, Event, EventBody, MAX_IMAGE_FILE_BYTES, Model, Review, Reviewer};
+use alsvith_local::session::{Picture, RequestStatus, Scheduling, TurnReceipt};
 use alsvith_local::{
     engine::{Engine, Invocation, RunSignals},
     store::Store,
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use tokio_util::sync::CancellationToken;
@@ -30,6 +32,11 @@ pub(crate) async fn one_turn(
     let session = delivery.resume.unwrap_or(request);
     let resume = delivery.resume.is_some();
     invocation.attachments = delivery.attach;
+    invocation.pictures = delivery
+        .picture
+        .iter()
+        .map(|path| picture(path))
+        .collect::<Result<_>>()?;
     if delivery.background {
         invocation.scheduling = Scheduling::Background;
     }
@@ -87,6 +94,33 @@ pub(crate) async fn recover(
         Ok(receipt) => report_run(&receipt, output, true),
         Err(error) => Ok(report_failure(session, error)),
     }
+}
+
+/// A picture file named on the command line, called by its file name.
+fn picture(path: &Path) -> Result<Picture> {
+    let shown = path.display();
+    let size = fs::metadata(path)
+        .with_context(|| format!("read the picture {shown}"))?
+        .len();
+    ensure!(
+        size <= MAX_IMAGE_FILE_BYTES as u64,
+        "the picture {shown} has {size} bytes, more than the 5 MiB a picture can have"
+    );
+    let data = fs::read(path).with_context(|| format!("read the picture {shown}"))?;
+    let name: String = path
+        .file_name()
+        .map(|name| name.to_string_lossy())
+        .unwrap_or_default()
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(80)
+        .collect();
+    let name = if name.is_empty() {
+        "picture".into()
+    } else {
+        name
+    };
+    Picture::from_file(name, &data).with_context(|| format!("{shown} cannot be sent"))
 }
 
 fn validate_output(output: RunOutput) -> Result<()> {

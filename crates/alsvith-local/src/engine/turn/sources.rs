@@ -5,7 +5,7 @@ use anyhow::{Context, Result, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 
 use crate::{
-    session::{USER_PICTURE_PREFIX, USER_SOURCE_PREFIX},
+    session::{Picture, USER_PICTURE_PREFIX, USER_SOURCE_PREFIX, picture_type},
     store::SessionOwner,
     store::workflows::artifacts::ArtifactAttachment,
     workspace::Workspace,
@@ -29,6 +29,7 @@ impl Engine {
         &self,
         owner: &SessionOwner<'_>,
         paths: Vec<PathBuf>,
+        pictures: Vec<Picture>,
         has_artifacts: bool,
     ) -> Result<TurnSources> {
         let artifacts = if has_artifacts {
@@ -37,18 +38,30 @@ impl Engine {
         } else {
             Vec::new()
         };
-        ensure!(
-            self.toolbox.policy().workspace_read != Rule::Deny,
-            "this profile disables workspace reads"
-        );
-        let workspace = self
-            .toolbox
-            .workspace()
-            .cloned()
-            .context("attachments require an explicitly selected workspace")?;
-        let sources =
+        let mut sources = if paths.is_empty() && artifacts.is_empty() {
+            TurnSources::default()
+        } else {
+            ensure!(
+                self.toolbox.policy().workspace_read != Rule::Deny,
+                "this profile disables workspace reads"
+            );
+            let workspace = self
+                .toolbox
+                .workspace()
+                .cloned()
+                .context("attachments require an explicitly selected workspace")?;
             tokio::task::spawn_blocking(move || collect_sources(&workspace, &paths, &artifacts))
-                .await??;
+                .await??
+        };
+        for picture in pictures {
+            sources.images.push(picture.image);
+            write!(
+                sources.text,
+                "{USER_PICTURE_PREFIX} {:?} is picture {} sent with this message.",
+                picture.name,
+                sources.images.len()
+            )?;
+        }
         ensure!(
             sources.images.is_empty() || self.model.accepts_images(),
             "the model {:?} does not take pictures. Attach text files, or choose a model whose connection allows images",
@@ -108,21 +121,6 @@ fn collect_sources(
     Ok(sources)
 }
 
-/// The media type of a picture file, judged by its first bytes rather than its name.
-fn picture_type(data: &[u8]) -> Option<&'static str> {
-    if data.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Some("image/png")
-    } else if data.starts_with(b"\xff\xd8\xff") {
-        Some("image/jpeg")
-    } else if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
-        Some("image/gif")
-    } else if data.len() >= 12 && data.starts_with(b"RIFF") && &data[8..12] == b"WEBP" {
-        Some("image/webp")
-    } else {
-        None
-    }
-}
-
 fn ensure_source_limit(sources: &str, data: &str) -> Result<()> {
     ensure!(
         !data.contains('\0')
@@ -131,26 +129,4 @@ fn ensure_source_limit(sources: &str, data: &str) -> Result<()> {
         "attachment contains binary text or exceeds the per-file or total size limit"
     );
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::picture_type;
-
-    #[test]
-    fn pictures_are_known_by_their_first_bytes() {
-        assert_eq!(
-            picture_type(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"),
-            Some("image/png")
-        );
-        assert_eq!(
-            picture_type(b"\xff\xd8\xff\xe0\0\x10JFIF"),
-            Some("image/jpeg")
-        );
-        assert_eq!(picture_type(b"GIF89a\x01\0\x01\0"), Some("image/gif"));
-        assert_eq!(picture_type(b"RIFF\x24\0\0\0WEBPVP8 "), Some("image/webp"));
-        assert_eq!(picture_type(b"RIFF\x24\0\0\0WAVEfmt "), None);
-        assert_eq!(picture_type(b"# A picture.png that is text"), None);
-        assert_eq!(picture_type(b""), None);
-    }
 }

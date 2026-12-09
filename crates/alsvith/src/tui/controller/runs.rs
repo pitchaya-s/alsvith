@@ -135,6 +135,7 @@ impl Controller {
         }
         if from_composer && invocation.steer_run.is_none() {
             invocation.attachments = std::mem::take(&mut view.source_paths);
+            invocation.pictures = std::mem::take(&mut view.pictures);
         }
         invocation.effort = Some(view.engine.effort);
         let draft = Draft {

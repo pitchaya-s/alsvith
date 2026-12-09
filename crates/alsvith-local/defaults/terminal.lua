@@ -58,6 +58,11 @@ return {
       attach_extensions = { "png", "jpg", "jpeg", "gif", "webp" },
       collapse_lines = 10,
       placeholder = "[Pasted text #{number} +{lines} lines]",
+      picture_commands = {
+        { "wl-paste", "--type", "image" },
+        { "xclip", "-selection", "clipboard", "-target", "image/png", "-out" },
+      },
+      picture_name = "pasted picture {number}",
     },
     reviews = { auto_open = "local" },
     questions = { auto_open = "local" },
@@ -83,6 +88,7 @@ return {
         ["shift+enter"] = "editor.newline",
         ["ctrl+j"] = "editor.newline",
         ["alt+e"] = "editor.external",
+        ["ctrl+v"] = "picture.paste",
         ["alt+y"] = "transcript.copy",
         rightclick = "transcript.copy",
         tab = "policy.cycle",
@@ -394,6 +400,10 @@ return {
       diff = {
         action = "diff.open",
         label = "Show the workspace's uncommitted changes",
+      },
+      picture = {
+        action = "picture.paste",
+        label = "Attach the picture on the clipboard",
       },
       compact = {
         action = "context.compact",

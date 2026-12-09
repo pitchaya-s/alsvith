@@ -662,6 +662,13 @@ return {
         ["label"] = "Pause at the next execution boundary",
         ["takes_argument"] = false,
       },
+      ["picture"] = {
+        ["action"] = "picture.paste",
+        ["args"] = alsvith.null,
+        ["enabled"] = true,
+        ["label"] = "Attach the picture on the clipboard",
+        ["takes_argument"] = false,
+      },
       ["plan"] = {
         ["action"] = "session.plan",
         ["args"] = alsvith.null,
@@ -1166,6 +1173,7 @@ return {
         ["ctrl+r"] = "history.open",
         ["ctrl+space"] = "editor.complete_or_focus",
         ["ctrl+t"] = "tasks.open",
+        ["ctrl+v"] = "picture.paste",
         ["ctrl+z"] = "editor.undo",
         ["f1"] = "commands.open",
         ["f2"] = "review.open",
@@ -1935,6 +1943,22 @@ return {
         "webp",
       },
       ["collapse_lines"] = 10,
+      ["picture_commands"] = {
+        {
+          "wl-paste",
+          "--type",
+          "image",
+        },
+        {
+          "xclip",
+          "-selection",
+          "clipboard",
+          "-target",
+          "image/png",
+          "-out",
+        },
+      },
+      ["picture_name"] = "pasted picture {number}",
       ["placeholder"] = "[Pasted text #{number} +{lines} lines]",
     },
     ["picker"] = {

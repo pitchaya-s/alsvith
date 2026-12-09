@@ -22,6 +22,10 @@ pub(crate) async fn dispatch(path: &Path, command: Option<CliCommand>) -> Result
                 "use run --background to submit to the queue supervisor"
             );
             let (invocation, delivery) = args.invocation()?;
+            ensure!(
+                delivery.picture.is_empty(),
+                "the queue supervisor does not take --picture. Run the turn without --background"
+            );
             let recipient = describe(path).await?;
             if !delivery.output.json {
                 report_recipient(&recipient)?;

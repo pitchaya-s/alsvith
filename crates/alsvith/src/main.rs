@@ -319,6 +319,10 @@ struct Delivery {
     /// Send a selected text file from the workspace with this turn.
     #[arg(long, value_name = "PATH")]
     attach: Vec<PathBuf>,
+    /// Send a PNG, JPEG, GIF or WebP picture from any folder with this turn, such as a
+    /// screenshot. It needs no workspace.
+    #[arg(long, value_name = "PATH")]
+    picture: Vec<PathBuf>,
 }
 
 #[derive(Args, Clone, Copy)]

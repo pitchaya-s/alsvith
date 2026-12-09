@@ -10,6 +10,7 @@ mod handoff;
 mod keys;
 mod onboarding;
 mod picker;
+mod pictures;
 mod questionnaire;
 mod rendered;
 mod shell;

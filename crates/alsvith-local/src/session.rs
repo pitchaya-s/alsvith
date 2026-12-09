@@ -11,11 +11,15 @@ use std::{
     path::PathBuf,
 };
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use alsvith_core::{Planning, ReasoningEffort, RunOutcome, is_workspace_relative, validate_prompt};
+use alsvith_core::{
+    Image, MAX_IMAGE_FILE_BYTES, Planning, ReasoningEffort, RunOutcome, is_workspace_relative,
+    validate_prompt,
+};
 
 use crate::{config::Policy, tools::AdmittedTools};
 
@@ -53,6 +57,62 @@ pub fn pictures_line(message: &str, count: usize) -> Option<String> {
     })
 }
 
+/// The media type of a picture file, judged by its first bytes rather than its name.
+pub fn picture_type(data: &[u8]) -> Option<&'static str> {
+    if data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if data.starts_with(b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if data.len() >= 12 && data.starts_with(b"RIFF") && &data[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// A picture that comes with a request rather than from the workspace, such as one pasted from
+/// the clipboard.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Picture {
+    /// What the model and the transcript call the picture.
+    pub name: String,
+    pub image: Image,
+}
+
+impl Picture {
+    /// The picture in a PNG, JPEG, GIF or WebP file of up to 5 MiB.
+    pub fn from_file(name: String, data: &[u8]) -> Result<Self> {
+        ensure!(
+            data.len() <= MAX_IMAGE_FILE_BYTES,
+            "the picture has {} bytes, more than the 5 MiB a picture can have",
+            data.len()
+        );
+        let media_type =
+            picture_type(data).context("the data is not a PNG, JPEG, GIF or WebP picture")?;
+        let picture = Self {
+            name,
+            image: Image {
+                media_type: media_type.into(),
+                data: STANDARD.encode(data),
+            },
+        };
+        picture.validate()?;
+        Ok(picture)
+    }
+
+    fn validate(&self) -> Result<()> {
+        ensure!(
+            (1..=80).contains(&self.name.chars().count())
+                && !self.name.chars().any(char::is_control),
+            "a picture's name needs 1 to 80 characters on one line"
+        );
+        self.image.validate()
+    }
+}
+
 #[derive(Debug)]
 pub struct SessionPresetChanged;
 
@@ -74,6 +134,9 @@ pub struct TurnInput {
     pub workspace_skill_sources: Vec<PathBuf>,
     pub subsequent: Vec<String>,
     pub attachments: Vec<PathBuf>,
+    /// Pictures sent with the prompt that are not workspace files.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<Picture>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_schema: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -157,9 +220,12 @@ impl TurnInput {
             validate_prompt(prompt)?;
         }
         ensure!(
-            self.attachments.len() <= 8,
-            "attach up to eight text files per turn"
+            self.attachments.len() + self.pictures.len() <= 8,
+            "attach up to eight files and pictures per turn"
         );
+        for picture in &self.pictures {
+            picture.validate()?;
+        }
         ensure!(
             self.extra_instructions.len() <= 64 * 1024,
             "run instructions exceed 64 KiB"
@@ -182,6 +248,7 @@ impl TurnInput {
             ensure!(
                 self.planning.is_some() == matches!(plan, PlanLink::Revise(_))
                     && self.attachments.is_empty()
+                    && self.pictures.is_empty()
                     && self.subsequent.is_empty()
                     && self.output_schema.is_none()
                     && self.steer_run.is_none(),
@@ -191,6 +258,7 @@ impl TurnInput {
         ensure!(
             self.steer_run.is_none()
                 || (self.attachments.is_empty()
+                    && self.pictures.is_empty()
                     && self.subsequent.is_empty()
                     && self.output_schema.is_none()
                     && self.extra_instructions.is_empty()
@@ -278,4 +346,54 @@ impl TurnReceipt {
 pub(crate) struct QueuedTurn {
     pub request_id: Uuid,
     pub input: TurnInput,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_are_known_by_their_first_bytes() {
+        assert_eq!(
+            picture_type(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"),
+            Some("image/png")
+        );
+        assert_eq!(
+            picture_type(b"\xff\xd8\xff\xe0\0\x10JFIF"),
+            Some("image/jpeg")
+        );
+        assert_eq!(picture_type(b"GIF89a\x01\0\x01\0"), Some("image/gif"));
+        assert_eq!(picture_type(b"RIFF\x24\0\0\0WEBPVP8 "), Some("image/webp"));
+        assert_eq!(picture_type(b"RIFF\x24\0\0\0WAVEfmt "), None);
+        assert_eq!(picture_type(b"# A picture.png that is text"), None);
+        assert_eq!(picture_type(b""), None);
+    }
+
+    #[test]
+    fn a_picture_with_the_request_is_checked_like_an_attachment() {
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+        let picture = Picture::from_file("pasted picture 1".into(), png).unwrap();
+        assert_eq!(picture.image.media_type, "image/png");
+        assert_eq!(picture.image.file_bytes(), png.len());
+        let error = Picture::from_file("notes".into(), b"plain text").unwrap_err();
+        assert!(error.to_string().contains("not a PNG"), "{error}");
+        let error = Picture::from_file("two\nlines".into(), png).unwrap_err();
+        assert!(error.to_string().contains("1 to 80 characters"), "{error}");
+
+        let mut input = TurnInput {
+            prompt: "What is in the picture?".into(),
+            pictures: vec![picture; 8],
+            ..TurnInput::default()
+        };
+        input.validate().unwrap();
+        input.attachments.push("notes.md".into());
+        let error = input.validate().unwrap_err();
+        assert!(
+            error.to_string().contains("up to eight files and pictures"),
+            "{error}"
+        );
+        input.attachments.clear();
+        input.steer_run = Some(Uuid::nil());
+        assert!(input.validate().is_err());
+    }
 }

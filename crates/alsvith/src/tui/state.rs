@@ -5,7 +5,7 @@ mod transcript;
 use std::{path::PathBuf, sync::Arc, time::Instant};
 
 use alsvith_core::{ContextUsage, Event, EventBody};
-use alsvith_local::session::{RequestStatus, TurnReceipt, user_prompt};
+use alsvith_local::session::{Picture, RequestStatus, TurnReceipt, user_prompt};
 use alsvith_local::{
     engine::{Engine, Invocation, Options},
     store::{ResumeBlocker, SessionHistory, SessionPreset, SessionState},
@@ -42,6 +42,8 @@ pub(super) struct Session {
     transcript: Transcript,
     archive: Option<Transcript>,
     pub source_paths: Vec<PathBuf>,
+    /// Pictures pasted for the next message.
+    pub pictures: Vec<Picture>,
     pub activity: Option<SessionActivity>,
     pub local_settlement: Option<(Uuid, RequestStatus)>,
     pub session_state_stale: bool,
@@ -126,6 +128,7 @@ impl Session {
             transcript: Transcript::default(),
             archive: None,
             source_paths: Vec::new(),
+            pictures: Vec::new(),
             activity: None,
             local_settlement: None,
             session_state_stale: false,
@@ -501,13 +504,20 @@ impl Session {
         if let Some(usage) = &self.latest_model_request {
             text.push_str(&usage.describe());
         }
-        if !self.source_paths.is_empty() {
+        if !self.source_paths.is_empty() || !self.pictures.is_empty() {
             text.push_str("\n\nAttached to next turn\n");
             text.push_str(
                 &self
                     .source_paths
                     .iter()
                     .map(|path| path.display().to_string())
+                    .chain(self.pictures.iter().map(|picture| {
+                        format!(
+                            "{}, {} KiB",
+                            safe_text(&picture.name),
+                            picture.image.file_bytes().div_ceil(1024)
+                        )
+                    }))
                     .collect::<Vec<_>>()
                     .join("\n"),
             );

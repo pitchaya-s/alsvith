@@ -216,6 +216,11 @@ pub struct PasteSettings {
     /// The placeholder, with `{number}` for the paste's number in the draft and `{lines}` for
     /// its line count.
     pub placeholder: String,
+    /// Commands that print the picture on the clipboard, tried in order until one does.
+    pub picture_commands: Vec<Vec<String>>,
+    /// What a pasted picture is called, with `{number}` for its number among the pictures
+    /// waiting to be sent.
+    pub picture_name: String,
 }
 
 impl Default for PasteSettings {
@@ -226,6 +231,20 @@ impl Default for PasteSettings {
                 .into(),
             collapse_lines: 10,
             placeholder: "[Pasted text #{number} +{lines} lines]".into(),
+            picture_commands: [
+                &["wl-paste", "--type", "image"][..],
+                &[
+                    "xclip",
+                    "-selection",
+                    "clipboard",
+                    "-target",
+                    "image/png",
+                    "-out",
+                ],
+            ]
+            .map(|argv| argv.iter().map(|part| (*part).to_owned()).collect())
+            .into(),
+            picture_name: "pasted picture {number}".into(),
         }
     }
 }
@@ -249,6 +268,23 @@ impl PasteSettings {
                 && self.placeholder.contains("{number}")
                 && !self.placeholder.chars().any(char::is_control),
             "ui.paste.placeholder needs 1 to 80 characters on one line, including {{number}}"
+        );
+        anyhow::ensure!(
+            self.picture_commands.len() <= 8
+                && self.picture_commands.iter().all(|argv| {
+                    (1..=32).contains(&argv.len())
+                        && !argv[0].trim().is_empty()
+                        && argv
+                            .iter()
+                            .all(|part| part.len() <= 4096 && !part.chars().any(char::is_control))
+                }),
+            "ui.paste.picture_commands takes up to 8 commands, each a program and up to 31 arguments on one line"
+        );
+        anyhow::ensure!(
+            (1..=60).contains(&self.picture_name.chars().count())
+                && self.picture_name.contains("{number}")
+                && !self.picture_name.chars().any(char::is_control),
+            "ui.paste.picture_name needs 1 to 60 characters on one line, including {{number}}"
         );
         Ok(())
     }
@@ -528,6 +564,7 @@ pub const UI_ACTIONS: &[&str] = &[
     "context.open",
     "context.compact",
     "diff.open",
+    "picture.paste",
     "history.open",
     "tools.open",
     "mcp.open",

@@ -47,6 +47,8 @@ A paste of more than ten lines appears in the draft as a placeholder such as `[P
 
 Attach a PNG, JPEG, GIF or WebP file from the workspace as you would a text file, with `@` and part of its name or with `/attach`. You can also drop the file on the terminal window: when a paste holds only the paths of pictures inside the workspace, Alsvith attaches them and names them in the draft instead of inserting the paths. The transcript lists the pictures under your message, such as `Picture screenshots/error.png`.
 
+To show a screenshot you copied, press Ctrl+V or run `/picture`. Alsvith reads the picture on the clipboard and attaches it as `pasted picture 1`, without a workspace and without saving a file. It asks `wl-paste` on Wayland, then `xclip` on X11. Set `ui.paste.picture_commands` to use another program, for example on macOS, and `ui.paste.picture_name` to name pasted pictures your way. `/clear-attachments` removes pasted pictures with the attached files. [Terminal options](../configuration/terminal.md#terminal-options)
+
 Each picture can be up to 5 MiB, and a turn takes up to eight attachments of either kind. The model receives the picture itself along with its path. A provider usually rejects a request with pictures for a model that does not take them. Set `images = false` on that model's connection to have Alsvith refuse such a turn before sending it. [Connection settings](../configuration/models.md#providers)
 
 Set `ui.paste.attach_extensions` to the file types a paste attaches, or to `{}` to keep every pasted path as text. [Terminal options](../configuration/terminal.md#terminal-options)

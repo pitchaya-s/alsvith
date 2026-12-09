@@ -141,3 +141,55 @@ fn a_file_that_is_neither_text_nor_a_picture_is_refused() {
     drop(fixture);
     assert!(server.join().unwrap().is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_picture_from_any_folder_goes_with_a_turn_without_a_workspace() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    let (fixture, server) = picture_fixture(vec![chat_text("A chart.")], "");
+    let shots = fixture.root.path().join("Screenshots");
+    fs::create_dir_all(&shots).unwrap();
+    fs::write(shots.join("screen 1.png"), PNG).unwrap();
+    fs::write(shots.join("notes.txt"), "Not a picture.").unwrap();
+
+    let refused = fixture
+        .app()
+        .args(["--no-workspace", "run", "--picture"])
+        .arg(shots.join("notes.txt"))
+        .arg("What is this?")
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    let error = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        error.contains("notes.txt cannot be sent")
+            && error.contains("not a PNG, JPEG, GIF or WebP"),
+        "{error}"
+    );
+
+    let output = fixture
+        .app()
+        .args(["--no-workspace", "run", "--json", "--picture"])
+        .arg(shots.join("screen 1.png"))
+        .arg("What does the screenshot show?")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let request = server.join().unwrap().remove(0);
+    let content = &request.body["messages"].as_array().unwrap().last().unwrap()["content"];
+    let text = content[0]["text"].as_str().unwrap();
+    assert!(text.starts_with("What does the screenshot show?"), "{text}");
+    assert!(
+        text.contains(r#""screen 1.png" is picture 1 sent with this message."#),
+        "{text}"
+    );
+    assert_eq!(
+        content[1]["image_url"]["url"],
+        format!("data:image/png;base64,{}", STANDARD.encode(PNG))
+    );
+}

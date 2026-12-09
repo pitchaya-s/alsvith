@@ -83,6 +83,7 @@ impl Controller {
                         && !view.has_reviews()
                         && view.editor.text().is_empty()
                         && view.source_paths.is_empty()
+                        && view.pictures.is_empty()
                 })
                 .map(|view| view.id)
             else {

@@ -291,7 +291,10 @@ impl Controller {
                     && let Some(prompt) = draft.prompt
                 {
                     let session = self.session_mut();
-                    if session.editor.text().is_empty() && session.source_paths.is_empty() {
+                    if session.editor.text().is_empty()
+                        && session.source_paths.is_empty()
+                        && session.pictures.is_empty()
+                    {
                         session.editor.set(prompt);
                         if draft.has_sources {
                             notice.push_str(" · Reattach sources before sending");

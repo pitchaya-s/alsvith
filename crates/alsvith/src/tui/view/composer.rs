@@ -48,8 +48,7 @@ impl Composer {
             let names = view
                 .attachments
                 .iter()
-                .filter_map(|path| path.file_name())
-                .map(|name| inline(&name.to_string_lossy()))
+                .map(|name| inline(name))
                 .collect::<Vec<_>>()
                 .join(", ");
             Some(format!("Attached ({})  {names}", view.attachments.len()))

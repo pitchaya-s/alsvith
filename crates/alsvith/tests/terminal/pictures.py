@@ -1,4 +1,4 @@
-"""Scenarios for attaching pictures by dropping their files on the terminal."""
+"""Scenarios for attaching pictures by dropping their files on the terminal or pasting them."""
 
 from .fixture import Fixture, turn, wait_for
 from .recovery import Journey
@@ -7,7 +7,7 @@ PNG = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\
 
 
 def picture_journeys(root, port):
-    for scenario in (dropped_pictures, dropped_pictures_turned_off):
+    for scenario in (dropped_pictures, dropped_pictures_turned_off, clipboard_pictures):
         scenario(root, port)
         print(f"{scenario.__name__} passed in a terminal")
 
@@ -56,3 +56,37 @@ def dropped_pictures_turned_off(root, port):
         terminal.send("\r")
         wait_for(terminal, "Fixture response.")
         assert Fixture.requests[-1]["messages"][-1]["content"] == quoted
+
+
+def clipboard_pictures(root, port):
+    clipboard = root / "clipboard_pictures.png"
+
+    def configure(settings):
+        settings["ui"] = {"paste": {"picture_commands": [
+            ["alsvith-missing-clipboard-program"],
+            ["sh", "-c", f"cat '{clipboard}' 2>/dev/null || {{ echo 'Nothing is copied' >&2; exit 1; }}"],
+        ]}}
+
+    journey = Journey(root, "clipboard_pictures", port, configure)
+    with journey.attended("Ask a question") as terminal:
+        # Without a picture on the clipboard, the command's own words say why.
+        terminal.sendcontrol("v")
+        wait_for(terminal, "No picture on the clipboard. sh: Nothing is copied")
+
+        clipboard.write_bytes(PNG)
+        terminal.sendcontrol("v")
+        wait_for(terminal, "Attached (1)  pasted picture 1")
+        wait_for(terminal, "Attached pasted picture 1. It goes to the model with your next message")
+        turn(terminal, "/clear-attachments")
+        wait_for(terminal, "Attached (1)", present=False)
+
+        terminal.sendcontrol("v")
+        wait_for(terminal, "Attached (1)  pasted picture 1")
+        turn(terminal, "What does the screenshot show?")
+        wait_for(terminal, "Fixture saw 1 picture(s).")
+        wait_for(terminal, "Picture pasted picture 1")
+        wait_for(terminal, "Attached (1)", present=False)
+        content = Fixture.requests[-1]["messages"][-1]["content"]
+        assert content[0]["text"].startswith("What does the screenshot show?"), content
+        assert '"pasted picture 1" is picture 1 sent with this message.' in content[0]["text"], content
+        assert content[1]["image_url"]["url"].startswith("data:image/png;base64,iVBORw0KGgo"), content

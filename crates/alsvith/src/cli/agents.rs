@@ -90,6 +90,7 @@ pub(crate) async fn run(
                     enqueue: false,
                     background: false,
                     attach: delegate.attach,
+                    picture: Vec::new(),
                 },
             )
             .await
