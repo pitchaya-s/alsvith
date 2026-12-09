@@ -1,10 +1,6 @@
 """Scenarios for what the interface tells the terminal about its window."""
 
-import time
-
-import pexpect
-
-from .fixture import turn, wait_for
+from .fixture import turn, wait_for, wait_until
 from .recovery import Journey
 
 FOCUS_GAINED = "\x1b[I"
@@ -16,16 +12,6 @@ def window_journeys(root, port):
     for scenario in (title_and_background_alerts, quiet_window):
         scenario(root, port)
         print(f"{scenario.__name__} passed in a terminal")
-
-
-def wait_until(terminal, condition, description):
-    deadline = time.monotonic() + 12
-    while not condition():
-        assert time.monotonic() < deadline, (description, terminal.logfile_read.text())
-        try:
-            terminal.read_nonblocking(size=8192, timeout=0.2)
-        except pexpect.TIMEOUT:
-            pass
 
 
 def title_and_background_alerts(root, port):

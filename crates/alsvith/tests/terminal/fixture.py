@@ -374,6 +374,16 @@ class Display:
         )
 
 
+def wait_until(terminal, condition, description):
+    deadline = time.monotonic() + 12
+    while not condition():
+        assert time.monotonic() < deadline, (description, terminal.logfile_read.text())
+        try:
+            terminal.read_nonblocking(size=8192, timeout=0.2)
+        except pexpect.TIMEOUT:
+            pass
+
+
 def wait_for(terminal, text, *, present=True):
     deadline = time.monotonic() + 12
     while time.monotonic() < deadline:

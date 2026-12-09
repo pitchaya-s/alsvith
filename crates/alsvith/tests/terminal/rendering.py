@@ -5,7 +5,7 @@ import pexpect
 
 from .fixture import (
     BARE_URL, BINARY, COPY_URL, FENCED_REPLY, MARKDOWN_EXAMPLE, Display, local_settings,
-    turn, wait_for, write_config,
+    turn, wait_for, wait_until, write_config,
 )
 
 
@@ -208,7 +208,12 @@ def tables_and_clipboard(root, port):
         wait_for(terminal, "Ask a question")
         turn(terminal, "Show the fenced table and links.")
         wait_for(terminal, "│ Node │ Ready │")
-        wait_for(terminal, "Ready")
+        # The table also says Ready, so read the turn's state from the status row.
+        wait_until(
+            terminal,
+            lambda: any("Ready" in line and "Context" in line for line in display.text().splitlines()),
+            "status after the reply",
+        )
         screen = display.text()
         assert any(line.strip() == "│ Item │ State │" for line in screen.splitlines()), screen
         assert "╭──────┬───────╮" in screen and "╰──────┴───────╯" in screen
