@@ -4,6 +4,15 @@ use super::*;
 
 /// Run one turn in the fixture workspace and return the instructions the model received.
 fn instructions(guide: Option<&str>, workspace_settings: &str) -> String {
+    let files: Vec<_> = guide
+        .map(|guide| ("AGENTS.md", guide))
+        .into_iter()
+        .collect();
+    instructions_with(&files, workspace_settings)
+}
+
+/// Like `instructions`, with the named guidance files in the workspace.
+fn instructions_with(files: &[(&str, &str)], workspace_settings: &str) -> String {
     let (fixture, server) = Fixture::new(vec![chat_text("Done.")]);
     fs::write(
         fixture.root.path().join("config.lua"),
@@ -24,8 +33,10 @@ fn instructions(guide: Option<&str>, workspace_settings: &str) -> String {
     .unwrap();
     let workspace = fixture.workspace();
     fs::write(workspace.join("notes.md"), "Ship on Friday.\n").unwrap();
-    if let Some(guide) = guide {
-        fs::write(workspace.join("AGENTS.md"), guide).unwrap();
+    for (path, content) in files {
+        let path = workspace.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
     }
     let reply = successful(
         fixture
@@ -68,6 +79,97 @@ fn the_workspace_guide_is_included_as_data_when_present_and_permitted() {
     assert_eq!(listed.matches("Source \"AGENTS.md\"").count(), 1);
 
     assert!(!instructions(Some(" \n"), "").contains("AGENTS.md"));
+}
+
+#[test]
+fn the_guide_is_the_first_configured_name_that_holds_text() {
+    let both = [("AGENTS.md", "Use tabs.\n"), ("CLAUDE.md", "Use spaces.\n")];
+    let found = instructions_with(&both, "");
+    assert!(found.contains("Source \"AGENTS.md\"\nUse tabs."), "{found}");
+    assert!(!found.contains("Use spaces."), "{found}");
+
+    let fallback = instructions_with(&both[1..], "");
+    assert!(fallback.contains("Source \"CLAUDE.md\"\nUse spaces."));
+
+    // An empty first choice is passed over, and an excluded one is never read.
+    let empty_first = [("AGENTS.md", " \n"), ("CLAUDE.md", "Use spaces.\n")];
+    assert!(instructions_with(&empty_first, "").contains("Source \"CLAUDE.md\""));
+    let excluded = instructions_with(&both, "exclude = { 'AGENTS.md' }");
+    assert!(excluded.contains("Use spaces.") && !excluded.contains("Use tabs."));
+
+    let named = [
+        ("docs/GUIDE.md", "Use both.\n"),
+        ("AGENTS.md", "Use tabs.\n"),
+    ];
+    let chosen = instructions_with(&named, "guide_names = { 'docs/GUIDE.md', 'AGENTS.md' }");
+    assert!(
+        chosen.contains("Source \"docs/GUIDE.md\"\nUse both."),
+        "{chosen}"
+    );
+    assert!(!chosen.contains("Use tabs."));
+    assert!(
+        !instructions_with(&both, "guide_names = alsvith.array({})").contains("Workspace guidance")
+    );
+
+    // A listed path that is also a guide name ends the search, so a later name is not added.
+    let listed = instructions_with(&both, "instructions = { './AGENTS.md' }");
+    assert_eq!(listed.matches("Source ").count(), 1, "{listed}");
+    assert!(listed.contains("Use tabs.") && !listed.contains("Use spaces."));
+
+    let capped = instructions_with(
+        &[("AGENTS.md", &"Keep it short.\n".repeat(40))],
+        "guide_max_bytes = 256",
+    );
+    assert!(
+        capped.contains("[AGENTS.md continues. Only the first 255 of 600 bytes"),
+        "{capped}"
+    );
+}
+
+#[test]
+fn guide_settings_must_stay_inside_the_workspace_and_within_limits() {
+    let (fixture, server) = Fixture::new(Vec::new());
+    server.join().unwrap();
+    for (settings, expected) in [
+        (
+            "guide_names = { '../AGENTS.md' }",
+            "workspace.guide_names needs distinct paths",
+        ),
+        (
+            "guide_names = { '/etc/motd' }",
+            "workspace.guide_names needs distinct paths",
+        ),
+        (
+            "guide_names = { '' }",
+            "workspace.guide_names needs distinct paths",
+        ),
+        (
+            "guide_names = { 'A.md', 'A.md' }",
+            "workspace.guide_names needs distinct paths",
+        ),
+        (
+            "guide_names = { '1', '2', '3', '4', '5', '6', '7', '8', '9' }",
+            "at most 8 paths",
+        ),
+        (
+            "guide_max_bytes = 255",
+            "workspace.guide_max_bytes must be from 256 bytes",
+        ),
+        (
+            "guide_max_bytes = 1048577",
+            "workspace.guide_max_bytes must be from 256 bytes",
+        ),
+    ] {
+        fs::write(
+            fixture.root.path().join("config.lua"),
+            format!("return {{ workspace = {{ {settings} }} }}\n"),
+        )
+        .unwrap();
+        let output = fixture.app().args(["config", "check"]).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{settings}");
+        let message = String::from_utf8_lossy(&output.stderr);
+        assert!(message.contains(expected), "{settings}: {message}");
+    }
 }
 
 #[test]

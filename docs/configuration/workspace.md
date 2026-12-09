@@ -22,7 +22,9 @@ The user file defaults to `~/.alsvith/config.lua`. Use `--config FILE` for an al
 | `list_scope` | `"workspace"`, `"global"`, or `"session"`. Default `"workspace"` | Set the starting scope for session and task pickers. An invocation can set its own scope. |
 | `exclude` | List of workspace-relative glob patterns, empty | Exclude paths from eligible file operations and workspace source discovery. |
 | `instructions` | List of workspace-relative instruction paths, empty | Select guidance included by the agent's `workspace` context source under the sharing and path rules. |
-| `discover_instructions` | Boolean, `true` | Include `AGENTS.md` from the workspace folder as guidance when it exists. |
+| `discover_instructions` | Boolean, `true` | Include the workspace's own guide as guidance when one exists. |
+| `guide_names` | List of up to 8 workspace-relative paths. Default `{ "AGENTS.md", "CLAUDE.md" }` | Paths to try in order. The first one that holds text is the guide. |
+| `guide_max_bytes` | Integer from 256 to 1,048,576, default 32,768 | Include at most this many bytes of the guide. |
 | `source_scan_limit` | Integer from 1 to 1,000,000, default 100,000 | Bound filesystem entries visited by the file picker per search. |
 | `edit_history.enabled` | Boolean, `true` | Record recoverable versions for new managed edits. |
 | `edit_history.max_entries` | Integer, 128 | Cap the number of retained edits. |
@@ -36,11 +38,20 @@ Checkpoint limits must allow at least one path and one byte, and the per-file, c
 
 ## Workspace guidance
 
-Many projects keep instructions for coding agents in a file named `AGENTS.md`. When the workspace folder has one, Alsvith includes it with each request as workspace guidance. The model receives it as data from the workspace. It grants no permissions, and the active policy still decides every action.
+Many projects keep instructions for coding agents in a file such as `AGENTS.md`. Alsvith looks in the workspace folder for each path in `workspace.guide_names`, in order, and includes the first one that holds text with each request as workspace guidance. The shipped list is `AGENTS.md`, then `CLAUDE.md`. The model receives the file as data from the workspace. It grants no permissions, and the active policy still decides every action.
 
-The file is included under the same conditions as a path in `workspace.instructions`. The workspace must be shared with the selected provider, the policy must allow workspace reads, and the path rules and `workspace.exclude` must allow the file. Alsvith includes up to 32 KiB of the file and tells the model when the rest was left out. A file that is missing, empty, or not text is skipped. Set `discover_instructions = false` to send only the paths you list.
+The file is included under the same conditions as a path in `workspace.instructions`. The workspace must be shared with the selected provider, the policy must allow workspace reads, and the path rules and `workspace.exclude` must allow the file. Alsvith includes up to `workspace.guide_max_bytes` of the file, 32 KiB by default, and tells the model when the rest was left out. A file that is missing, empty, or not text is skipped, and the next path is tried. Set `discover_instructions = false` to send only the paths you list.
 
-Alsvith reads `AGENTS.md` from the workspace folder itself. A file in a subfolder or above the workspace is not read. List other guidance files in `workspace.instructions`.
+A path that `workspace.instructions` already lists counts as the guide. The search ends there and the file is sent once. A file above the workspace is never read. Guidance in a subfolder is not found automatically, so name its path in `guide_names` or `workspace.instructions`.
+
+```lua
+return {
+  workspace = {
+    guide_names = { "docs/AGENTS.md", "AGENTS.md" },
+    guide_max_bytes = 16 * 1024,
+  },
+}
+```
 
 ## Project configuration
 

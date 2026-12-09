@@ -55,11 +55,7 @@ impl Settings {
             !apply.trim().is_empty() && apply.len() <= 64 * 1024,
             "execution.planning.apply_prompt must contain text and fit within 64 KiB"
         );
-        ensure!(
-            (1..=1_000_000).contains(&self.workspace.source_scan_limit),
-            "workspace.source_scan_limit must be from 1 to 1000000"
-        );
-        self.workspace.checkpoints.validate()?;
+        self.workspace.validate()?;
         self.execution.process.validate()?;
         self.execution.checks.validate()?;
         ensure!(

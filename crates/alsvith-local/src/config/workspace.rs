@@ -1,5 +1,6 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
+use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -10,8 +11,12 @@ pub struct WorkspaceConfig {
     pub list_scope: ListScope,
     pub exclude: Vec<String>,
     pub instructions: Vec<String>,
-    /// Include `AGENTS.md` from the workspace root as guidance when it exists.
+    /// Include the workspace's own guide as guidance when one exists.
     pub discover_instructions: bool,
+    /// Paths in the workspace to try in order. The first one with text is the guide.
+    pub guide_names: Vec<String>,
+    /// The most bytes of the guide to include before it is cut at a line.
+    pub guide_max_bytes: usize,
     pub source_scan_limit: usize,
     pub edit_history: EditHistory,
     pub checkpoints: CheckpointLimits,
@@ -26,10 +31,41 @@ impl Default for WorkspaceConfig {
             exclude: Vec::new(),
             instructions: Vec::new(),
             discover_instructions: true,
+            guide_names: vec!["AGENTS.md".into(), "CLAUDE.md".into()],
+            guide_max_bytes: 32 * 1024,
             source_scan_limit: 100_000,
             edit_history: EditHistory::default(),
             checkpoints: CheckpointLimits::default(),
         }
+    }
+}
+
+impl WorkspaceConfig {
+    pub(crate) fn validate(&self) -> Result<()> {
+        ensure!(
+            (1..=1_000_000).contains(&self.source_scan_limit),
+            "workspace.source_scan_limit must be from 1 to 1000000"
+        );
+        ensure!(
+            self.guide_names.len() <= 8,
+            "workspace.guide_names holds at most 8 paths"
+        );
+        for (index, name) in self.guide_names.iter().enumerate() {
+            let inside = !name.is_empty()
+                && name.len() <= 255
+                && Path::new(name)
+                    .components()
+                    .all(|part| matches!(part, Component::Normal(_)));
+            ensure!(
+                inside && !self.guide_names[..index].contains(name),
+                "workspace.guide_names needs distinct paths inside the workspace of up to 255 bytes, not {name:?}"
+            );
+        }
+        ensure!(
+            (256..=1024 * 1024).contains(&self.guide_max_bytes),
+            "workspace.guide_max_bytes must be from 256 bytes to 1 MiB"
+        );
+        self.checkpoints.validate()
     }
 }
 
@@ -54,8 +90,8 @@ impl Default for CheckpointLimits {
 }
 
 impl CheckpointLimits {
-    pub(crate) fn validate(self) -> anyhow::Result<()> {
-        anyhow::ensure!(
+    fn validate(self) -> Result<()> {
+        ensure!(
             (1..=32_768).contains(&self.max_paths)
                 && (1..=32 * 1024 * 1024).contains(&self.max_file_bytes)
                 && self.max_file_bytes <= self.max_bytes

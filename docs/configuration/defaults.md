@@ -2265,6 +2265,11 @@ return {
       ["max_entries"] = 128,
     },
     ["exclude"] = alsvith.array({}),
+    ["guide_max_bytes"] = 32768,
+    ["guide_names"] = {
+      "AGENTS.md",
+      "CLAUDE.md",
+    },
     ["instructions"] = alsvith.array({}),
     ["list_scope"] = "workspace",
     ["root"] = ".",
