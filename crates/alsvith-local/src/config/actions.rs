@@ -44,11 +44,36 @@ pub enum PickerSort {
     SourceOrder,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PickerDefaults {
     pub sort_by: PickerSort,
     pub placement: PickerPlacement,
+    /// The most of a row's width, in percent, that the name column takes beside the detail.
+    pub name_share: u8,
+    /// Show the key bound to each command in the command palette.
+    pub show_keys: bool,
+}
+
+impl Default for PickerDefaults {
+    fn default() -> Self {
+        Self {
+            sort_by: PickerSort::default(),
+            placement: PickerPlacement::default(),
+            name_share: 60,
+            show_keys: true,
+        }
+    }
+}
+
+impl PickerDefaults {
+    pub(crate) fn validate(&self) -> Result<()> {
+        ensure!(
+            (20..=80).contains(&self.name_share),
+            "ui.picker.name_share must be from 20 to 80"
+        );
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
@@ -264,5 +289,21 @@ impl ActionArgs {
             "{action} cannot combine a direct text argument with picker options"
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_picker_name_share_stays_between_a_fifth_and_four_fifths_of_the_row() {
+        for (name_share, valid) in [(19, false), (20, true), (60, true), (80, true), (81, false)] {
+            let picker = PickerDefaults {
+                name_share,
+                ..PickerDefaults::default()
+            };
+            assert_eq!(picker.validate().is_ok(), valid, "{name_share}");
+        }
     }
 }

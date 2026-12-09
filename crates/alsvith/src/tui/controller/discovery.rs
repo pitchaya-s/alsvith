@@ -57,7 +57,10 @@ impl Controller {
                     .into_iter()
                     .map(|command| Choice {
                         primary: format!("/{}", command.name),
-                        detail: command.label.into(),
+                        detail: match command.key.filter(|_| defaults.show_keys) {
+                            Some(key) => format!("{} · {key}", command.label),
+                            None => command.label.into(),
+                        },
                         select: Selection::Command(command.name.into()),
                     })
                     .collect(),

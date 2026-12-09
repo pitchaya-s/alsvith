@@ -1,6 +1,6 @@
 # Terminal controls
 
-Type a prompt in the composer and press Enter. Press Ctrl+J for a new line. Type `/` at the start of the draft to browse commands and aliases, and press Tab to complete the highlighted one. F1 opens the command palette.
+Type a prompt in the composer and press Enter. Press Ctrl+J for a new line. Type `/` at the start of the draft to browse commands and aliases, and press Tab to complete the highlighted one. F1 or `/help` opens the command palette, which lists each command with its description and the key bound to it.
 
 Type `@` and part of a file name to list matching workspace files. Tab or Enter puts the highlighted path in the draft and attaches that file to the turn. Esc closes the list and leaves your text as typed.
 

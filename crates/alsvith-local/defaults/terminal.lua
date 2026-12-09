@@ -44,7 +44,7 @@ return {
     enhanced_keys = true,
     reading_width = alsvith.null,
     composer_lines = 7,
-    picker = { sort_by = "relevance", placement = "fullscreen" },
+    picker = { sort_by = "relevance", placement = "fullscreen", name_share = 60, show_keys = true },
     reviews = { auto_open = "local" },
     questions = { auto_open = "local" },
     status = {
@@ -420,7 +420,8 @@ return {
       },
       commands = {
         action = "commands.open",
-        label = "Open command palette",
+        label = "List commands and their keys",
+        aliases = { "help" },
       },
       edit = {
         action = "editor.external",

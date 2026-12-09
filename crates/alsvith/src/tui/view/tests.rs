@@ -652,6 +652,7 @@ fn compact_picker_follows_the_selection_and_anchored_transcript_hides_new_output
         notice: None,
         hint: "Enter resume · Esc back",
         placement: PickerPlacement::Fullscreen,
+        name_share: 60,
     });
     let picker = snapshot(42, 12, &view);
     assert!(
@@ -662,4 +663,57 @@ fn compact_picker_follows_the_selection_and_anchored_transcript_hides_new_output
         picker.contains("Detail 14") && picker.contains("Esc back"),
         "{picker}"
     );
+}
+
+#[test]
+fn picker_names_take_the_room_they_need_up_to_their_share_of_the_row() {
+    let fixture = Fixture::default();
+    let picker = |rows: &[PickerRow], name_share| {
+        let mut view = fixture.view();
+        view.overlay = Some(Overlay::Picker {
+            query_label: "Search",
+            empty_text: "No matching entries",
+            title: "Commands",
+            query: "",
+            rows,
+            selected: 0,
+            loading: false,
+            notice: None,
+            hint: "Enter run · Esc back",
+            placement: PickerPlacement::Fullscreen,
+            name_share,
+        });
+        snapshot(80, 12, &view)
+    };
+    let row = |primary: &str, detail: &str| PickerRow {
+        primary: primary.into(),
+        detail: detail.into(),
+    };
+
+    // Short names leave the row to the detail, which starts three cells after the widest name.
+    let commands = [
+        row("/new", "Start a conversation · Ctrl+N"),
+        row("/sessions", "Search or resume sessions"),
+    ];
+    let short = picker(&commands, 60);
+    assert!(
+        short.contains("> /new        Start a conversation · Ctrl+N"),
+        "{short}"
+    );
+    assert!(
+        short.contains("  /sessions   Search or resume sessions"),
+        "{short}"
+    );
+
+    // Long names stop at their share of the row and the detail still shows.
+    let titles = [row(&"Planning notes ".repeat(6), "Yesterday")];
+    for (share, column) in [(60, 51), (30, 27)] {
+        let long = picker(&titles, share);
+        let line = long
+            .lines()
+            .find(|line| line.contains("Yesterday"))
+            .unwrap();
+        let before = line.split("Yesterday").next().unwrap();
+        assert_eq!(before.chars().count(), column, "{long}");
+    }
 }

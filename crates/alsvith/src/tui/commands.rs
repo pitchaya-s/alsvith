@@ -4,6 +4,7 @@ use alsvith_local::matching::fuzzy_score;
 
 use super::{
     composer::Editor,
+    keys::key_for_command,
     suggestions::{Suggestion, Suggestions},
 };
 
@@ -11,6 +12,8 @@ pub(super) struct Command<'a> {
     pub name: &'a str,
     pub label: &'a str,
     pub takes_argument: bool,
+    /// The key that runs the same command from the composer, when one is bound.
+    pub key: Option<String>,
 }
 
 pub(super) fn catalog(settings: &Settings) -> Vec<Command<'_>> {
@@ -20,12 +23,14 @@ pub(super) fn catalog(settings: &Settings) -> Vec<Command<'_>> {
         .iter()
         .filter(|(_, binding)| binding.enabled)
         .flat_map(|(name, binding)| {
+            let key = key_for_command(&settings.ui.keys, &binding.action, binding.args.as_ref());
             std::iter::once(name)
                 .chain(&binding.aliases)
-                .map(|name| Command {
+                .map(move |name| Command {
                     name,
                     label: &binding.label,
                     takes_argument: binding.takes_argument,
+                    key: key.clone(),
                 })
         })
         .collect();
@@ -34,6 +39,7 @@ pub(super) fn catalog(settings: &Settings) -> Vec<Command<'_>> {
         .iter()
         .filter(|(_, command)| command.enabled)
     {
+        let key = key_for_command(&settings.ui.keys, &format!("command.{name}"), None);
         commands.extend(
             std::iter::once(name)
                 .chain(&command.aliases)
@@ -41,6 +47,7 @@ pub(super) fn catalog(settings: &Settings) -> Vec<Command<'_>> {
                     name,
                     label: command.description.as_deref().unwrap_or(&command.kind),
                     takes_argument: false,
+                    key: key.clone(),
                 }),
         );
     }
@@ -103,5 +110,42 @@ impl<'a> CommandMenu<'a> {
                 .collect(),
             selected: self.selected,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alsvith_local::config::LoadedConfig;
+
+    use super::*;
+
+    #[test]
+    fn a_command_carries_the_key_that_runs_it_with_the_same_arguments() {
+        let file = tempfile::Builder::new().suffix(".lua").tempfile().unwrap();
+        std::fs::write(
+            file.path(),
+            r#"return {
+  commands = { brief = { kind = "prompt", prompt = "Write a brief.", aliases = { "short" } } },
+  ui = { keys = { global = {
+    ["ctrl+b"] = "command.brief",
+    ["alt+a"] = { action = "sessions.open", args = { archive = "archived" } },
+  } } },
+}"#,
+        )
+        .unwrap();
+        let settings = LoadedConfig::load(file.path().to_owned()).unwrap().settings;
+        let commands = catalog(&settings);
+        let key = |name: &str| {
+            let command = commands.iter().find(|command| command.name == name);
+            command.unwrap().key.as_deref()
+        };
+        assert_eq!(key("commands"), Some("F1"));
+        assert_eq!(key("help"), Some("F1"));
+        assert_eq!(key("brief"), Some("Ctrl+B"));
+        assert_eq!(key("short"), Some("Ctrl+B"));
+        // The same action with other arguments is a different command.
+        assert_eq!(key("archives"), Some("Alt+A"));
+        assert_ne!(key("sessions"), Some("Alt+A"));
+        assert_eq!(key("init"), None);
     }
 }

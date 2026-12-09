@@ -494,9 +494,12 @@ return {
       },
       ["commands"] = {
         ["action"] = "commands.open",
+        ["aliases"] = {
+          "help",
+        },
         ["args"] = alsvith.null,
         ["enabled"] = true,
-        ["label"] = "Open command palette",
+        ["label"] = "List commands and their keys",
         ["takes_argument"] = false,
       },
       ["compact"] = {
@@ -1875,7 +1878,9 @@ return {
       },
     },
     ["picker"] = {
+      ["name_share"] = 60,
       ["placement"] = "fullscreen",
+      ["show_keys"] = true,
       ["sort_by"] = "relevance",
     },
     ["presentation"] = {

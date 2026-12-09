@@ -29,6 +29,7 @@ pub(super) fn render(
         loading,
         notice,
         hint,
+        name_share,
         ..
     } = *overlay
     else {
@@ -123,6 +124,13 @@ pub(super) fn render(
     let mut painted_selection = false;
     if capacity > 0 && !rows.is_empty() {
         let columns = width >= 64;
+        // Names take the room they need, up to their share of the row. The detail has the rest.
+        let primary_width = if columns {
+            let widest = rows.iter().map(|row| row.primary.width()).max();
+            (widest.unwrap_or(0) + 2).min(row_width * usize::from(name_share) / 100)
+        } else {
+            row_width
+        };
         let row_height =
             |index: usize| 1 + usize::from(!columns && !rows[index].detail.trim().is_empty());
         let anchor = selected.unwrap_or(0);
@@ -148,11 +156,6 @@ pub(super) fn render(
                 Style::new()
             };
             let detail = inline(&row.detail);
-            let primary_width = if columns {
-                row_width * 3 / 5
-            } else {
-                row_width
-            };
             let label = clipped(&format!("{marker}{}", inline(&row.primary)), primary_width);
             let used = label.width();
             let mut spans = vec![Span::styled(label, title_style)];

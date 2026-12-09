@@ -1,4 +1,4 @@
-use alsvith_local::config::{KeyBinding, Keys, PickerContext};
+use alsvith_local::config::{ActionArgs, KeyBinding, Keys, PickerContext};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use std::collections::BTreeMap;
 
@@ -31,6 +31,25 @@ pub(super) fn key_for(keys: &Keys, focus: Focus, normal: bool, action: &str) -> 
             )
             .map(|(key, binding)| (key, binding.action())),
         action,
+    )
+}
+
+/// The key that runs `action` with exactly these arguments while the composer has focus.
+pub(super) fn key_for_command(
+    keys: &Keys,
+    action: &str,
+    args: Option<&ActionArgs>,
+) -> Option<String> {
+    chord_hint(
+        keys.insert
+            .iter()
+            .chain(
+                keys.global
+                    .iter()
+                    .filter(|(key, _)| !keys.insert.contains_key(*key)),
+            )
+            .filter(|(_, binding)| binding.action() == action && binding.args() == args)
+            .map(|(key, _)| key),
     )
 }
 

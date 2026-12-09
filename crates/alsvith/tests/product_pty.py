@@ -13,6 +13,7 @@ from terminal.background import supervised_queue
 from terminal.budgets import model_budgets
 from terminal.child_activity import expire_child_approvals, local_child_approvals, supervise_child_approvals
 from terminal.combined_rewind import combined_rewind
+from terminal.commands import command_journeys
 from terminal.composer import composer_journeys
 from terminal.context import compaction_recovery, manual_compaction, provider_overflow
 from terminal.conversation_revisions import conversation_revisions
@@ -217,6 +218,7 @@ def main():
             window_journeys(Path(temporary), server.server_port)
             todo_journeys(Path(temporary), server.server_port)
             launch_journeys(Path(temporary), server.server_port)
+            command_journeys(Path(temporary), server.server_port)
             managed_connections(Path(temporary), server.server_port)
             profile_connections(Path(temporary), server.server_port)
             stdio_connections(Path(temporary), server.server_port)

@@ -135,6 +135,7 @@ impl Controller {
                     notice: picker.notice.as_deref(),
                     hint: &picker_hint,
                     placement: picker.placement,
+                    name_share: settings.picker.name_share,
                 }),
                 Some(Page::TaskDetail(task)) => Some(task.overlay()),
                 Some(Page::Plan(page)) => {

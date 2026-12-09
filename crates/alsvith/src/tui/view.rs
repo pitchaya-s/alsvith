@@ -99,6 +99,8 @@ pub(super) enum Overlay<'a> {
         notice: Option<&'a str>,
         hint: &'a str,
         placement: PickerPlacement,
+        /// The most of a row's width, in percent, that names take beside the detail.
+        name_share: u8,
     },
     Review {
         content: ReviewContent<'a>,

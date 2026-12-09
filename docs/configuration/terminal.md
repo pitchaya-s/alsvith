@@ -126,6 +126,8 @@ Hooks can observe model start and retry, a requested review, a finished tool, or
 | `composer_lines` | 2–12 rows, default 7 | Limit the expanded composer height. |
 | `picker.sort_by` | `"relevance"`, `"name"`, or `"source_order"`. Default `"relevance"` | Set picker ordering unless the invocation supplies its own sort. |
 | `picker.placement` | `"fullscreen"` or `"inspector"`. Default `"fullscreen"` | Choose where a picker opens. An undersized inspector falls back to fullscreen. |
+| `picker.name_share` | Integer from 20 to 80, default 60 | Cap the name column of a picker at this share of the row, in percent. Shorter names take only the room they need and leave the rest to the detail. |
+| `picker.show_keys` | Boolean, `true` | Show the key bound to each command in the command palette. |
 | `reviews.auto_open`, `questions.auto_open` | `"local"`, `"always"`, or `"manual"`. Default `"local"` | Open prompts for the active local turn, every eligible prompt, or on an explicit request. |
 | `status.left`, `status.center`, `status.right` | Lists of status modules | Arrange the indicators in three groups. |
 | `tools.NAME` | `"collapsed"` or `"expanded"` | Set transcript detail disclosure for a tool. Use `tools.default` for the default disclosure. The shipped settings expand `todo_update`. |

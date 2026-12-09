@@ -20,7 +20,7 @@ Type `/` at the start of a draft to find enabled commands, or `@` before a word 
 
 | Command | What it does |
 | --- | --- |
-| `/commands` | Open the command palette. |
+| `/commands`, `/help` | Open the command palette. It lists each command with its description and the key bound to it. |
 | `/init [FOCUS]` | Ask the model to read the workspace and write or update `AGENTS.md`, the guide that later conversations receive. |
 | `/history` | Search previous prompts and bring one back to the draft. |
 | `/edit` | Open the draft in the configured external editor. |
