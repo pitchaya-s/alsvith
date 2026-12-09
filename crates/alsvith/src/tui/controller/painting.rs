@@ -127,6 +127,8 @@ impl Controller {
                         Kind::Branches if picker.query.is_empty() => "No saved conversation",
                         Kind::Questions if picker.query.is_empty() => "No pending questions",
                         Kind::Plans if picker.query.is_empty() => "No saved plans · /plan MESSAGE",
+                        Kind::Find if picker.query.trim().is_empty() => "Type words from a message",
+                        Kind::Find => "No message in this conversation has these words",
                         _ => "No matching entries",
                     },
                     query: &picker.query,

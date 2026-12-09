@@ -55,7 +55,7 @@ pub use organization::SessionDetails;
 pub use presets::{SessionPreset, SessionTarget};
 pub(crate) use questions::PendingQuestion;
 pub(crate) use reviews::{JournalReviewer, PendingReview};
-pub use search::SearchHit;
+pub use search::{MessageMatch, MessageRole, SearchHit};
 pub(crate) use session::RecoveryHistory;
 pub use session::{PendingEffect, ResumeBlocker, SessionHistory, SessionOwner, SessionState};
 pub(crate) use transcript::ConversationSelection;

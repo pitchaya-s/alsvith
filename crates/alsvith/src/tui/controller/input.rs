@@ -1,6 +1,7 @@
 use alsvith_local::config::{Edit, Keys};
 use alsvith_local::engine::Invocation;
 use alsvith_local::session::Scheduling;
+use alsvith_local::store::TranscriptPosition;
 use crossterm::event::{
     KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -328,6 +329,11 @@ impl Controller {
             Selection::Plan(_) => return false,
             Selection::SearchResult { session, sequence } => {
                 self.open_session_at(session, Some(sequence))
+            }
+            Selection::Message(sequence) => {
+                // Up and Down then step from the message to its neighbors.
+                self.session_mut().focus = Focus::Transcript;
+                self.load_transcript(TranscriptPosition::Around(sequence));
             }
             Selection::RunQueue => self.start_queue(),
             Selection::RecoverRequest(receipt) => self.recover_turn(receipt),

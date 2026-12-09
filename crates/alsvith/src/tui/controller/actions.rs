@@ -78,6 +78,7 @@ impl Controller {
                 stage_prompt: args.stage_prompt.unwrap_or(true),
             }),
             "session.branches" => Some(Kind::Branches),
+            "transcript.find" => Some(Kind::Find),
             "tools.open" => Some(Kind::Tools),
             "mcp.open" => Some(Kind::Mcp),
             "skills.open" => Some(Kind::Skills),

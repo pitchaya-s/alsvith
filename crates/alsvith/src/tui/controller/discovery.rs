@@ -28,6 +28,7 @@ impl Controller {
             Kind::Files => self.fetch_sources(),
             Kind::Edits => self.fetch_edits(),
             Kind::Workspaces => self.refresh_workspace_picker(),
+            Kind::Find => self.fetch_found(),
             _ => {}
         }
     }
@@ -168,6 +169,7 @@ impl Controller {
             Kind::Checkpoints { .. } => self.fetch_checkpoints(),
             Kind::Forks | Kind::Rewinds { .. } | Kind::Branches => self.fetch_branch_picker(),
             Kind::Timeline { .. } => self.fetch_timeline(),
+            Kind::Find => self.fetch_found(),
             _ => {}
         }
     }

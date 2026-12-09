@@ -36,6 +36,8 @@ pub(super) enum Selection {
         session: Uuid,
         sequence: i64,
     },
+    /// A message of the conversation on screen.
+    Message(i64),
     Draft(String),
     Task(Uuid),
     ActivityTask(TaskTarget),
@@ -160,6 +162,7 @@ pub(super) enum Kind {
     Tools,
     Mcp,
     Skills,
+    Find,
 }
 
 impl Kind {
@@ -193,6 +196,7 @@ impl Kind {
             Self::Tools => PickerContext::Tools,
             Self::Mcp => PickerContext::Mcp,
             Self::Skills => PickerContext::Skills,
+            Self::Find => PickerContext::Find,
         }
     }
 }
@@ -298,6 +302,7 @@ impl Picker {
             Kind::Tools => "Tools",
             Kind::Mcp => "MCP servers",
             Kind::Skills => "Skills",
+            Kind::Find => "Find in this conversation",
         }
     }
 
@@ -338,6 +343,10 @@ impl Picker {
                 ("attach", Some("Workspace scan limit reached"), &[])
             }
             Kind::Files => ("attach", Some("Search workspace paths"), &[]),
+            Kind::Find if self.scan_limited => {
+                ("show", Some("More messages match · add words"), &[])
+            }
+            Kind::Find => ("show", None, &[]),
             Kind::Sessions { .. } | Kind::Branches => {
                 ("open", None, &[("picker.organize", "details")])
             }
@@ -408,7 +417,7 @@ impl Picker {
     pub(super) fn filtered(&self) -> Vec<&Choice> {
         let prefiltered = matches!(
             self.kind,
-            Kind::Sessions { .. } | Kind::Files | Kind::Workspaces
+            Kind::Sessions { .. } | Kind::Files | Kind::Workspaces | Kind::Find
         );
         if prefiltered && self.sort_by != PickerSort::Name {
             return self.choices.iter().collect();

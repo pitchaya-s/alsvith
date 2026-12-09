@@ -54,6 +54,7 @@ return {
     },
     mentions = { mcp_resources = true, resource_placeholder = "[@{mention} +{lines} lines]" },
     diff = { untracked = true, max_bytes = 1048576 },
+    find = { limit = 200, newest_first = true },
     paste = {
       attach_extensions = { "png", "jpg", "jpeg", "gif", "webp" },
       collapse_lines = 10,
@@ -89,6 +90,7 @@ return {
         ["ctrl+j"] = "editor.newline",
         ["alt+e"] = "editor.external",
         ["ctrl+v"] = "picture.paste",
+        ["ctrl+f"] = "transcript.find",
         ["alt+y"] = "transcript.copy",
         rightclick = "transcript.copy",
         tab = "policy.cycle",
@@ -400,6 +402,11 @@ return {
       diff = {
         action = "diff.open",
         label = "Show the workspace's uncommitted changes",
+      },
+      find = {
+        action = "transcript.find",
+        label = "Find messages in this conversation",
+        takes_argument = true,
       },
       picture = {
         action = "picture.paste",

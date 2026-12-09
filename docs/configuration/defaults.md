@@ -592,6 +592,13 @@ return {
         ["label"] = "Save conversation text and details to a new bundle file",
         ["takes_argument"] = true,
       },
+      ["find"] = {
+        ["action"] = "transcript.find",
+        ["args"] = alsvith.null,
+        ["enabled"] = true,
+        ["label"] = "Find messages in this conversation",
+        ["takes_argument"] = true,
+      },
       ["fork"] = {
         ["action"] = "session.fork",
         ["args"] = alsvith.null,
@@ -982,6 +989,10 @@ return {
     },
     ["editor"] = alsvith.null,
     ["enhanced_keys"] = true,
+    ["find"] = {
+      ["limit"] = 200,
+      ["newest_first"] = true,
+    },
     ["hooks"] = {
       {
         ["effect"] = {
@@ -1189,6 +1200,7 @@ return {
         ["alt+y"] = "transcript.copy",
         ["alt+z"] = "editor.redo",
         ["ctrl+end"] = "transcript.follow",
+        ["ctrl+f"] = "transcript.find",
         ["ctrl+j"] = "editor.newline",
         ["ctrl+p"] = "commands.open",
         ["ctrl+r"] = "history.open",

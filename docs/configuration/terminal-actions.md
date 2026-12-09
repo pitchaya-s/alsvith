@@ -21,7 +21,7 @@ All keymaps live under `ui.keys`. Set a key to an action string or to `{ action 
 | `editing_normal` | The same edits in the composer's Vim-style normal mode. |
 | `submaps.NAME` | A named set of keys entered with `submap.enter.NAME`. |
 
-Picker names are `commands`, `sessions`, `history`, `forks`, `rewinds`, `timeline`, `branches`, `tasks`, `reviews`, `grants`, `edits`, `checkpoints`, `questions`, `plans`, `queue`, `providers`, `models`, `effort`, `layouts`, `themes`, `profiles`, `agents`, `policies`, `files`, `workspaces`, `tools`, `mcp`, and `skills`.
+Picker names are `commands`, `sessions`, `history`, `forks`, `rewinds`, `timeline`, `branches`, `tasks`, `reviews`, `grants`, `edits`, `checkpoints`, `questions`, `plans`, `queue`, `providers`, `models`, `effort`, `layouts`, `themes`, `profiles`, `agents`, `policies`, `files`, `workspaces`, `tools`, `mcp`, `skills`, and `find`.
 
 Use lowercase key names. Combine modifiers in `ctrl`, `alt`, `shift` order, as in `"ctrl+alt+y"`. Bind single characters, `f1` through `f12`, `space`, `enter`, `tab`, `escape`, the four arrows, `home`, `end`, `pageup`, `pagedown`, `backspace`, `delete`, `wheelup`, `wheeldown`, or `rightclick`. Ctrl+C and Ctrl+D have reserved behavior. Approval and form decisions require a keypress.
 
@@ -95,6 +95,7 @@ Picker arguments cover commands, sessions, tasks, queue, history, tools, MCP, sk
 | `transcript.next`, `transcript.previous`, `transcript.first`, `transcript.follow` | Select adjacent messages, jump to the beginning, or follow new output. |
 | `transcript.scroll_up`, `transcript.scroll_down`, `transcript.page_up`, `transcript.page_down`, `transcript.older_page`, `transcript.newer_page` | Move within the transcript or load neighboring history pages. |
 | `transcript.copy`, `transcript.toggle`, `transcript.open_source` | Copy text or a link, toggle a selected detail, or open a selected source. |
+| `transcript.find` | Find a message in this conversation and show the transcript around it. The argument or `query` seeds the words. |
 | `picker.move`, `picker.accept`, `picker.dismiss`, `picker.clear_query`, `picker.delete_query_char` | Navigate, choose, close, or edit a picker query. |
 | `picker.toggle`, `picker.cancel`, `picker.organize`, `picker.edit`, `picker.reconnect` | Run the applicable toggle, cancellation, organization, editing, or reconnect action on a picker item. |
 | `focus.toggle`, `panel.focus`, `submap.enter.NAME`, `submap.leave`, `submap.reset` | Move focus or change the active key submap. |

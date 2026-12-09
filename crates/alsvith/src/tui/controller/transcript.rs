@@ -1,9 +1,17 @@
-use alsvith_local::store::{TranscriptPage, TranscriptPosition};
+use std::time::Duration;
+
+use alsvith_local::store::{MessageRole, TranscriptPage, TranscriptPosition};
 use anyhow::Result;
 
-use crate::{safe_text, tui::keys::Focus};
+use crate::{
+    safe_text,
+    tui::{
+        keys::Focus,
+        picker::{Choice, Selection},
+    },
+};
 
-use super::{Controller, Update};
+use super::{Controller, Page, Update};
 
 impl Controller {
     pub(super) fn scroll_transcript(&mut self, direction: isize, page: bool) {
@@ -53,6 +61,70 @@ impl Controller {
             self.session_mut().focus = Focus::Transcript;
             self.load_transcript(position);
         }
+    }
+
+    /// List the saved messages of this conversation that contain the words typed so far.
+    pub(super) fn fetch_found(&mut self) {
+        let view = self.session();
+        let id = view.id;
+        let opened = view.opened;
+        let store = view.engine.store.clone();
+        let settings = view.engine.config.settings.ui.find.clone();
+        let labels = &view.engine.config.settings.ui.presentation.labels;
+        let named = |label: &str, fallback: &str| match label.trim() {
+            "" => fallback.to_owned(),
+            label => label.to_owned(),
+        };
+        let (user, model) = (
+            named(&labels.user, "You"),
+            named(&labels.assistant, "Model"),
+        );
+        let request = self.next_request();
+        let Some(Page::Pick(picker)) = self.page.as_mut() else {
+            return;
+        };
+        let query = picker.query.trim().to_owned();
+        picker.request = request;
+        // Earlier matches stay listed until the new ones arrive.
+        if query.is_empty() || !opened {
+            picker.choices.clear();
+            picker.loading = false;
+            return;
+        }
+        picker.loading = true;
+        let tx = self.tx.settled.clone();
+        let job = tokio::spawn(async move {
+            // Wait for a pause in typing before searching.
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            let result = store
+                .find_in_conversation(id, &query, settings.limit)
+                .await
+                .map(|mut found| {
+                    if !settings.newest_first {
+                        found.reverse();
+                    }
+                    found
+                        .into_iter()
+                        .map(|found| {
+                            let role = match found.role {
+                                MessageRole::User => user.as_str(),
+                                MessageRole::Steering => "Steering",
+                                MessageRole::Model => model.as_str(),
+                            };
+                            Choice {
+                                primary: safe_text(&found.excerpt.replace('\n', " ")),
+                                detail: format!("{role} · event {}", found.sequence),
+                                select: Selection::Message(found.sequence),
+                            }
+                        })
+                        .collect()
+                });
+            let limited = result
+                .as_ref()
+                .is_ok_and(|choices: &Vec<Choice>| choices.len() == settings.limit as usize);
+            let _ = tx.send(Update::Choices(request, result, limited));
+        });
+        picker.track_search(job.abort_handle());
     }
 
     pub(super) fn return_to_latest(&mut self) {

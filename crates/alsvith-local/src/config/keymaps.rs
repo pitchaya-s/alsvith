@@ -133,6 +133,7 @@ pub enum PickerContext {
     Tools,
     Mcp,
     Skills,
+    Find,
 }
 
 impl Keys {

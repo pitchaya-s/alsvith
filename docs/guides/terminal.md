@@ -14,10 +14,13 @@ In a new session, the start screen groups the composer with the active workspace
 | Page Up and Page Down | Scroll the transcript |
 | Alt+Page Up and Alt+Page Down | Browse earlier or later transcript pages |
 | Ctrl+End | Follow the latest output |
+| Ctrl+F | Find a message in this conversation |
 | Alt+Y | Copy the selected or most recent message |
 | Right-click | Copy a message's source text or a link's URL |
 | Ctrl+C | Interrupt the active turn or restore |
 | Esc | Close a picker or back out of a preview |
+
+Press Ctrl+F or run `/find` and type words from a message. The list shows your messages and the model's answers that contain each word, newest first. A word matches the start of a longer word, so `road` finds `roadmap`. Choose one to show the transcript up to it, step to the messages around it with Up and Down, and press Ctrl+End to return to the latest output. Set `ui.find.limit` and `ui.find.newest_first` to change the list. [Find options](../configuration/terminal.md#terminal-options)
 
 Clipboard copying uses OSC 52 when the terminal supports it. For exact Markdown or links, copy the message or URL with the configured action. [Every shipped binding](terminal-keys.md)
 

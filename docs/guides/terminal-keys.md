@@ -31,6 +31,7 @@ Type `/` at the start of a draft to find enabled commands, or `@` before a word 
 | `/clear-attachments` | Remove selected sources from the draft. |
 | `/context` | Inspect model, reasoning, workspace scope, context usage, and sources. |
 | `/diff` | Show the workspace's uncommitted changes, new files included. |
+| `/find [WORDS]` | Find your messages and the model's answers in this conversation that contain each word. |
 | `/picture` | Attach the picture on the clipboard to the next message. |
 | `/processes` | Show the commands the model left running, with their latest output. |
 | `/stop-process NUMBER` | Stop a command the model left running. `/stop-process all` stops every one. |
@@ -116,6 +117,7 @@ These are the shipped shortcuts. The focused composer, transcript, picker, or fo
 | Ctrl+V | Attach the picture on the clipboard to the next message. |
 | F1, Ctrl+P | Open the command palette. |
 | Ctrl+R | Open prompt history. |
+| Ctrl+F | Find a message in this conversation. |
 | F2, F4 | Open pending reviews or questions. |
 | F3 | Move focus between the conversation and the docked picker or inspector. |
 | Ctrl+T | Open task activity. |

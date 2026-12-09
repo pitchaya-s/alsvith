@@ -13,6 +13,23 @@ use super::{
 
 const LIMIT: u32 = 50;
 
+/// A message of one conversation that matches a search.
+#[derive(Debug, Eq, PartialEq)]
+pub struct MessageMatch {
+    pub sequence: i64,
+    pub role: MessageRole,
+    pub excerpt: String,
+}
+
+/// Who wrote a message.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MessageRole {
+    User,
+    /// A correction sent while the model was working.
+    Steering,
+    Model,
+}
+
 #[derive(Debug, Serialize)]
 pub struct SearchHit {
     pub session_id: Uuid,
@@ -75,6 +92,45 @@ impl Store {
                     .filter(|hit| !seen.contains(&hit.session_id))
                     .take(LIMIT as usize - found.len()),
             );
+            Ok(found)
+        })
+        .await
+    }
+
+    /// Messages of the conversation shown in `session` that contain each word of `query` at the
+    /// start of a word, newest first.
+    pub async fn find_in_conversation(
+        &self,
+        session: Uuid,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<MessageMatch>> {
+        let (_, prefixes) = search_queries(query)?;
+        self.read(move |database| {
+            let mut statement = database.prepare(
+                "SELECT session_search.sequence, json_extract(e.body, '$.event'),
+                        snippet(session_search, 2, '', '', '…', 16)
+                 FROM session_search
+                 JOIN conversation_events e
+                   ON e.session_id = session_search.session_id AND e.seq = session_search.sequence
+                 WHERE session_search MATCH ?1 AND session_search.session_id = ?2
+                 ORDER BY session_search.sequence DESC LIMIT ?3",
+            )?;
+            let mut rows =
+                statement.query(rusqlite::params![prefixes, session.to_string(), limit])?;
+            let mut found = Vec::new();
+            while let Some(row) = rows.next()? {
+                let kind: String = row.get(1)?;
+                found.push(MessageMatch {
+                    sequence: row.get(0)?,
+                    role: match kind.as_str() {
+                        "user_message" => MessageRole::User,
+                        "user_steering" => MessageRole::Steering,
+                        _ => MessageRole::Model,
+                    },
+                    excerpt: row.get(2)?,
+                });
+            }
             Ok(found)
         })
         .await
@@ -209,6 +265,86 @@ mod tests {
 
         assert!(store.search("   ").await.is_err());
         assert!(store.search("unrelated").await?.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn finding_in_a_conversation_lists_its_own_messages_newest_first() -> Result<()> {
+        let directory = tempdir()?;
+        let store = Store::open(&directory.path().join("data"))?;
+        let shown = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        for (id, texts) in [
+            (
+                shown,
+                vec![
+                    ("user", "Plan the roadmap for spring."),
+                    ("model", "The roadmap has three steps."),
+                    ("steering", "Keep the roadmap short."),
+                    ("model", "Done."),
+                ],
+            ),
+            (other, vec![("user", "Another roadmap entirely.")]),
+        ] {
+            let owner = store.acquire_session(id)?;
+            owner
+                .open(false, "fixture".into(), "fixture".into(), None)
+                .await?;
+            let run = Uuid::new_v4();
+            for (role, text) in texts {
+                let body = match role {
+                    "user" => EventBody::UserMessage {
+                        text: text.into(),
+                        images: Vec::new(),
+                    },
+                    "steering" => EventBody::UserSteering {
+                        request_id: Uuid::new_v4(),
+                        text: text.into(),
+                        check: None,
+                    },
+                    _ => EventBody::ModelFinished {
+                        response: Completion {
+                            text: text.into(),
+                            ..Completion::default()
+                        },
+                        reasoning_summary: String::new(),
+                    },
+                };
+                owner
+                    .append(&Event {
+                        session_id: id,
+                        run_id: run,
+                        sequence: None,
+                        body,
+                    })
+                    .await?;
+            }
+        }
+
+        // A word may be typed in part, and every word must appear.
+        let found = store.find_in_conversation(shown, "road", 10).await?;
+        let roles: Vec<_> = found.iter().map(|found| found.role).collect();
+        assert_eq!(
+            roles,
+            [MessageRole::Steering, MessageRole::Model, MessageRole::User]
+        );
+        assert!(
+            found
+                .windows(2)
+                .all(|pair| pair[0].sequence > pair[1].sequence)
+        );
+        assert!(found[2].excerpt.contains("spring"));
+        let narrowed = store.find_in_conversation(shown, "roadmap spr", 10).await?;
+        assert_eq!(narrowed.len(), 1);
+        assert_eq!(narrowed[0].sequence, found[2].sequence);
+        assert_eq!(store.find_in_conversation(shown, "road", 2).await?.len(), 2);
+        assert!(
+            store
+                .find_in_conversation(shown, "entirely", 10)
+                .await?
+                .is_empty()
+        );
+        assert!(store.find_in_conversation(shown, "  ", 10).await.is_err());
         Ok(())
     }
 }

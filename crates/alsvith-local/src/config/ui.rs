@@ -22,6 +22,7 @@ pub struct Ui {
     pub paste: PasteSettings,
     pub mentions: MentionSettings,
     pub diff: DiffSettings,
+    pub find: FindSettings,
     pub reading_width: Option<u16>,
     pub composer_lines: u16,
     pub keys: Keys,
@@ -50,6 +51,7 @@ impl Default for Ui {
             paste: PasteSettings::default(),
             mentions: MentionSettings::default(),
             diff: DiffSettings::default(),
+            find: FindSettings::default(),
             reading_width: None,
             composer_lines: 7,
             keys: Keys::default(),
@@ -123,6 +125,35 @@ impl ShellEscape {
             (1..=80).contains(&self.share_placeholder.chars().count())
                 && !self.share_placeholder.chars().any(char::is_control),
             "ui.shell.share_placeholder needs 1 to 80 characters on one line"
+        );
+        Ok(())
+    }
+}
+
+/// How `/find` lists the messages that match.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FindSettings {
+    /// The most messages listed.
+    pub limit: u32,
+    /// List the newest messages first.
+    pub newest_first: bool,
+}
+
+impl Default for FindSettings {
+    fn default() -> Self {
+        Self {
+            limit: 200,
+            newest_first: true,
+        }
+    }
+}
+
+impl FindSettings {
+    pub(crate) fn validate(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            (1..=2000).contains(&self.limit),
+            "ui.find.limit must be from 1 to 2000"
         );
         Ok(())
     }
@@ -558,6 +589,7 @@ pub const UI_ACTIONS: &[&str] = &[
     "editor.external",
     "shell.run",
     "transcript.copy",
+    "transcript.find",
     "editor.complete_or_focus",
     "editor.submit",
     "memory.open",
@@ -609,6 +641,19 @@ pub(super) const SUGGESTION_ACTIONS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn find_lists_a_bounded_number_of_messages() {
+        FindSettings::default().validate().unwrap();
+        for limit in [0, 2001] {
+            let settings = FindSettings {
+                limit,
+                ..FindSettings::default()
+            };
+            let error = settings.validate().unwrap_err().to_string();
+            assert!(error.contains("ui.find.limit"), "{error}");
+        }
+    }
 
     #[test]
     fn status_commands_add_modules_under_names_of_their_own() {

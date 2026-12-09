@@ -151,6 +151,8 @@ Hooks can observe model start and retry, a requested review, a finished tool, or
 | `paste.collapse_lines` | 0–10000, `10` | Show a paste with more lines than this as a placeholder in the draft. The full text replaces the placeholder when the draft is sent or opened in the external editor. `0` inserts every paste as it is. |
 | `diff.command` | A program and arguments, at most 32 | Show what the command prints in `/diff` instead of Git's comparison of the workspace folder with the last commit. It runs as you in the workspace folder, and an exit status of 0 or 1 counts as success. |
 | `diff.untracked` | Boolean, `true` | Show the files Git does not track or ignore as added. Up to 200 are shown. |
+| `find.limit` | 1 to 2,000, default 200 | List at most this many messages in `/find`. |
+| `find.newest_first` | Default `true` | List the newest matching messages first. `false` lists them in conversation order. |
 | `diff.max_bytes` | 4,096 to 16,777,216 bytes, default 1,048,576 | Cut `/diff` at a line past this size and say how much is left out. A larger untracked file is named, not shown. |
 | `mentions.mcp_resources` | Boolean, `true` | List the resources of connected MCP servers for an `@` word. [Resources](mcp.md#resources) |
 | `mentions.resource_placeholder` | 1 to 80 characters on one line. Default `"[@{mention} +{lines} lines]"` | Name a resource's text in the draft. `{mention}` gives `SERVER:NAME` and `{lines}` the text's line count. |

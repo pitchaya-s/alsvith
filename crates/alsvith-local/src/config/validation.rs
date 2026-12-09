@@ -27,6 +27,7 @@ impl Settings {
         self.ui.paste.validate()?;
         self.ui.mentions.validate()?;
         self.ui.diff.validate()?;
+        self.ui.find.validate()?;
         self.skills.validate()?;
         ensure!(
             self.custom_tools.len() <= 32,

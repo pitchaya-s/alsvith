@@ -56,7 +56,10 @@ impl Controller {
             "picker.move" => picker.step(args.step_delta()),
             "picker.dismiss" => self.dismiss(),
             "picker.accept" if picker.loading => {
-                if matches!(picker.kind, Kind::Sessions { .. } | Kind::Files) {
+                if matches!(
+                    picker.kind,
+                    Kind::Sessions { .. } | Kind::Files | Kind::Find
+                ) {
                     picker.accept_after_load = true;
                 }
             }
