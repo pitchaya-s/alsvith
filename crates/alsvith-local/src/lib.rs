@@ -10,6 +10,7 @@ mod lsp;
 pub mod matching;
 pub mod mcp;
 pub mod output;
+pub mod plugins;
 pub mod provider;
 mod schema;
 mod scripting;

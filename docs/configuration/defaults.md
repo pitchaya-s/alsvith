@@ -213,6 +213,10 @@ return {
       },
     },
   },
+  ["plugins"] = {
+    ["disabled"] = alsvith.array({}),
+    ["paths"] = alsvith.array({}),
+  },
   ["policies"] = {
     ["approve-for-me"] = {
       ["integration"] = "ask",

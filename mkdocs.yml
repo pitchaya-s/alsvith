@@ -53,6 +53,7 @@ nav:
           - Built-in tool contracts: guides/tool-contracts.md
       - Skills: guides/skills.md
       - MCP: guides/mcp.md
+      - Plugins: guides/plugins.md
       - Plans, goals, and automation: guides/automation.md
       - Script the CLI: guides/scripting.md
       - Permissions and data: safety.md
@@ -65,6 +66,7 @@ nav:
           - Tool commands: commands/tools.md
           - Skill commands: commands/skills.md
           - MCP commands: commands/mcp.md
+          - Plugin commands: commands/plugins.md
           - Automation: commands/automation.md
           - Worktrees: commands/worktrees.md
           - Local data and diagnostics: commands/local.md

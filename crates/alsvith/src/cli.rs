@@ -10,6 +10,7 @@ pub(crate) mod context;
 pub(crate) mod goals;
 pub(crate) mod mcp;
 pub(crate) mod plans;
+pub(crate) mod plugins;
 pub(crate) mod question;
 pub(crate) mod queue;
 pub(crate) mod review;

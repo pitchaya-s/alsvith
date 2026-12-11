@@ -94,6 +94,11 @@ impl Library {
         self
     }
 
+    pub(in crate::config) fn with_plugins(mut self, directories: Vec<PathBuf>) -> Self {
+        self.plugins = directories;
+        self
+    }
+
     pub fn list(&self, all: bool) -> Result<Vec<Summary>> {
         Ok(self
             .catalog()?
@@ -148,6 +153,15 @@ impl Library {
 
     pub fn plan_removal(&self, selector: &str) -> Result<Removal> {
         let matches = self.lookup(selector)?;
+        if let Some(skill) = matches
+            .iter()
+            .find(|skill| matches!(skill.document.summary.origin, Origin::Plugin))
+        {
+            anyhow::bail!(
+                "{} belongs to a plugin. Disable or remove the plugin instead",
+                skill.document.summary.source.display()
+            );
+        }
         if let Some(skill) = matches.iter().find(|skill| skill.fingerprint.is_none()) {
             anyhow::bail!(
                 "cannot prepare removal of {} · {}",
@@ -273,6 +287,9 @@ impl Library {
                     directories.push(directory);
                 }
             }
+        }
+        for path in &self.plugins {
+            directories.push(Directory::open(path, Origin::Plugin)?);
         }
         if let Some(workspace) = self.workspace.as_ref().filter(|_| self.workspace_reads) {
             directories.extend(

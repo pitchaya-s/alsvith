@@ -231,6 +231,11 @@ enum Command {
         #[command(subcommand)]
         command: cli::skills::Command,
     },
+    /// Install and manage plugins that add agents, commands, MCP servers and skills.
+    Plugins {
+        #[command(subcommand)]
+        command: cli::plugins::Command,
+    },
     /// Manage user-authored notes scoped to this recipient and workspace.
     Memory {
         #[command(subcommand)]
@@ -625,6 +630,7 @@ async fn dispatch(cli: Cli) -> Result<u8> {
         Some(Command::Skills { command }) => {
             return cli::skills::run(command, config_file, data_dir, &options, cli.ask_key).await;
         }
+        Some(Command::Plugins { command }) => cli::plugins::run(command, config_file)?,
         Some(Command::Memory { command }) => {
             let engine = load(config_file, data_dir, &options, cli.ask_key).await?;
             memory::run(&engine, command).await?;

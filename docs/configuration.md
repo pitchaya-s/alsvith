@@ -5,9 +5,10 @@ Place a Lua file that returns a table at `~/.alsvith/config.lua`. Start with a f
 ## Files and precedence
 
 1. Alsvith loads its shipped defaults and saved provider registrations.
-2. The user file can declare `imports = { "coding.lua", "layout.lua" }`. Alsvith reads imports in order and applies the declaring file's values afterward. Paths resolve within the main configuration directory.
-3. Named table fields merge by key. A later scalar or list replaces the earlier value. Use `alsvith.array({})` to clear an inherited list and `alsvith.null` to clear an optional value.
-4. The CLI and terminal can select a profile, agent, policy, connection, model, or effort for an invocation. `ALSVITH_PROFILE` and `ALSVITH_MODEL` also select CLI defaults.
+2. Enabled plugins add their agents, commands, servers, tools, workflows and themes. [Plugins](guides/plugins.md)
+3. The user file can declare `imports = { "coding.lua", "layout.lua" }`. Alsvith reads imports in order and applies the declaring file's values afterward. Paths resolve within the main configuration directory.
+4. Named table fields merge by key. A later scalar or list replaces the earlier value. Use `alsvith.array({})` to clear an inherited list and `alsvith.null` to clear an optional value.
+5. The CLI and terminal can select a profile, agent, policy, connection, model, or effort for an invocation. `ALSVITH_PROFILE` and `ALSVITH_MODEL` also select CLI defaults.
 
 Lua can use local variables, functions, loops, and standard table, string, math, and UTF-8 operations to compute settings. Use array tables with consecutive indices. Alsvith bounds Lua evaluation and validates the result before applying it.
 

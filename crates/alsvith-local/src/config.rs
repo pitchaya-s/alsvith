@@ -27,6 +27,7 @@ mod layout;
 mod lua;
 mod managed;
 mod onboarding;
+mod plugins;
 mod policy;
 pub mod presentation;
 mod process;
@@ -58,6 +59,7 @@ pub use layout::{BUILTIN_LAYOUTS, GridLayout, PanelPlacement, Track};
 pub(crate) use lua::read as read_lua;
 pub use managed::{ManagedConnections, connections_path};
 pub use onboarding::{OnboardingPrompt, OnboardingSettings};
+pub use plugins::{PLUGIN_DIRECTORY, PLUGIN_FILE, Plugin, PluginSettings};
 pub use policy::{
     ApprovalRetention, McpPolicy, PathRule, Policy, ToolInputRule, ToolPermission,
     ToolRuleDecision, ToolRules, WorkspacePaths,
@@ -127,6 +129,7 @@ pub struct Settings {
     pub themes: BTreeMap<String, Theme>,
     pub workspace: WorkspaceConfig,
     pub skills: skills::Discovery,
+    pub plugins: PluginSettings,
     pub web_search: WebSearch,
 }
 
@@ -156,6 +159,8 @@ pub struct LoadedConfig {
     pub path: PathBuf,
     pub sources: BTreeMap<String, PathBuf>,
     pub scope: ConfigScope,
+    /// Every plugin found, including disabled ones.
+    pub plugins: Vec<Plugin>,
 }
 
 #[derive(Clone)]
@@ -272,19 +277,45 @@ impl LoadedConfig {
             (None, Some(_)) => Some(std::path::absolute(&path)?),
             (None, None) => None,
         };
-        if let Some(file) = &file {
-            let root = file
-                .parent()
-                .context("configuration has no parent directory")?;
-            let mut loader = Loader {
-                root,
-                sources: &mut sources,
-                revisions: &mut scope.revisions,
-                seen: HashSet::new(),
-                bytes: 0,
-                replacement: replacement.map(|text| (file.as_path(), text)),
-            };
-            let overlay = loader.load(file, 0)?;
+        let overlay = match &file {
+            Some(file) => {
+                let root = file
+                    .parent()
+                    .context("configuration has no parent directory")?;
+                let mut loader = Loader {
+                    root,
+                    sources: &mut sources,
+                    revisions: &mut scope.revisions,
+                    seen: HashSet::new(),
+                    bytes: 0,
+                    replacement: replacement.map(|text| (file.as_path(), text)),
+                };
+                Some(loader.load(file, 0)?)
+            }
+            None => None,
+        };
+        // Plugins come between the shipped settings and the user's, so the user can adjust
+        // or disable what a plugin adds.
+        let plugin_settings: PluginSettings = overlay
+            .as_ref()
+            .and_then(|overlay| overlay.get("plugins"))
+            .map(|value| serde_json::from_value(value.clone()))
+            .transpose()
+            .context("validate plugins settings")?
+            .unwrap_or_default();
+        let config_root = std::path::absolute(file.as_deref().unwrap_or(&path))?
+            .parent()
+            .context("configuration has no parent directory")?
+            .to_owned();
+        let layer = plugins::load(
+            &config_root,
+            &plugin_settings,
+            &value,
+            &mut sources,
+            &mut scope.revisions,
+        )?;
+        merge(&mut value, layer.value);
+        if let Some(overlay) = overlay {
             if overlay.get("policies").is_some() {
                 let base = value
                     .as_object_mut()
@@ -316,6 +347,7 @@ impl LoadedConfig {
             path,
             sources,
             scope,
+            plugins: layer.plugins,
         })
     }
 
@@ -504,6 +536,13 @@ impl LoadedConfig {
     ) -> skills::Library {
         skills::Library::for_config(self.scope.entry.as_deref().unwrap_or(&self.path))
             .with_discovery(settings, workspace, workspace_reads, overrides)
+            .with_plugins(
+                self.plugins
+                    .iter()
+                    .filter(|plugin| plugin.enabled)
+                    .filter_map(Plugin::skills_directory)
+                    .collect(),
+            )
     }
 }
 

@@ -30,6 +30,8 @@ pub struct Library {
     workspace: Option<Arc<Workspace>>,
     workspace_reads: bool,
     overrides: Overrides,
+    /// The skill directories of enabled plugins.
+    plugins: Vec<PathBuf>,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -37,6 +39,7 @@ pub struct Library {
 pub enum Origin {
     Installed,
     User,
+    Plugin,
     Workspace,
     Explicit,
 }
@@ -46,6 +49,7 @@ impl Origin {
         match self {
             Self::Installed => "Installed",
             Self::User => "User",
+            Self::Plugin => "Plugin",
             Self::Workspace => "Workspace",
             Self::Explicit => "Explicit path",
         }
@@ -84,6 +88,7 @@ impl Library {
             workspace: None,
             workspace_reads: true,
             overrides: Overrides::default(),
+            plugins: Vec::new(),
         }
     }
 
