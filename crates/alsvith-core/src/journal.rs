@@ -9,7 +9,9 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::question::{QuestionReply, QuestionRequest};
-use crate::{Completion, ModelSpend, Plan, RecoveryCheckpoint, Review, ToolResult, Usage};
+use crate::{
+    Completion, Fallback, ModelSpend, Plan, RecoveryCheckpoint, Review, ToolResult, Usage,
+};
 
 pub use tool_batch::ToolBatchState;
 
@@ -91,6 +93,9 @@ pub enum EventBody {
         elapsed_ms: u64,
         #[serde(skip_serializing_if = "Option::is_none")]
         first_delta_ms: Option<u64>,
+        /// The connection that answered in place of the run's model.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fallback: Option<Box<Fallback>>,
     },
     ModelRetryScheduled {
         step: u32,

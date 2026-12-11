@@ -130,6 +130,7 @@ impl Decoder {
                 let ModelReply {
                     mut completion,
                     reasoning_summary,
+                    ..
                 } = completed_responses(&value["response"], self.structured)?;
                 if self.reasoning_summary.is_empty() && !reasoning_summary.is_empty() {
                     emit(ModelDelta::ReasoningSummary(&reasoning_summary));
@@ -234,5 +235,6 @@ pub(in crate::provider) fn completed_responses(
     Ok(ModelReply {
         completion,
         reasoning_summary,
+        fallback: None,
     })
 }

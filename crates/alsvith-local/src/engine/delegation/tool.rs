@@ -255,8 +255,8 @@ impl Tools for DelegatingTools<'_> {
         child.agent.budgets = child.agent.budgets.constrained_by(self.child_budget);
         let limits = child.agent.budgets;
         ensure!(
-            limits.cost_usd.is_none() || child.model.prices().is_some(),
-            "the child's cost budget requires pricing for its model"
+            limits.cost_usd.is_none() || child.model.unpriced().is_none(),
+            "the child's cost budget requires pricing for its model and its fallbacks"
         );
         let names = child
             .tool_catalog(false)

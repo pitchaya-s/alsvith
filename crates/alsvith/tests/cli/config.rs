@@ -432,6 +432,57 @@ fn invalid_profile_ancestry_is_rejected_during_configuration_check() {
 }
 
 #[test]
+fn fallback_lists_name_other_known_connections_within_limits() {
+    let (fixture, server) = Fixture::new(Vec::new());
+    let config = fixture.config("openai_compatible");
+    let base = fs::read_to_string(&config).unwrap();
+    let with = |lines: &str| base.replace("return settings", &format!("{lines}\nreturn settings"));
+    let spare = "settings.providers.spare = { kind = 'openai_compatible', base_url = 'http://127.0.0.1:9/v1', model = 'spare', context_window = 8192, tool_mode = 'compatible' }";
+    fs::write(
+        &config,
+        with(&format!(
+            "{spare}\nsettings.providers.fixture.fallback = {{ 'spare' }}\nsettings.providers.fixture.fallback_cooldown_seconds = 30"
+        )),
+    )
+    .unwrap();
+    successful(fixture.app().args(["config", "check"]).output().unwrap());
+    for (lines, detail) in [
+        (
+            "settings.providers.fixture.fallback = { 'fixture' }".to_owned(),
+            "names itself as a fallback",
+        ),
+        (
+            "settings.providers.fixture.fallback = { 'missing' }".to_owned(),
+            "falls back to unknown provider \"missing\"",
+        ),
+        (
+            format!("{spare}\nsettings.providers.fixture.fallback = {{ 'spare', 'spare' }}"),
+            "names a connection more than once",
+        ),
+        (
+            format!(
+                "{}\nsettings.providers.fixture.fallback = {{ 'spare' }}",
+                spare.replace(", tool_mode = 'compatible'", "")
+            ),
+            "calls tools, and its fallback \"spare\" cannot",
+        ),
+        (
+            format!(
+                "{spare}\nsettings.providers.fixture.fallback = {{ 'spare' }}\nsettings.providers.fixture.fallback_cooldown_seconds = 0"
+            ),
+            "fallback_cooldown_seconds must be between 1 and 86400",
+        ),
+    ] {
+        fs::write(&config, with(&lines)).unwrap();
+        let output = fixture.app().args(["config", "check"]).output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert!(stderr.contains(detail), "{stderr}");
+    }
+    assert!(server.join().unwrap().is_empty());
+}
+
+#[test]
 fn provider_sampling_reaches_the_request_and_survives_export() {
     let (fixture, server) = Fixture::new(vec![chat_text("Steady.")]);
     let config = fixture.config("openai_compatible");

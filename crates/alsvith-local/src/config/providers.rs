@@ -77,11 +77,22 @@ pub struct ProviderConfig {
     /// Prices in USD per million tokens keyed by the exact provider model ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pricing: BTreeMap<String, TokenPrices>,
+    /// Other connections that answer, in this order, while this one is unavailable. Their own
+    /// fallback lists are not followed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fallback: Vec<String>,
+    /// Seconds a connection that failed is passed over when the provider names no wait.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_cooldown_seconds: Option<u32>,
 }
 
 /// Matches the longest quiet period that slow local models commonly need to load.
 const DEFAULT_IDLE_TIMEOUT_SECONDS: u32 = 300;
 const MAX_IDLE_TIMEOUT_SECONDS: u32 = 3600;
+const MAX_FALLBACKS: usize = 4;
+/// Long enough to outlast a typical per-minute rate limit window.
+const DEFAULT_FALLBACK_COOLDOWN_SECONDS: u32 = 60;
+const MAX_FALLBACK_COOLDOWN_SECONDS: u32 = 86_400;
 
 impl ProviderConfig {
     /// An entry for `model` with every optional setting unset.
@@ -103,6 +114,8 @@ impl ProviderConfig {
             prompt_caching: None,
             images: None,
             pricing: BTreeMap::new(),
+            fallback: Vec::new(),
+            fallback_cooldown_seconds: None,
         }
     }
 
@@ -125,6 +138,22 @@ impl ProviderConfig {
             (StructuredOutputMode::Auto, _) => StructuredOutputMode::Final,
             (chosen, _) => chosen,
         }
+    }
+
+    /// Whether the model receives tools. A compatible endpoint receives them only when its
+    /// entry says it implements tool calls.
+    pub fn calls_tools(&self) -> bool {
+        self.kind != ProviderKind::OpenaiCompatible
+            || self.tool_mode.as_deref() == Some("compatible")
+    }
+
+    /// How long a failed connection is passed over when its provider asks for no wait.
+    pub fn fallback_cooldown(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(
+            self.fallback_cooldown_seconds
+                .unwrap_or(DEFAULT_FALLBACK_COOLDOWN_SECONDS)
+                .into(),
+        )
     }
 
     /// How long a request may wait for the endpoint's next bytes.
@@ -163,6 +192,24 @@ pub fn validate_provider(provider: &ProviderConfig) -> Result<()> {
             .idle_timeout_seconds
             .is_none_or(|seconds| (1..=MAX_IDLE_TIMEOUT_SECONDS).contains(&seconds)),
         "idle_timeout_seconds must be between 1 and {MAX_IDLE_TIMEOUT_SECONDS}"
+    );
+    ensure!(
+        provider.fallback.len() <= MAX_FALLBACKS,
+        "fallback lists at most {MAX_FALLBACKS} connections"
+    );
+    ensure!(
+        provider
+            .fallback
+            .iter()
+            .enumerate()
+            .all(|(index, name)| !provider.fallback[..index].contains(name)),
+        "fallback names a connection more than once"
+    );
+    ensure!(
+        provider
+            .fallback_cooldown_seconds
+            .is_none_or(|seconds| (1..=MAX_FALLBACK_COOLDOWN_SECONDS).contains(&seconds)),
+        "fallback_cooldown_seconds must be between 1 and {MAX_FALLBACK_COOLDOWN_SECONDS}"
     );
     if provider.kind == ProviderKind::ChatgptOauth {
         ensure!(

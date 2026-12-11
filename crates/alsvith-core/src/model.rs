@@ -160,6 +160,20 @@ pub const MAX_REASONING_SUMMARY_BYTES: usize = 32 * 1024;
 pub struct ModelReply {
     pub completion: Completion,
     pub reasoning_summary: String,
+    /// Set when another connection answered because the selected model was unavailable.
+    pub fallback: Option<Fallback>,
+}
+
+/// A reply that a fallback connection gave in place of the selected model.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Fallback {
+    /// The label of the model that answered.
+    pub model: String,
+    /// Why the selected model did not answer.
+    pub reason: String,
+    /// The answering model's prices. The request's cost is settled at these.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prices: Option<TokenPrices>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

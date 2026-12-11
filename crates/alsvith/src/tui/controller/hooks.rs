@@ -11,6 +11,9 @@ pub(super) fn lifecycle(body: &EventBody) -> Option<(Lifecycle, String, &'static
         EventBody::ModelRetryScheduled { .. } => {
             (Lifecycle::ModelRetryScheduled, String::new(), "")
         }
+        EventBody::ModelRequestFinished {
+            fallback: Some(_), ..
+        } => (Lifecycle::ModelFallback, String::new(), ""),
         EventBody::ApprovalRequired { review } => {
             (Lifecycle::ReviewRequested, review.tool.clone(), "")
         }

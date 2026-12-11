@@ -73,6 +73,19 @@ impl Settings {
         for (name, provider) in &self.providers {
             validate_id(name)?;
             validate_provider(provider).with_context(|| format!("provider {name:?}"))?;
+            for fallback in &provider.fallback {
+                ensure!(
+                    fallback != name,
+                    "provider {name:?} names itself as a fallback"
+                );
+                let entry = self.providers.get(fallback).with_context(|| {
+                    format!("provider {name:?} falls back to unknown provider {fallback:?}")
+                })?;
+                ensure!(
+                    !provider.calls_tools() || entry.calls_tools(),
+                    "provider {name:?} calls tools, and its fallback {fallback:?} cannot"
+                );
+            }
         }
         if let Some(policy) = &self.defaults.policy {
             ensure!(

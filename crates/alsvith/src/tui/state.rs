@@ -324,8 +324,12 @@ impl Session {
                 usage,
                 elapsed_ms,
                 first_delta_ms,
+                fallback,
                 ..
             } => {
+                if let Some(fallback) = fallback {
+                    self.notice = format!("Answered by {}", safe_text(&fallback.model));
+                }
                 self.latest_model_request = Some(spending::ModelRequestUsage {
                     spend: spent,
                     reported: usage.is_some(),

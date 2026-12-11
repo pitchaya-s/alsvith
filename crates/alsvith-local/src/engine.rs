@@ -22,7 +22,7 @@ use std::{
 use crate::session::DelegationOrigin;
 pub use crate::session::TurnInput as Invocation;
 pub use crate::tools::process::background::ProcessSummary;
-use alsvith_core::{Effect, Model, ReasoningEffort, Rule, Tools};
+use alsvith_core::{Effect, ReasoningEffort, Rule, Tools};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
@@ -280,7 +280,12 @@ impl Engine {
         if let Some(window) = options.discovered_context_window {
             provider.context_window = Some(window.min(2_000_000));
         }
-        let context_window = provider.window();
+        let fallbacks = config.fallbacks(&provider)?;
+        // Any connection may answer the next request, so the history must fit the smallest.
+        let context_window = fallbacks
+            .iter()
+            .map(|(_, fallback)| fallback.window())
+            .fold(provider.window(), usize::min);
         agent.budgets.validate(context_window)?;
         let reusable = previous.filter(|engine| {
             Arc::ptr_eq(&engine.config, &config)
@@ -290,18 +295,23 @@ impl Engine {
         });
         let model = match reusable {
             Some(engine) => engine.model.clone(),
-            None => Arc::new(HttpModel::new(
-                &provider_id,
-                provider,
-                ephemeral,
-                store.directory(),
-            )?),
+            None => {
+                let cooldown = provider.fallback_cooldown();
+                let fallbacks = fallbacks
+                    .into_iter()
+                    .map(|(id, fallback)| HttpModel::new(&id, fallback, None, store.directory()))
+                    .collect::<Result<Vec<_>>>()?;
+                Arc::new(
+                    HttpModel::new(&provider_id, provider, ephemeral, store.directory())?
+                        .with_fallbacks(fallbacks, cooldown),
+                )
+            }
         };
-        ensure!(
-            agent.budgets.cost_usd.is_none() || model.prices().is_some(),
-            "cost budget requires pricing for model {:?} on connection {provider_id:?}",
-            model.model_name(),
-        );
+        if agent.budgets.cost_usd.is_some()
+            && let Some(connection) = model.unpriced()
+        {
+            bail!("cost budget requires pricing for {connection}");
+        }
         let workspace_path = options.workspace.resolve(&config.settings.workspace)?;
         let local_model = model.is_local();
         let share_workspace = workspace_path.is_some()

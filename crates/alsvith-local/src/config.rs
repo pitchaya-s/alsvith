@@ -395,6 +395,22 @@ impl LoadedConfig {
         Ok((id.to_owned(), provider))
     }
 
+    /// The entries named in `provider.fallback`, in its order.
+    pub fn fallbacks(&self, provider: &ProviderConfig) -> Result<Vec<(String, ProviderConfig)>> {
+        provider
+            .fallback
+            .iter()
+            .map(|id| {
+                let entry = self
+                    .settings
+                    .providers
+                    .get(id)
+                    .with_context(|| format!("unknown fallback provider {id:?}"))?;
+                Ok((id.clone(), entry.clone()))
+            })
+            .collect()
+    }
+
     pub fn effort(&self, agent: &Agent, requested: Option<ReasoningEffort>) -> ReasoningEffort {
         requested
             .or(agent.effort)

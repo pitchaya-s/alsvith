@@ -353,3 +353,78 @@ async fn a_prompt_with_too_many_or_malformed_pictures_does_not_start() {
     assert!(error.to_string().contains("base64"), "{error:#}");
     assert!(case.registry.journal.0.lock().unwrap().is_empty());
 }
+
+/// Answers every request from a fallback connection whose prices differ from its own.
+struct FallbackModel {
+    own: TokenPrices,
+    fallback: TokenPrices,
+}
+
+#[async_trait]
+impl Model for FallbackModel {
+    fn label(&self) -> &str {
+        "primary fixture"
+    }
+
+    fn prices(&self) -> Option<TokenPrices> {
+        Some(self.own)
+    }
+
+    async fn generate(
+        &self,
+        _: Inference<'_>,
+        mut emit: ModelSink<'_>,
+        _: CancellationToken,
+    ) -> Result<ModelReply> {
+        emit(ModelDelta::Text("answer"));
+        Ok(ModelReply {
+            completion: Completion {
+                text: "answer".into(),
+                usage: Some(Usage {
+                    input_tokens: 1_000_000,
+                    output_tokens: 0,
+                    cache_read_tokens: 0,
+                    cache_write_tokens: 0,
+                }),
+                ..Completion::default()
+            },
+            fallback: Some(Fallback {
+                model: "backup fixture".into(),
+                reason: "model endpoint returned HTTP 429 Too Many Requests".into(),
+                prices: Some(self.fallback),
+            }),
+            ..ModelReply::default()
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_fallback_reply_is_charged_at_the_prices_of_the_model_that_answered() {
+    let prices = |input: &str| -> TokenPrices {
+        serde_json::from_str(&format!(r#"{{"input":{input},"output":1}}"#)).unwrap()
+    };
+    let model = FallbackModel {
+        own: prices("1"),
+        fallback: prices("3"),
+    };
+    let case = Case::new(vec![]);
+    let mut run = case.run(&ReviewAs(Decision::Approve));
+    run.model = &model;
+    run.budget.steps = 1;
+    let outcome = run.execute(vec![], "question").await.unwrap();
+    assert_eq!(outcome, RunOutcome::Completed("answer".into()));
+    let events = case.registry.journal.0.lock().unwrap();
+    let (spent, fallback) = events
+        .iter()
+        .find_map(|event| match &event.body {
+            EventBody::ModelRequestFinished {
+                spent, fallback, ..
+            } => Some((*spent, fallback.as_deref().cloned())),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(spent.cost_usd.unwrap().micros(), 3_000_000);
+    let fallback = fallback.unwrap();
+    assert_eq!(fallback.model, "backup fixture");
+    assert!(fallback.reason.contains("429"));
+}

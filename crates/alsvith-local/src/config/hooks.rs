@@ -10,6 +10,7 @@ pub use scripting::Script;
 pub enum Lifecycle {
     ModelStarted,
     ModelRetryScheduled,
+    ModelFallback,
     ReviewRequested,
     ToolFinished,
     RunCompleted,
@@ -22,6 +23,7 @@ impl Lifecycle {
         match self {
             Self::ModelStarted => "model_started",
             Self::ModelRetryScheduled => "model_retry_scheduled",
+            Self::ModelFallback => "model_fallback",
             Self::ReviewRequested => "review_requested",
             Self::ToolFinished => "tool_finished",
             Self::RunCompleted => "run_completed",

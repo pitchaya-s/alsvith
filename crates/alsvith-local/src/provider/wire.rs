@@ -350,6 +350,7 @@ impl Decoder {
         Ok(ModelReply {
             completion: self.response,
             reasoning_summary: self.reasoning_summary,
+            fallback: None,
         })
     }
 }

@@ -194,7 +194,7 @@ Place `transcript` and `composer` in every custom grid. Optional built-in panels
 
 ### Hook and notification options
 
-Each `ui.hooks` table has required `on` and `effect`, optional `profile`, and `visibility` of `"any"`, `"foreground"`, or `"background"`. Visibility defaults to any. Events are `model_started`, `model_retry_scheduled`, `review_requested`, `tool_finished`, `run_completed`, `run_failed`, and `run_cancelled`.
+Each `ui.hooks` table has required `on` and `effect`, optional `profile`, and `visibility` of `"any"`, `"foreground"`, or `"background"`. Visibility defaults to any. Events are `model_started`, `model_retry_scheduled`, `model_fallback`, `review_requested`, `tool_finished`, `run_completed`, `run_failed`, and `run_cancelled`.
 
 Set `effect.kind` to `"notice"` with `text`, `"bell"`, `"follow_transcript"`, or `"script"` with Lua `code`. A script reads `event.name`, `event.profile`, `event.foreground`, and optional `event.tool` and `event.status`. Return `nil` or an `action` table with `"notice"` and `text`, `"bell"`, or `"follow_transcript"`. Follow applies to the foreground transcript.
 

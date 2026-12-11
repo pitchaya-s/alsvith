@@ -68,6 +68,7 @@ fn a_settlement_needs_the_original_reservation_and_recovery_counts_unsettled_req
         }),
         elapsed_ms: 1,
         first_delta_ms: None,
+        fallback: None,
     };
     let mut history = SpendingHistory::default();
     history.record(&event(run_id, reserve(id)))?;

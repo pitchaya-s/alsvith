@@ -1,4 +1,5 @@
 mod catalog;
+mod fallback;
 mod redaction;
 mod response;
 mod wire;
@@ -30,12 +31,14 @@ const MAX_STREAM_BYTES: usize = 8 * 1024 * 1024;
 const MAX_FRAME_BYTES: usize = 2 * 1024 * 1024;
 
 pub struct HttpModel {
+    connection: String,
     configuration: ProviderConfig,
     destination: Url,
     label: String,
     credential: Option<String>,
     account: Option<Connection>,
     client: Client,
+    fallbacks: Option<fallback::Fallbacks>,
 }
 
 impl HttpModel {
@@ -98,22 +101,53 @@ impl HttpModel {
             client = client.https_only(true);
         }
         Ok(Self {
+            connection: id.to_owned(),
             configuration,
             destination,
             label,
             credential,
             account,
             client: client.build()?,
+            fallbacks: None,
         })
     }
 
+    /// Let `models` answer, in order, while this connection is unavailable. A connection that
+    /// fails is passed over for the wait its provider names, or for `cooldown`.
+    pub fn with_fallbacks(mut self, models: Vec<HttpModel>, cooldown: Duration) -> Self {
+        if !models.is_empty() {
+            self.fallbacks = Some(fallback::Fallbacks::new(models, cooldown));
+        }
+        self
+    }
+
+    fn fallback_models(&self) -> &[HttpModel] {
+        self.fallbacks
+            .as_ref()
+            .map_or(&[], fallback::Fallbacks::models)
+    }
+
+    /// A connection that may answer without prices for its model, so a cost limit cannot cover
+    /// its requests. The message names its model and connection.
+    pub fn unpriced(&self) -> Option<String> {
+        std::iter::once(self)
+            .chain(self.fallback_models())
+            .find(|model| model.prices().is_none())
+            .map(|model| {
+                format!(
+                    "model {:?} on connection {:?}",
+                    model.configuration.model, model.connection
+                )
+            })
+    }
+
+    /// True when every connection that may answer is on this machine.
     pub fn is_local(&self) -> bool {
-        loopback(&self.destination)
+        loopback(&self.destination) && self.fallback_models().iter().all(HttpModel::is_local)
     }
 
     pub fn has_tools(&self) -> bool {
-        self.configuration.kind != ProviderKind::OpenaiCompatible
-            || self.configuration.tool_mode.as_deref() == Some("compatible")
+        self.configuration.calls_tools()
     }
 
     pub fn model_name(&self) -> &str {
@@ -171,6 +205,9 @@ impl HttpModel {
         }
         if let Some(account) = self.account.as_ref() {
             hash.update(account.id().as_bytes());
+        }
+        for model in self.fallback_models() {
+            hash.update(model.scope().as_bytes());
         }
         format!("{:x}", hash.finalize())
     }
@@ -239,6 +276,21 @@ impl Model for HttpModel {
     }
 
     async fn generate(
+        &self,
+        inference: Inference<'_>,
+        emit: ModelSink<'_>,
+        cancel: CancellationToken,
+    ) -> Result<ModelReply> {
+        match &self.fallbacks {
+            Some(fallbacks) => fallbacks.generate(self, inference, emit, cancel).await,
+            None => self.answer(inference, emit, cancel).await,
+        }
+    }
+}
+
+impl HttpModel {
+    /// Ask this connection alone, finishing with a schema request when the mode needs one.
+    async fn answer(
         &self,
         inference: Inference<'_>,
         mut emit: ModelSink<'_>,
@@ -316,9 +368,7 @@ impl Model for HttpModel {
         };
         Ok(reply)
     }
-}
 
-impl HttpModel {
     /// Send one request and decode its reply.
     async fn request_once(
         &self,

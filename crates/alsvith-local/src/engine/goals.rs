@@ -32,8 +32,8 @@ impl Engine {
         self.validate_goal_checks(spec).await?;
         self.validate_goal_attachments(&spec.attachments)?;
         ensure!(
-            spec.cost_usd.is_none() || self.model.prices().is_some(),
-            "a goal cost limit requires pricing for the selected model"
+            spec.cost_usd.is_none() || self.model.unpriced().is_none(),
+            "a goal cost limit requires pricing for the selected model and its fallbacks"
         );
         Ok(())
     }

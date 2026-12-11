@@ -335,6 +335,7 @@ impl Run<'_> {
             let ModelReply {
                 completion,
                 mut reasoning_summary,
+                ..
             } = match inference
                 .step(&mut history, &offered.specs, step, &mut allowance.meter)
                 .await?

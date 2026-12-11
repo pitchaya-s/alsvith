@@ -5,8 +5,8 @@ use tokio::time::{Instant, timeout};
 use uuid::Uuid;
 
 use crate::{
-    Event, EventBody, EventSink, Inference, Journal, Model, ModelPurpose, ModelReply, ModelSink,
-    ModelSpend, TokenPrices, Usage,
+    Event, EventBody, EventSink, Fallback, Inference, Journal, Model, ModelPurpose, ModelReply,
+    ModelSink, ModelSpend, TokenPrices, Usage,
 };
 
 use super::{Budget, Run, RunOutcome, commit_event, limits::ExecutionLimits};
@@ -103,11 +103,19 @@ impl Meter {
         }
     }
 
-    fn settle(&mut self, reserved: ModelSpend, usage: Option<&Usage>) -> ModelSpend {
+    /// Charge a finished request. A fallback's reply is charged at the prices of the model
+    /// that answered.
+    fn settle(
+        &mut self,
+        reserved: ModelSpend,
+        usage: Option<&Usage>,
+        fallback: Option<&Fallback>,
+    ) -> ModelSpend {
+        let prices = fallback.map_or(self.prices, |fallback| fallback.prices);
         let spent = usage.map_or(reserved, |usage| ModelSpend {
             input_tokens: usage.input_tokens,
             output_tokens: usage.output_tokens,
-            cost_usd: self.prices.map(|prices| prices.cost(usage)),
+            cost_usd: prices.map(|prices| prices.cost(usage)),
         });
         self.spent = self.spent.combined(spent);
         spent
@@ -210,17 +218,18 @@ impl ModelDispatch<'_> {
             })
             .await;
         drop(guard);
-        let usage = match &outcome {
-            Ok(Ok(reply)) => reply.completion.usage.clone(),
-            _ => None,
+        let (usage, fallback) = match &outcome {
+            Ok(Ok(reply)) => (reply.completion.usage.clone(), reply.fallback.clone()),
+            _ => (None, None),
         };
-        let spent = meter.settle(reserved, usage.as_ref());
+        let spent = meter.settle(reserved, usage.as_ref(), fallback.as_ref());
         self.commit(EventBody::ModelRequestFinished {
             id,
             spent,
             usage,
             elapsed_ms: millis(started.elapsed()),
             first_delta_ms,
+            fallback: fallback.map(Box::new),
         })
         .await?;
         Ok(match outcome {

@@ -208,3 +208,123 @@ fn a_stall_after_output_and_a_rejected_request_fail_without_another_attempt() {
     assert!(retries(&events(&output.stdout)).is_empty());
     assert_eq!(server.join().unwrap(), 1);
 }
+
+/// Name `backup` as the fallback for the fixture's connection.
+fn add_fallback(fixture: &Fixture, backup: &str, extra: &str) {
+    let config = fixture.root.path().join("config.lua");
+    let text = fs::read_to_string(&config).unwrap().replace(
+        "return settings",
+        &format!(
+            r#"
+settings.providers.fixture.fallback = {{ "backup" }}
+settings.providers.backup = {{
+  kind = "openai_compatible", base_url = "{backup}", model = "backup-model",
+  context_window = 16384, tool_mode = "compatible",
+}}
+{extra}
+return settings
+"#
+        ),
+    );
+    fs::write(config, text).unwrap();
+}
+
+fn fallbacks(events: &[Value]) -> Vec<&Value> {
+    events
+        .iter()
+        .filter(|event| event["event"] == "model_request_finished")
+        .map(|event| &event["fallback"])
+        .collect()
+}
+
+#[test]
+fn a_fallback_answers_while_the_selected_connection_is_rate_limited() {
+    let (fixture, primary, release) = endpoint(vec![Step::Status(429, "Retry-After: 120\r\n")]);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let backup = format!("http://{}/v1", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        serve(
+            listener,
+            vec![
+                (
+                    "text/event-stream",
+                    chat_call("files_read", json!({"path": "notes.txt"}), true),
+                ),
+                ("text/event-stream", chat_text("The notes say hello.")),
+            ],
+        )
+    });
+    add_fallback(&fixture, &backup, "");
+    let workspace = fixture.workspace();
+    fs::write(workspace.join("notes.txt"), "hello\n").unwrap();
+    let output = fixture
+        .app()
+        .arg("--workspace")
+        .arg(&workspace)
+        .args(["run", "--json", "What do the notes say?"])
+        .output()
+        .unwrap();
+    drop(release);
+    let journal = events(&successful(output).into_bytes());
+    assert_eq!(answer(&journal), "The notes say hello.");
+    assert!(retries(&journal).is_empty(), "{journal:?}");
+    let answered = fallbacks(&journal);
+    assert_eq!(answered.len(), 2, "{journal:?}");
+    for fallback in answered {
+        assert!(
+            fallback["model"]
+                .as_str()
+                .unwrap()
+                .starts_with("backup/backup-model @ "),
+            "{fallback}"
+        );
+        let reason = fallback["reason"].as_str().unwrap();
+        assert!(reason.starts_with("fixture/fixture-model @ "), "{reason}");
+        assert!(reason.contains("429"), "{reason}");
+    }
+    // The second step passes over the connection that asked for two minutes.
+    assert_eq!(primary.join().unwrap(), 1);
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(
+        requests
+            .iter()
+            .all(|request| request.body["model"] == "backup-model")
+    );
+    assert!(requests[1].body["messages"].to_string().contains("hello"));
+}
+
+#[test]
+fn a_turn_fails_with_every_reason_when_no_connection_answers() {
+    let (fixture, primary, release) = endpoint(vec![Step::Status(503, "")]);
+    let (backup, server, backup_release) = endpoint(vec![Step::Status(401, "")]);
+    add_fallback(
+        &fixture,
+        &backup.endpoint,
+        "settings.agents.general.budgets.model_retries = 0",
+    );
+    let output = turn(&fixture);
+    drop(release);
+    drop(backup_release);
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("no connection answered"), "{stdout}");
+    assert!(stdout.contains("503"), "{stdout}");
+    assert!(stdout.contains("401"), "{stdout}");
+    assert_eq!(primary.join().unwrap(), 1);
+    assert_eq!(server.join().unwrap(), 1);
+}
+
+#[test]
+fn a_rejected_request_is_not_sent_to_a_fallback() {
+    let (fixture, primary, release) = endpoint(vec![Step::Status(400, "")]);
+    let (backup, server, backup_release) =
+        endpoint(vec![Step::Reply("This reply must never be requested.")]);
+    add_fallback(&fixture, &backup.endpoint, "");
+    let output = turn(&fixture);
+    drop(release);
+    drop(backup_release);
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    assert_eq!(primary.join().unwrap(), 1);
+    assert_eq!(server.join().unwrap(), 0);
+}
