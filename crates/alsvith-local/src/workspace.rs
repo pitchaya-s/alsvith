@@ -18,7 +18,7 @@ use std::{
 
 use crate::config::WorkspacePaths;
 use alsvith_core::Rule;
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use sha2::{Digest, Sha256};
 
@@ -396,6 +396,16 @@ impl Workspace {
     }
 
     pub(crate) fn validate_path(&self, path: &Path) -> Result<()> {
+        // Tools take paths relative to the workspace. Name the one the model meant.
+        if let Ok(relative) = path.strip_prefix(&self.root)
+            && path.is_absolute()
+            && !relative.as_os_str().is_empty()
+        {
+            bail!(
+                "use the workspace-relative path {:?} instead of the absolute one",
+                relative.display().to_string()
+            );
+        }
         let normal = normal_path(path)
             .context("path must be in the workspace and within the file policy")?;
         ensure!(

@@ -323,3 +323,54 @@ fn search_and_list_accept_patterns_globs_and_context_within_the_file_policy() {
         assert!(properties[option].is_object(), "{option} is not advertised");
     }
 }
+
+#[test]
+fn an_absolute_path_in_the_workspace_gets_its_relative_form_back() {
+    let folder = tempdir().unwrap();
+    let workspace = folder.path().canonicalize().unwrap();
+    fs::write(workspace.join("notes.md"), "Remember the milk.\n").unwrap();
+    let absolute = workspace.join("notes.md");
+    let (fixture, server) = Fixture::new(vec![
+        chat_call("files_read", json!({"path": absolute}), true),
+        chat_call(
+            "files_edit",
+            json!({"path": absolute, "text": "Changed.\n"}),
+            true,
+        ),
+        chat_text("I will use relative paths."),
+    ]);
+    fixture.config("openai_compatible");
+    let output = fixture
+        .app()
+        .arg("--workspace")
+        .arg(&workspace)
+        .args([
+            "--policy",
+            "full-access",
+            "run",
+            "--json",
+            "Read the notes.",
+        ])
+        .output()
+        .unwrap();
+    let results: Vec<_> = events(&output.stdout)
+        .into_iter()
+        .filter(|event| event["event"] == "tool_finished")
+        .map(|event| event["result"]["content"].clone())
+        .collect();
+    assert_eq!(results.len(), 2, "{results:?}");
+    for content in &results {
+        assert!(
+            content
+                .as_str()
+                .unwrap()
+                .contains(r#"use the workspace-relative path "notes.md""#),
+            "{content}"
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(workspace.join("notes.md")).unwrap(),
+        "Remember the milk.\n"
+    );
+    assert_eq!(server.join().unwrap().len(), 3);
+}
