@@ -1,6 +1,6 @@
 # MCP
 
-Model Context Protocol servers can make additional tools, prompts and resources available to a conversation. Alsvith connects to a local stdio program or a Streamable HTTP endpoint.
+Model Context Protocol servers can make additional tools, prompts and resources available to a conversation. Alsvith connects to a local stdio program or a Streamable HTTP endpoint. Alsvith can also be an MCP server itself, so another agent can hand it a task.
 
 ## Connect a server
 
@@ -40,3 +40,24 @@ alsvth mcp --session SESSION_ID list
 ```
 
 The last command uses the saved conversation's server selections. Tool calls follow the integration policy, including server and tool-specific rules. [MCP permissions](../configuration/policies.md#mcp-and-reusable-approvals) · [MCP commands](../commands/mcp.md)
+
+## Serve Alsvith to another agent
+
+`alsvth mcp serve` runs Alsvith as an MCP server on standard input and output. Another agent or MCP client can then give Alsvith a task, such as a coding agent that delegates work to a model you configured for Alsvith. Register the command with the client as a stdio server, and choose the workspace and profile with the [global options](../commands/index.md#global-options):
+
+```json
+{
+  "mcpServers": {
+    "alsvith": {
+      "command": "alsvth",
+      "args": ["--workspace", "/path/to/project", "--profile", "review", "mcp", "serve"]
+    }
+  }
+}
+```
+
+The server offers one tool, `alsvith`. Its `prompt` argument is the task, and Alsvith works on it with its own model, tools and [approval policy](../configuration/policies.md). The result holds Alsvith's answer, and its structured content adds `session_id`, `request_id` and `status`. Pass `session_id` in a later call to continue that conversation, which also appears in `/sessions`. A call that fails or ends without finishing is marked as an error and says why.
+
+An action that the policy asks you to review appears as a form in the client, if the client supports MCP forms (elicitation). Without them, the turn stops at that action and the result reports it as blocked, so choose a policy that allows what the task needs. When a call carries a progress token, Alsvith sends a progress note at each model step and tool call. Cancelling the call stops the turn at its next safe point. A task can take minutes, so raise the client's time limit for tool calls, such as `tool_timeout_sec` when one Alsvith calls another.
+
+The server uses the `initialize` handshake of the MCP versions from 2025-03-26 to 2025-11-25.

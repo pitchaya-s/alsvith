@@ -1,10 +1,16 @@
-use std::io::{self, Write};
+mod serve;
 
-use alsvith_local::engine::Engine;
+use std::{
+    io::{self, Write},
+    path::PathBuf,
+};
+
+use alsvith_local::engine::Options;
 use anyhow::{Context, Result};
 use clap::Subcommand;
+use uuid::Uuid;
 
-use crate::safe_text;
+use crate::{load_for_delivery, safe_text};
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
@@ -21,11 +27,27 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Serve Alsvith as an MCP server on standard input and output, with one tool that
+    /// takes a task.
+    Serve,
 }
 
-pub(crate) fn inspect(engine: &Engine, command: Command) -> Result<()> {
+pub(crate) async fn run(
+    command: Command,
+    config: PathBuf,
+    data: PathBuf,
+    options: Options,
+    ask_key: bool,
+    session: Option<Uuid>,
+) -> Result<()> {
+    if matches!(command, Command::Serve) {
+        serve::check(ask_key, session)?;
+        return serve::serve(config, data, options).await;
+    }
+    let engine = load_for_delivery(config, data, &options, ask_key, session).await?;
     let mut out = io::stdout().lock();
     match command {
+        Command::Serve => {}
         Command::List { json } => {
             let servers: Vec<_> = engine.mcp_inventory().collect();
             if json {

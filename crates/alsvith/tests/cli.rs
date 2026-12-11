@@ -34,6 +34,8 @@ mod context;
 mod continuing;
 #[path = "cli/guidance.rs"]
 mod guidance;
+#[path = "cli/mcp_server.rs"]
+mod mcp_server;
 #[path = "cli/pictures.rs"]
 mod pictures;
 #[path = "cli/plugins.rs"]

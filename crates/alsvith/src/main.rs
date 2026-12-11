@@ -233,7 +233,7 @@ enum Command {
         #[command(subcommand)]
         command: cli::tools::Command,
     },
-    /// Inspect configured MCP servers and connection status.
+    /// Inspect configured MCP servers, or serve Alsvith to MCP clients.
     Mcp {
         /// Inspect servers using a saved conversation's choices.
         #[arg(long, global = true)]
@@ -655,9 +655,15 @@ async fn dispatch(mut cli: Cli) -> Result<u8> {
             cli::tools::inspect(&engine, command)?;
         }
         Some(Command::Mcp { session, command }) => {
-            let engine =
-                load_for_delivery(config_file, data_dir, &options, cli.ask_key, session).await?;
-            cli::mcp::inspect(&engine, command)?;
+            cli::mcp::run(
+                command,
+                config_file,
+                data_dir,
+                options,
+                cli.ask_key,
+                session,
+            )
+            .await?;
         }
         Some(Command::Skills { command }) => {
             return cli::skills::run(command, config_file, data_dir, &options, cli.ask_key).await;

@@ -25,7 +25,7 @@ Open the interface on a saved conversation with these options. They apply when n
 | Connect an account, validate Lua, or inspect a setting | [Setup and configuration](configuration.md) |
 | Inspect a tool, its input contract, or a proposed call | [Tool commands](tools.md) |
 | Install, browse, or invoke a skill | [Skill commands](skills.md) |
-| Inspect servers and their advertised tools | [MCP commands](mcp.md) |
+| Inspect MCP servers, or serve Alsvith to an MCP client | [MCP commands](mcp.md) |
 | Install, update, or remove a plugin | [Plugin commands](plugins.md) |
 | Save a goal, launch a workflow, or install a schedule | [Automation](automation.md) |
 | Run a session in a separate Git checkout | [Worktrees](worktrees.md) |
