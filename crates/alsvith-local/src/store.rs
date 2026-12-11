@@ -44,6 +44,7 @@ pub mod workflows;
 
 pub(crate) use activity::{ActivityScope, TaskRow};
 pub use branch::BranchNode;
+pub(crate) use delegation::SavedDelegation;
 pub use delegation::{ChildResult, ChildSession};
 pub use edits::{EditState, SavedEdit};
 pub(crate) use events::{EventCursor, PAGE_SIZE as EVENT_PAGE_SIZE};

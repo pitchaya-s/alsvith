@@ -18,6 +18,7 @@ from terminal.composer import composer_journeys
 from terminal.context import compaction_recovery, manual_compaction, provider_overflow
 from terminal.conversation_revisions import conversation_revisions
 from terminal.customization import customization_journeys
+from terminal.delegated_worktrees import recover_child_worktree, writable_child_worktrees
 from terminal.effort import reasoning_effort
 from terminal.edit_restore import history_limits, restored_history
 from terminal.edit_restore_ui import interactive_restore
@@ -219,6 +220,8 @@ def main():
             run_detached_from_terminal(Path(temporary))
             recover_attached_terminal(Path(temporary))
             reviewed_delegation(Path(temporary), server.server_port)
+            writable_child_worktrees(Path(temporary))
+            recover_child_worktree(Path(temporary))
             parallel_sibling_agents(Path(temporary))
             local_child_approvals(Path(temporary))
             supervise_child_approvals(Path(temporary))

@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::{Delivery, RunOutput, load, safe_text};
 
-use super::turn::one_turn;
+use super::turn::{one_turn, validate_output};
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
@@ -57,7 +57,7 @@ pub(crate) struct Delegate {
     /// Reuse this request ID to avoid admitting the same delegation twice.
     #[arg(long)]
     request_id: Option<Uuid>,
-    /// Include an explicitly selected file within the parent's workspace scope.
+    /// Include an explicitly selected file from the child's workspace.
     #[arg(long, value_name = "PATH")]
     attach: Vec<PathBuf>,
     #[command(flatten)]
@@ -73,9 +73,16 @@ pub(crate) async fn run(
 ) -> Result<u8> {
     match command {
         Command::Delegate(delegate) => {
+            validate_output(delegate.output)?;
             let parent = load(config, data, options, ask_key).await?;
+            let request = delegate.request_id.unwrap_or_else(Uuid::new_v4);
             let agent = parent
-                .delegated(delegate.parent, &delegate.child_profile)
+                .delegate_session(
+                    delegate.parent,
+                    &delegate.child_profile,
+                    request,
+                    delegate.resume,
+                )
                 .await?;
             one_turn(
                 agent,
@@ -86,7 +93,7 @@ pub(crate) async fn run(
                 Delivery {
                     output: delegate.output,
                     resume: delegate.resume,
-                    request_id: delegate.request_id,
+                    request_id: Some(request),
                     enqueue: false,
                     background: false,
                     attach: delegate.attach,
@@ -105,13 +112,22 @@ pub(crate) async fn run(
                     writeln!(out, "No child sessions for this parent.")?;
                 }
                 for session in sessions {
-                    writeln!(
+                    write!(
                         out,
                         "{} · {} · {}",
                         session.session_id,
                         safe_text(&session.profile),
                         session.status.as_str(),
                     )?;
+                    if let Some(checkout) = session.worktree {
+                        write!(
+                            out,
+                            " · {} · {}",
+                            checkout.name,
+                            safe_text(&checkout.path.display().to_string())
+                        )?;
+                    }
+                    writeln!(out)?;
                 }
             }
             Ok(0)

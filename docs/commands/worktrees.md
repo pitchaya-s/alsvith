@@ -19,3 +19,5 @@ Alsvith places named checkouts in the selected data directory and creates a Git 
 All three commands support `--json`. The terminal and `run` select the checkout by name, and `--continue` and `run --resume` use the saved conversation's workspace scope. Keep the checkout when you want to return to its conversations.
 
 Alsvith checks out committed files with Git hooks and filters disabled. Set up dependencies and generated files in each checkout as needed. Removal requires a checkout free of local changes, untracked files, and ignored files. Close sessions launched with its name before removing it.
+
+Children launched with `delegation.isolation = "worktree"` also appear in this list. Review or commit their changes in the worktree before removing it. [Editable child checkouts](../configuration/agents.md#give-children-editable-checkouts)

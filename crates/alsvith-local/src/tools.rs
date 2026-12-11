@@ -14,6 +14,7 @@ mod web;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    path::Path,
     sync::Arc,
 };
 
@@ -331,6 +332,17 @@ impl Toolbox {
 
     pub(crate) fn workspace(&self) -> Option<&Workspace> {
         self.workspace.as_ref()
+    }
+
+    pub(crate) fn use_worktree(&mut self, path: &Path) -> Result<String> {
+        let workspace = self
+            .workspace
+            .as_ref()
+            .context("select a Git workspace for editable delegation")?
+            .in_worktree(path)?;
+        let identity = workspace.identity()?;
+        self.workspace = Some(workspace);
+        Ok(identity)
     }
 
     pub(crate) fn restrict_approvals(&mut self, admitted: &Policy) -> Result<()> {

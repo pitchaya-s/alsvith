@@ -65,6 +65,14 @@ Configure `agents.NAME.delegation.profiles` to select permitted child profiles a
 
 Use `alsvth agents delegate PARENT PROFILE "Task"` to launch a child directly. Use `/tasks` to inspect child activity, or `alsvth agents activity PARENT --json` and `alsvth agents result PARENT CHILD --json` to read it from scripts. [Delegation commands](../commands/conversations.md#alsvth-agents)
 
+## Give children editable checkouts
+
+Delegation defaults to `isolation = "read_only"`. Set `isolation = "worktree"` under the parent's `delegation` configuration to give each permitted child its own Git checkout. Select a shared workspace in a Git repository with a commit. The checkout starts from the parent's committed `HEAD`. Commit changes you want the child to see before delegating.
+
+Review the checkout name, path and starting commit in each `agents_delegate` proposal. Alsvith creates the checkout after approval. The parent and child must both permit each managed edit tool and path. Approve individual changes when requested by the effective policy. Use a separate operator session in the worktree to run tests or commit the child's edits.
+
+The checkout and branch remain available after the task. Find them with `alsvth agents list PARENT` or `alsvth worktrees list`. Use `alsvth agents delegate PARENT PROFILE "Follow up" --resume CHILD` to continue in the same checkout. The follow-up also uses the tool and policy limits saved with the child's initial task. [Named worktrees](../commands/worktrees.md)
+
 ## Delegation options
 
 | Key under `agents.NAME.delegation` | Value and effect |
@@ -72,6 +80,7 @@ Use `alsvth agents delegate PARENT PROFILE "Task"` to launch a child directly. U
 | `profiles` | List of 1–16 permitted child profile names. |
 | `max_children` | Total child sessions per parent turn, 1–4, default 1. |
 | `max_parallel_children` | Simultaneous child sessions, default `max_children`. |
+| `isolation` | `read_only` uses the parent checkout. `worktree` creates a new checkout for each child and permits managed edits according to policy. |
 | `child_budget.steps` | Child model steps, default 4. |
 | `child_budget.tool_calls` | Child tool calls, default 4. |
 | `child_budget.wall_seconds` | Child time allowance, default 45 seconds. |

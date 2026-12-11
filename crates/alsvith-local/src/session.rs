@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use alsvith_core::{
-    Image, MAX_IMAGE_FILE_BYTES, Planning, ReasoningEffort, RunOutcome, is_workspace_relative,
-    validate_prompt,
+    Budget, Image, MAX_IMAGE_FILE_BYTES, Planning, ReasoningEffort, RunOutcome,
+    is_workspace_relative, validate_prompt,
 };
 
 use crate::{config::Policy, tools::AdmittedTools};
@@ -194,6 +194,18 @@ pub struct DelegationOrigin {
     pub parent_profile: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call: Option<DelegatedCall>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<DelegatedWorktree>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<Budget>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DelegatedWorktree {
+    pub name: String,
+    pub path: PathBuf,
+    pub base_commit: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

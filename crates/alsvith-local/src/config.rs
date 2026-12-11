@@ -49,7 +49,7 @@ pub use actions::{
 pub use agent::{Agent, MemoryPolicy};
 pub use checks::{CheckCommand, CheckTrigger, Checks, FinishCheck, ToolCheck, TurnCheck};
 pub use context::{ContextPolicy, ContextSource};
-pub use delegation::DelegationPolicy;
+pub use delegation::{DelegationIsolation, DelegationPolicy};
 pub use diff::SettingChange;
 pub use extensions::{ExtensionEdit, ExtensionSection, ProfileExtensions, SessionExtensions};
 pub use keymaps::{Edit, KeyBinding, Keys, PickerContext, Submap, SubmapMode};

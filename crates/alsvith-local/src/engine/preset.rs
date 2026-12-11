@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use alsvith_core::ReasoningEffort;
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use uuid::Uuid;
 
 use crate::{
     config::LoadedConfig,
     mcp::ServerSelection,
-    store::{SessionPreset, SessionTarget, Store},
+    store::{SavedDelegation, SessionPreset, SessionTarget, Store},
 };
 
 use super::{Engine, Options, WorkspaceSelection};
@@ -111,6 +111,14 @@ impl Engine {
         session: Uuid,
         use_preset: bool,
     ) -> Result<Self> {
+        if let Some(child) = store
+            .saved_delegation(session)
+            .await?
+            .filter(|child| child.origin.worktree.is_some())
+        {
+            return Self::load_delegation(config, store, options, ephemeral, None, session, child)
+                .await;
+        }
         let mut options = options.clone();
         if let Some(preset) = store.session_preset(session).await? {
             if let Some(target) = &preset.target {
@@ -133,6 +141,23 @@ impl Engine {
         session: Uuid,
     ) -> Result<Self> {
         config.scope.validate()?;
+        if let Some(child) = self
+            .store
+            .saved_delegation(session)
+            .await?
+            .filter(|child| child.origin.worktree.is_some())
+        {
+            return Self::load_delegation(
+                config,
+                self.store.clone(),
+                options,
+                None,
+                Some(self),
+                session,
+                child,
+            )
+            .await;
+        }
         let mut engine = Self::build(config, self.store.clone(), options, None, Some(self))
             .await?
             .verify_session_scope(session)
@@ -141,7 +166,33 @@ impl Engine {
         Ok(engine)
     }
 
-    async fn verify_session_scope(self, session: Uuid) -> Result<Self> {
+    async fn load_delegation(
+        config: Arc<LoadedConfig>,
+        store: Store,
+        options: &Options,
+        ephemeral: Option<String>,
+        reusable: Option<&Self>,
+        session: Uuid,
+        child: SavedDelegation,
+    ) -> Result<Self> {
+        let parent = child.origin.parent_session;
+        let preset = store
+            .session_preset(parent)
+            .await?
+            .context("the original parent session has no saved settings")?;
+        let mut options = options.clone();
+        options.profile = Some(preset.profile.clone());
+        options.use_session_defaults(&preset);
+        if let Some(target) = &preset.target {
+            options.use_session_target(target);
+        }
+        Self::build(config, store, &options, ephemeral, reusable)
+            .await?
+            .restore_delegation(session, child, false)
+            .await
+    }
+
+    pub(super) async fn verify_session_scope(self, session: Uuid) -> Result<Self> {
         ensure!(
             self.matches_session_scope(session).await?,
             "session destination or workspace differs. Use the original connection and workspace"

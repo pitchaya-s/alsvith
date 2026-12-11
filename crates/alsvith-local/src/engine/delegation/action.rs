@@ -9,9 +9,11 @@ use async_trait::async_trait;
 use uuid::Uuid;
 
 use crate::{
-    engine::{Engine, Invocation, RunSignals},
+    engine::{Invocation, RunSignals},
     store::JournalReviewer,
 };
+
+use super::PreparedDelegation;
 
 pub(super) struct ChildSlots {
     used: AtomicU32,
@@ -40,7 +42,7 @@ impl ChildSlots {
 }
 
 pub(super) struct DelegateAction {
-    child: Engine,
+    prepared: PreparedDelegation,
     session: Uuid,
     task: String,
     plan: Plan,
@@ -49,14 +51,14 @@ pub(super) struct DelegateAction {
 
 impl DelegateAction {
     pub(super) fn new(
-        child: Engine,
+        prepared: PreparedDelegation,
         session: Uuid,
         task: String,
         plan: Plan,
         children: Arc<ChildSlots>,
     ) -> Self {
         Self {
-            child,
+            prepared,
             session,
             task,
             plan,
@@ -75,12 +77,19 @@ impl Action for DelegateAction {
         if !self.children.claim() {
             return ActionResult::Rejected("this turn has used its child allotment".into());
         }
+        if cancel.is_cancelled() {
+            return ActionResult::Rejected("the parent turn was cancelled".into());
+        }
         let DelegateAction {
-            child,
+            prepared,
             session,
             task,
             ..
         } = *self;
+        let child = match prepared.start().await {
+            Ok(child) => child,
+            Err(error) => return ActionResult::Uncertain(format!("child {session}: {error:#}")),
+        };
         let signals = RunSignals {
             reviewer: Arc::new(JournalReviewer::new(child.store.clone(), session, |_| {})),
             emit: Arc::new(|_| {}),
@@ -105,8 +114,8 @@ impl Action for DelegateAction {
         match receipt.status {
             RequestStatus::Completed => match child.store.completed_child_response(receipt).await {
                 Ok(answer) => ActionResult::Completed {
+                    source: answer.source(),
                     content: answer.text,
-                    source: format!("session {session}"),
                 },
                 Err(error) => ActionResult::Uncertain(format!("read child {session}: {error:#}")),
             },

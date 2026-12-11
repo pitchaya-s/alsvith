@@ -123,7 +123,7 @@ fn picture(path: &Path) -> Result<Picture> {
     Picture::from_file(name, &data).with_context(|| format!("{shown} cannot be sent"))
 }
 
-fn validate_output(output: RunOutput) -> Result<()> {
+pub(super) fn validate_output(output: RunOutput) -> Result<()> {
     ensure!(
         !output.review || (io::stdin().is_terminal() && io::stderr().is_terminal()),
         "--review requires an attached terminal"

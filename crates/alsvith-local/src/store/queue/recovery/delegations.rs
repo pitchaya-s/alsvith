@@ -85,8 +85,8 @@ fn observe_child(
         RequestStatus::Completed => {
             let answer = read_completed_child_response(db, &receipt)?;
             Some(ActionResult::Completed {
+                source: answer.source(),
                 content: answer.text,
-                source: format!("session {child}"),
             })
         }
         RequestStatus::Failed | RequestStatus::Cancelled | RequestStatus::Blocked => {

@@ -16,7 +16,23 @@ pub struct DelegationPolicy {
     pub max_children: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_parallel_children: Option<NonZeroU32>,
+    #[serde(skip_serializing_if = "DelegationIsolation::is_read_only")]
+    pub isolation: DelegationIsolation,
     pub child_budget: ChildBudget,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DelegationIsolation {
+    #[default]
+    ReadOnly,
+    Worktree,
+}
+
+impl DelegationIsolation {
+    fn is_read_only(&self) -> bool {
+        *self == Self::ReadOnly
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -68,6 +84,7 @@ impl Default for DelegationPolicy {
             profiles: BTreeSet::new(),
             max_children: 1,
             max_parallel_children: None,
+            isolation: DelegationIsolation::default(),
             child_budget: ChildBudget::default(),
         }
     }

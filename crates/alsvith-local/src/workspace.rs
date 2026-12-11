@@ -43,6 +43,17 @@ pub struct Workspace {
 
 impl Workspace {
     pub fn open(path: &Path, excludes: &[String]) -> Result<Self> {
+        let mut builder = GlobSetBuilder::new();
+        for pattern in excludes {
+            builder.add(
+                Glob::new(pattern)
+                    .with_context(|| format!("invalid workspace exclusion {pattern:?}"))?,
+            );
+        }
+        Self::open_with_exclusions(path, builder.build()?)
+    }
+
+    fn open_with_exclusions(path: &Path, excluded: GlobSet) -> Result<Self> {
         let root = path
             .canonicalize()
             .with_context(|| format!("open workspace {}", path.display()))?;
@@ -51,13 +62,6 @@ impl Workspace {
             "filesystem roots cannot be selected as workspaces"
         );
         ensure!(root.to_str().is_some(), "workspace path is not UTF-8");
-        let mut builder = GlobSetBuilder::new();
-        for pattern in excludes {
-            builder.add(
-                Glob::new(pattern)
-                    .with_context(|| format!("invalid workspace exclusion {pattern:?}"))?,
-            );
-        }
         #[cfg(unix)]
         let root_fd = Arc::new(open_directory_path(&root)?);
         #[cfg(not(unix))]
@@ -67,12 +71,21 @@ impl Workspace {
         Ok(Self {
             root,
             root_fd,
-            excluded: builder.build()?,
+            excluded,
             respect_gitignore: true,
             protected: Arc::new(Vec::new()),
             permissions: Arc::new(Permissions::default()),
             admitted_project: None,
         })
+    }
+
+    pub(crate) fn in_worktree(&self, path: &Path) -> Result<Self> {
+        let mut workspace = Self::open_with_exclusions(path, self.excluded.clone())?;
+        ensure!(workspace.root == path, "the worktree directory changed");
+        workspace.respect_gitignore = self.respect_gitignore;
+        workspace.permissions.clone_from(&self.permissions);
+        workspace.protected.clone_from(&self.protected);
+        Ok(workspace)
     }
 
     pub fn root(&self) -> &Path {

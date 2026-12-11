@@ -84,6 +84,33 @@ impl Worktrees {
         validate_name(name)?;
         let _lock = self.lock_operations().await?;
         let worktree = self.create_or_open(name, None).await?;
+        self.lease_session(worktree)
+    }
+
+    pub(crate) async fn create_session(&self, name: &str, commit: &str) -> Result<WorktreeSession> {
+        validate_name(name)?;
+        let _lock = self.lock_operations().await?;
+        ensure!(
+            repository_path(&self.root, "--git-common-dir").await? == self.common,
+            "the source Git repository changed"
+        );
+        let worktree = self.create_or_open(name, Some(commit)).await?;
+        self.lease_session(worktree)
+    }
+
+    pub(crate) async fn existing_session(&self, name: &str) -> Result<WorktreeSession> {
+        validate_name(name)?;
+        let _lock = self.lock_operations().await?;
+        let worktree = self
+            .find(name)
+            .await?
+            .with_context(|| format!("the child worktree {name:?} is missing"))?;
+        self.ensure_checkout(&worktree).await?;
+        self.lease_session(worktree)
+    }
+
+    fn lease_session(&self, worktree: Worktree) -> Result<WorktreeSession> {
+        let name = &worktree.name;
         let workspace = self.workspace_in(&worktree.path)?;
         let lease = self.lease(name)?;
         lease
@@ -93,6 +120,11 @@ impl Worktrees {
             workspace,
             _lease: lease,
         })
+    }
+
+    pub(crate) fn planned_workspace(&self, name: &str) -> Result<PathBuf> {
+        validate_name(name)?;
+        Ok(self.directory.join(name).join(&self.selected_subdirectory))
     }
 
     pub async fn remove(&self, name: &str) -> Result<Worktree> {
@@ -186,6 +218,37 @@ impl Worktrees {
         } else {
             base.unwrap_or("HEAD")
         };
+        let commit = self.starting_commit(start).await?;
+        let mut arguments = vec![
+            "worktree",
+            "add",
+            "--quiet",
+            "--no-checkout",
+            "--no-guess-remote",
+        ];
+        if !exists {
+            arguments.extend(["--no-track", "-b", &branch]);
+        }
+        let target = if exists { branch.as_str() } else { &commit };
+        let arguments = arguments.into_iter().map(OsStr::new).chain([
+            "--".as_ref(),
+            path.as_os_str(),
+            target.as_ref(),
+        ]);
+        private_file(&pending)?;
+        git(&self.root, arguments)
+            .await?
+            .success()
+            .context("create the Git worktree")?;
+        let worktree = self
+            .find(name)
+            .await?
+            .context("Git did not register the new worktree")?;
+        self.finish_checkout(&worktree, &pending).await?;
+        Ok(worktree)
+    }
+
+    pub(crate) async fn starting_commit(&self, start: &str) -> Result<String> {
         ensure!(
             !start.is_empty() && start.len() <= 1024 && !start.chars().any(char::is_control),
             "invalid Git starting point"
@@ -222,33 +285,7 @@ impl Worktrees {
                 "the selected workspace folder must exist in the starting commit"
             );
         }
-        let mut arguments = vec![
-            "worktree",
-            "add",
-            "--quiet",
-            "--no-checkout",
-            "--no-guess-remote",
-        ];
-        if !exists {
-            arguments.extend(["--no-track", "-b", &branch]);
-        }
-        let target = if exists { branch.as_str() } else { commit };
-        let arguments = arguments.into_iter().map(OsStr::new).chain([
-            "--".as_ref(),
-            path.as_os_str(),
-            target.as_ref(),
-        ]);
-        private_file(&pending)?;
-        git(&self.root, arguments)
-            .await?
-            .success()
-            .context("create the Git worktree")?;
-        let worktree = self
-            .find(name)
-            .await?
-            .context("Git did not register the new worktree")?;
-        self.finish_checkout(&worktree, &pending).await?;
-        Ok(worktree)
+        Ok(commit.to_owned())
     }
 
     async fn finish_checkout(&self, worktree: &Worktree, pending: &Path) -> Result<()> {

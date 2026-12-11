@@ -14,6 +14,7 @@ mod workflows;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fs::File,
     path::PathBuf,
     sync::Arc,
 };
@@ -39,7 +40,7 @@ use crate::{
         CallAccess, DELEGATE_TOOL, FileAccess, ToolBlock, ToolInfo, Toolbox, load_workspace,
         sandbox_available, workspace_supported,
     },
-    workspace::{SourceMatches, Workspace},
+    workspace::{SourceMatches, Workspace, WorktreeSession},
 };
 
 use self::context::ContextPlan;
@@ -109,6 +110,8 @@ pub struct Engine {
     toolbox: Toolbox,
     scope: String,
     delegation: Option<DelegationOrigin>,
+    _delegated_checkout: Option<Arc<WorktreeSession>>,
+    _delegation_launch: Option<Arc<File>>,
     context_window: usize,
 }
 
@@ -409,6 +412,8 @@ impl Engine {
             toolbox,
             scope,
             delegation: None,
+            _delegated_checkout: None,
+            _delegation_launch: None,
             context_window,
             workspace_shared,
             process_available,

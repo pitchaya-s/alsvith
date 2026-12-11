@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::{
-    config::{Agent, DelegationPolicy, Policy, Profile},
+    config::{Agent, DelegationIsolation, DelegationPolicy, Policy, Profile},
     engine::Engine,
     tools::{DELEGATE_TOOL, Toolbox, tool_selected},
 };
@@ -86,9 +86,10 @@ pub(in crate::engine) fn specification(parent: &Engine, policy: &DelegationPolic
         .iter()
         .filter(|name| parent.child_uses_recipient(name))
         .collect();
-    let mut description = String::from(
-        "Ask a named read-only agent to work on a separate task. Include the information the child needs in the task.",
-    );
+    let mut description = match policy.isolation {
+        DelegationIsolation::ReadOnly => "Ask a named read-only agent to work on a separate task. Include the information the child needs in the task.",
+        DelegationIsolation::Worktree => "Ask a named agent to work in a separate Git worktree at the parent's committed HEAD. Include the information the child needs in the task. Child edits stay in that worktree.",
+    }.to_owned();
     let parallel = policy.parallel_limit();
     if parallel > 1 {
         write!(description, " Submit separate calls together for up to {parallel} independent tasks. Submit dependent tasks after receiving the results.").expect("writing to a string cannot fail");
@@ -217,8 +218,9 @@ impl Tools for DelegatingTools<'_> {
             self.children.remaining() > 0,
             "this turn has used its child allotment"
         );
-        // A child works through its own tools, so its edits are counted here.
-        self.toolbox.mark_changed();
+        if self.policy.isolation == DelegationIsolation::ReadOnly {
+            self.toolbox.mark_changed();
+        }
         let requested: ChildTask = serde_json::from_value(call.arguments.clone())?;
         ensure!(
             self.policy.profiles.contains(&requested.profile)
@@ -229,10 +231,17 @@ impl Tools for DelegatingTools<'_> {
             !requested.task.trim().is_empty() && requested.task.len() <= 16 * 1024,
             "child task must contain 1 to 16384 bytes of text"
         );
-        let mut child = self
+        let session = Uuid::new_v4();
+        let mut prepared = self
             .parent
-            .delegated(self.session, &requested.profile)
+            .prepare_child(
+                self.session,
+                &requested.profile,
+                session,
+                self.policy.isolation,
+            )
             .await?;
+        let child = &mut prepared.child;
         // Bind the initial child request to its approved proposal. The child's
         // conversation scope still allows the operator to inspect and follow up.
         child
@@ -249,16 +258,15 @@ impl Tools for DelegatingTools<'_> {
             limits.cost_usd.is_none() || child.model.prices().is_some(),
             "the child's cost budget requires pricing for its model"
         );
-        let reads = child
+        let names = child
             .tool_catalog(false)
             .into_iter()
             .map(|tool| tool.specification.name)
             .collect::<Vec<_>>()
             .join(", ");
-        let reads = if reads.is_empty() { "None" } else { &reads };
-        let session = Uuid::new_v4();
+        let names = if names.is_empty() { "None" } else { &names };
         let mut preview = format!(
-            "Child profile {}\nModel {}\nAvailable tools {reads}\n{} steps · {} tool calls · {} seconds · {} output tokens per response",
+            "Child profile {}\nModel {}\nAvailable tools {names}\n{} steps · {} tool calls · {} seconds · {} output tokens per response",
             child.profile,
             child.model.label(),
             limits.steps,
@@ -272,6 +280,15 @@ impl Tools for DelegatingTools<'_> {
         if let Some(cost) = limits.cost_usd {
             write!(preview, "\n${cost} estimated cost limit")?;
         }
+        if let Some((_, checkout)) = &prepared.checkout {
+            write!(
+                preview,
+                "\nWorktree {}\nPath {}\nStarting commit {}",
+                checkout.name,
+                checkout.path.display(),
+                checkout.base_commit
+            )?;
+        }
         write!(preview, "\n\n{}", requested.task)?;
         let plan = Plan {
             effect: Effect::AgentDelegation,
@@ -279,7 +296,7 @@ impl Tools for DelegatingTools<'_> {
             preview,
         };
         Ok(PreparedTool::Action(Box::new(DelegateAction::new(
-            child,
+            prepared,
             session,
             requested.task,
             plan,
