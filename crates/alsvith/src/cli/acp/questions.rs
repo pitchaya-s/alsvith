@@ -11,7 +11,18 @@ use alsvith_core::question::{
 
 use crate::safe_text;
 
+/// What a form of questions tells the user.
+pub(crate) const MESSAGE: &str =
+    "Answer the project questions to continue. Your replies are shared with the model.";
+
 pub(super) fn request(session: SessionId, question: &QuestionRequest) -> CreateElicitationRequest {
+    let scope = ElicitationSessionScope::new(session)
+        .tool_call_id(ToolCallId::new(question.id.to_string()));
+    CreateElicitationRequest::new(ElicitationFormMode::new(scope, schema(question)), MESSAGE)
+}
+
+/// The form for the questions, as the restricted JSON Schema that ACP and MCP forms share.
+pub(crate) fn schema(question: &QuestionRequest) -> ElicitationSchema {
     let mut schema = ElicitationSchema::new();
     for question in &question.form.questions {
         let prompt = safe_text(&question.prompt);
@@ -37,12 +48,7 @@ pub(super) fn request(session: SessionId, question: &QuestionRequest) -> CreateE
             );
         }
     }
-    let scope = ElicitationSessionScope::new(session)
-        .tool_call_id(ToolCallId::new(question.id.to_string()));
-    CreateElicitationRequest::new(
-        ElicitationFormMode::new(scope, schema),
-        "Answer the project questions to continue. Your replies are shared with the model.",
-    )
+    schema
 }
 
 fn choices(question: &Question) -> Vec<EnumOption> {
@@ -72,7 +78,7 @@ fn custom_field(question: &Question) -> Option<String> {
         .then(|| format!("{}.custom", question.id))
 }
 
-pub(super) fn reply(form: &QuestionForm, action: ElicitationAction) -> Option<QuestionReply> {
+pub(crate) fn reply(form: &QuestionForm, action: ElicitationAction) -> Option<QuestionReply> {
     let mut content = match action {
         ElicitationAction::Accept(accepted) => accepted.content?,
         ElicitationAction::Decline | ElicitationAction::Cancel => {

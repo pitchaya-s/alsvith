@@ -14,7 +14,11 @@ use std::{
     time::Duration,
 };
 
-use alsvith_core::{Decision, Event, EventBody, Review, Reviewer};
+use agent_client_protocol::schema::ElicitationAction;
+use alsvith_core::{
+    Decision, Event, EventBody, Review, Reviewer,
+    question::{QuestionRequest, QuestionResponse},
+};
 use alsvith_local::{
     engine::{Invocation, Options, RunSignals},
     session::RequestStatus,
@@ -30,7 +34,10 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::{cli::build::VERSION, load_for_delivery, review_text, safe_text};
+use crate::{
+    cli::{acp::questions, build::VERSION},
+    load_for_delivery, review_text, safe_text,
+};
 
 /// Protocol versions with the `initialize` handshake, newest first.
 const VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
@@ -413,7 +420,8 @@ fn progress_message(body: &EventBody) -> Option<String> {
     }
 }
 
-/// Asks the client's user to allow an action with a form, when the client can show one.
+/// Asks the client's user to allow an action or answer the model's questions with a form,
+/// when the client can show one.
 struct ClientReview {
     enabled: bool,
     server: Arc<Server>,
@@ -451,6 +459,26 @@ impl Reviewer for ClientReview {
             (Some("accept" | "decline" | "cancel"), _) => Decision::Decline,
             _ => Decision::Unavailable,
         }
+    }
+
+    fn accepts_questions(&self) -> bool {
+        self.enabled
+    }
+
+    async fn ask_question(&self, question: &QuestionRequest) -> QuestionResponse {
+        if !self.enabled {
+            return QuestionResponse::Unavailable;
+        }
+        let Ok(schema) = serde_json::to_value(questions::schema(question)) else {
+            return QuestionResponse::Unavailable;
+        };
+        let params = json!({"message": questions::MESSAGE, "requestedSchema": schema});
+        self.server
+            .ask("elicitation/create", params)
+            .await
+            .and_then(|result| serde_json::from_value::<ElicitationAction>(result).ok())
+            .and_then(|action| questions::reply(&question.form, action))
+            .map_or(QuestionResponse::Unavailable, QuestionResponse::Reply)
     }
 }
 

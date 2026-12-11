@@ -342,3 +342,41 @@ fn alsvith_reaches_its_own_server_after_probing_for_a_newer_protocol() {
     assert_eq!(shown["exposed_tools"], json!(["mcp__inner__alsvith"]));
     assert!(provider.join().unwrap().is_empty());
 }
+
+#[test]
+fn an_mcp_client_answers_the_models_questions_in_a_form() {
+    let (fixture, provider) = Fixture::new(vec![
+        chat_call(
+            "user_ask",
+            json!({"questions":[
+                {"id":"format", "prompt":"Choose a format.", "mode":"single", "choices":[
+                    {"id":"outline", "label":"Outline"}, {"id":"prose", "label":"Prose"}
+                ]}
+            ]}),
+            true,
+        ),
+        chat_text("An outline it is."),
+    ]);
+    fixture.config("openai_compatible");
+    let workspace = fixture.workspace();
+    let mut client = Client::start(&fixture, &workspace);
+    client.initialize(json!({"elicitation":{}}));
+    client.request(
+        2,
+        "tools/call",
+        json!({"name":"alsvith","arguments":{"prompt":"Ask me about the format."}}),
+    );
+    let (form, _) = client.wait_for(|message| message["method"] == "elicitation/create");
+    let schema = &form["params"]["requestedSchema"];
+    assert_eq!(schema["required"], json!(["format"]));
+    assert_eq!(schema["properties"]["format"]["oneOf"][1]["const"], "prose");
+    client.send(json!({"jsonrpc":"2.0","id":form["id"],
+        "result":{"action":"accept","content":{"format":"outline"}}}));
+    let (done, _) = client.response(2);
+    assert_eq!(done["result"]["content"][0]["text"], "An outline it is.");
+    client.finish();
+
+    let requests = provider.join().unwrap();
+    let answered = requests[1].body["messages"].to_string();
+    assert!(answered.contains("outline"), "{answered}");
+}

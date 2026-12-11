@@ -1,6 +1,6 @@
 mod commands;
 mod options;
-mod questions;
+pub(crate) mod questions;
 mod sessions;
 mod turn;
 
