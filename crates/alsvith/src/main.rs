@@ -136,6 +136,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Serve the Agent Client Protocol on standard input and output.
+    Acp,
     /// Submit one turn from a prompt or stdin.
     Run(RunArgs),
     /// Invoke a configured named command.
@@ -420,6 +422,12 @@ async fn dispatch(cli: Cli) -> Result<u8> {
             "use `alsvth run` when piping input or output"
         );
     }
+    if matches!(&cli.command, Some(Command::Acp)) {
+        ensure!(
+            !cli.ask_key && !cli.no_workspace,
+            "ACP uses configured credentials and the editor's workspace"
+        );
+    }
     let _worktree = if let Some(name) = cli.worktree {
         ensure!(
             !matches!(&cli.command, Some(Command::Worktrees { .. })),
@@ -433,6 +441,7 @@ async fn dispatch(cli: Cli) -> Result<u8> {
         None
     };
     match cli.command {
+        Some(Command::Acp) => cli::acp::serve(config_file, data_dir, options).await?,
         Some(Command::Setup) => setup::run(&config_file, &data_dir).await?,
         Some(Command::Auth { command }) => auth::run(&config_file, &data_dir, command).await?,
         Some(Command::Doctor) => {

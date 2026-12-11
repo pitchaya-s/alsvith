@@ -1,0 +1,468 @@
+mod turn;
+
+use std::{
+    collections::BTreeMap,
+    io,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+use agent_client_protocol::schema::{
+    AgentCapabilities, CancelNotification, CloseSessionRequest, CloseSessionResponse,
+    Implementation, InitializeRequest, InitializeResponse, LoadSessionRequest, LoadSessionResponse,
+    McpServer, NewSessionRequest, NewSessionResponse, PromptCapabilities, PromptRequest,
+    ProtocolVersion, SessionCapabilities, SessionCloseCapabilities, SessionId,
+};
+use agent_client_protocol::{
+    Agent, Client, ConnectionTo, Error, ErrorCode, Lines, Result as AcpResult,
+};
+use alsvith_local::{
+    config::LoadedConfig,
+    engine::{Engine, Options, WorkspaceSelection},
+    store::Store,
+};
+use anyhow::Result;
+use futures_util::{SinkExt, StreamExt, stream};
+use tokio::sync::Semaphore;
+use tokio_util::{
+    codec::{FramedRead, FramedWrite, LinesCodec},
+    sync::CancellationToken,
+    task::TaskTracker,
+};
+use uuid::Uuid;
+
+use super::text::safe_text;
+type Connection = ConnectionTo<Client>;
+
+const MAX_SESSIONS: usize = 32;
+const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_PENDING_REVIEWS: usize = 128;
+
+pub(crate) async fn serve(config: PathBuf, data: PathBuf, options: Options) -> Result<()> {
+    let state = Arc::new(State {
+        config: Arc::new(LoadedConfig::load(config)?),
+        store: Store::open(&data)?,
+        options,
+        initialized: AtomicBool::new(false),
+        sessions: Mutex::default(),
+        shutdown: CancellationToken::new(),
+        reviews: Arc::new(Semaphore::new(MAX_PENDING_REVIEWS)),
+        tasks: TaskTracker::new(),
+    });
+    let input = FramedRead::new(
+        tokio::io::stdin(),
+        LinesCodec::new_with_max_length(MAX_LINE_BYTES),
+    );
+    // Stop the engine before the protocol driver fails any unanswered permission request.
+    let incoming = stream::unfold(
+        (input, state.shutdown.clone()),
+        |(mut input, stop)| async move {
+            let line = input.next().await;
+            if !matches!(line, Some(Ok(_))) {
+                stop.cancel();
+            }
+            line.map(|line| (line.map_err(io::Error::other), (input, stop)))
+        },
+    );
+    let output_stop = state.shutdown.clone();
+    let outgoing = SinkExt::<String>::sink_map_err(
+        FramedWrite::new(tokio::io::stdout(), LinesCodec::new()),
+        move |error| {
+            output_stop.cancel();
+            io::Error::other(error)
+        },
+    );
+    let disconnected = state.shutdown.clone();
+    let result = Agent
+        .builder()
+        .name("alsvith")
+        .on_receive_request(
+            {
+                let state = state.clone();
+                async move |_: InitializeRequest, responder, _| {
+                    responder.respond_with_result(state.initialize())
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let state = state.clone();
+                async move |request: NewSessionRequest, responder, _| {
+                    let id = Uuid::new_v4();
+                    if let Err(error) = state.reserve(id) {
+                        return responder.respond_with_error(error);
+                    }
+                    let state = state.clone();
+                    state.tasks.clone().spawn(async move {
+                        let loaded = state.open(&request.cwd, request.mcp_servers, None).await;
+                        let result = state
+                            .finish_open(id, loaded)
+                            .map(|()| NewSessionResponse::new(id.to_string()));
+                        let _ = responder.respond_with_result(result);
+                    });
+                    Ok(())
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let state = state.clone();
+                async move |request: LoadSessionRequest, responder, connection: Connection| {
+                    let id = match session_id(&request.session_id).and_then(|id| {
+                        state.reserve(id)?;
+                        Ok(id)
+                    }) {
+                        Ok(id) => id,
+                        Err(error) => return responder.respond_with_error(error),
+                    };
+                    let state = state.clone();
+                    state.tasks.clone().spawn(async move {
+                        let loaded = state.load(request, id, connection).await;
+                        let result = state
+                            .finish_open(id, loaded)
+                            .map(|()| LoadSessionResponse::new());
+                        let _ = responder.respond_with_result(result);
+                    });
+                    Ok(())
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let state = state.clone();
+                async move |request: PromptRequest, responder, connection: Connection| {
+                    let (id, run, invocation) = match state.prepare_prompt(request) {
+                        Ok(prompt) => prompt,
+                        Err(error) => return responder.respond_with_error(error),
+                    };
+                    let reviews = state.reviews.clone();
+                    state.tasks.spawn(async move {
+                        let result = turn::prompt(
+                            &run.session.engine,
+                            id,
+                            invocation,
+                            connection,
+                            run.cancel.clone(),
+                            reviews,
+                        )
+                        .await;
+                        run.finish(|| {
+                            let _ = responder.respond_with_result(result);
+                        });
+                    });
+                    Ok(())
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_notification(
+            {
+                let state = state.clone();
+                async move |notification: CancelNotification, _| {
+                    if let Ok(session) =
+                        session_id(&notification.session_id).and_then(|id| state.session(id))
+                        && let Some(running) = session.active.lock().unwrap().as_ref()
+                    {
+                        running.cancel.cancel();
+                    }
+                    Ok(())
+                }
+            },
+            agent_client_protocol::on_receive_notification!(),
+        )
+        .on_receive_request(
+            {
+                let state = state.clone();
+                async move |request: CloseSessionRequest, responder, _| {
+                    let (id, session) = match session_id(&request.session_id)
+                        .and_then(|id| state.take_session(id).map(|session| (id, session)))
+                    {
+                        Ok(target) => target,
+                        Err(error) => return responder.respond_with_error(error),
+                    };
+                    let state = state.clone();
+                    state.tasks.clone().spawn(async move {
+                        let active = session.active.lock().unwrap().clone();
+                        if let Some(active) = active {
+                            active.cancel.cancel();
+                            active.done.cancelled().await;
+                        }
+                        state.sessions.lock().unwrap().remove(&id);
+                        let _ = responder.respond(CloseSessionResponse::new());
+                    });
+                    Ok(())
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .connect_with(Lines::new(outgoing, incoming), async move |_| {
+            disconnected.cancelled().await;
+            Ok(())
+        })
+        .await;
+    state.shutdown.cancel();
+    state.tasks.close();
+    state.tasks.wait().await;
+    Ok(result?)
+}
+
+struct State {
+    config: Arc<LoadedConfig>,
+    store: Store,
+    options: Options,
+    initialized: AtomicBool,
+    // An empty entry reserves an ID while its session opens or closes.
+    sessions: Mutex<BTreeMap<Uuid, Option<Arc<Session>>>>,
+    shutdown: CancellationToken,
+    reviews: Arc<Semaphore>,
+    tasks: TaskTracker,
+}
+
+impl State {
+    fn initialize(&self) -> AcpResult<InitializeResponse> {
+        if self.initialized.swap(true, Ordering::Relaxed) {
+            return Err(Error::new(
+                ErrorCode::InvalidRequest.into(),
+                "ACP is already initialized",
+            ));
+        }
+        Ok(InitializeResponse::new(ProtocolVersion::V1)
+            .agent_info(
+                Implementation::new("alsvith", env!("CARGO_PKG_VERSION"))
+                    .title("Alsvith".to_owned()),
+            )
+            .agent_capabilities(
+                AgentCapabilities::new()
+                    .load_session(true)
+                    .prompt_capabilities(PromptCapabilities::new().image(true))
+                    .session_capabilities(
+                        SessionCapabilities::new().close(SessionCloseCapabilities::new()),
+                    ),
+            ))
+    }
+
+    fn reserve(&self, id: Uuid) -> AcpResult<()> {
+        if !self.initialized.load(Ordering::Relaxed) {
+            return Err(Error::new(
+                ErrorCode::InvalidRequest.into(),
+                "initialize ACP before opening a session",
+            ));
+        }
+        let mut sessions = self.sessions.lock().unwrap();
+        if sessions.contains_key(&id) {
+            return Err(invalid("this session is already open or busy"));
+        }
+        if sessions.len() >= MAX_SESSIONS {
+            return Err(invalid("close an editor session before opening another"));
+        }
+        sessions.insert(id, None);
+        Ok(())
+    }
+
+    async fn open(
+        &self,
+        cwd: &Path,
+        mcp: Vec<McpServer>,
+        resume: Option<Uuid>,
+    ) -> AcpResult<Engine> {
+        if !cwd.is_absolute() {
+            return Err(invalid("session cwd must be an absolute path"));
+        }
+        let cwd = tokio::fs::canonicalize(cwd).await.map_err(invalid)?;
+        let mut options = self.options.clone();
+        if let WorkspaceSelection::Directory(fixed) = &options.workspace {
+            let fixed = tokio::fs::canonicalize(fixed).await.map_err(invalid)?;
+            if cwd != fixed {
+                return Err(invalid("session cwd differs from the selected workspace"));
+            }
+        }
+        options.workspace = WorkspaceSelection::Directory(cwd);
+        let load = async {
+            if let Some(id) = resume {
+                Engine::load_for_resume(self.config.clone(), self.store.clone(), &options, None, id)
+                    .await
+            } else {
+                Engine::load(self.config.clone(), self.store.clone(), &options, None).await
+            }
+        };
+        let engine = tokio::select! {
+            _ = self.shutdown.cancelled() => return Err(Error::new(-32800, "Request cancelled")),
+            result = load => result.map_err(operation)?,
+        };
+        check_mcp(&engine, mcp)?;
+        Ok(engine)
+    }
+
+    async fn load(
+        &self,
+        request: LoadSessionRequest,
+        id: Uuid,
+        connection: Connection,
+    ) -> AcpResult<Engine> {
+        let engine = self
+            .open(&request.cwd, request.mcp_servers, Some(id))
+            .await?;
+        turn::replay(&engine, id, connection, self.shutdown.clone()).await?;
+        Ok(engine)
+    }
+
+    fn finish_open(&self, id: Uuid, result: AcpResult<Engine>) -> AcpResult<()> {
+        let mut sessions = self.sessions.lock().unwrap();
+        match result {
+            Ok(engine) => {
+                sessions.insert(
+                    id,
+                    Some(Arc::new(Session {
+                        engine,
+                        active: Mutex::default(),
+                    })),
+                );
+                Ok(())
+            }
+            Err(error) => {
+                sessions.remove(&id);
+                Err(error)
+            }
+        }
+    }
+
+    fn session(&self, id: Uuid) -> AcpResult<Arc<Session>> {
+        self.sessions
+            .lock()
+            .unwrap()
+            .get(&id)
+            .and_then(Clone::clone)
+            .ok_or_else(|| invalid("open the session before using it"))
+    }
+
+    fn take_session(&self, id: Uuid) -> AcpResult<Arc<Session>> {
+        self.sessions
+            .lock()
+            .unwrap()
+            .get_mut(&id)
+            .and_then(Option::take)
+            .ok_or_else(|| invalid("no open session with this ID"))
+    }
+
+    fn prepare_prompt(
+        &self,
+        request: PromptRequest,
+    ) -> AcpResult<(Uuid, ActiveTurn, alsvith_local::engine::Invocation)> {
+        let id = session_id(&request.session_id)?;
+        let session = self.session(id)?;
+        let invocation = turn::invocation(request.prompt, session.engine.workspace.as_deref())
+            .map_err(invalid)?;
+        let activity = Activity {
+            cancel: self.shutdown.child_token(),
+            done: CancellationToken::new(),
+        };
+        let mut active = session.active.lock().unwrap();
+        if active.is_some() {
+            return Err(invalid("the session already has an active prompt"));
+        }
+        *active = Some(activity.clone());
+        drop(active);
+        Ok((
+            id,
+            ActiveTurn {
+                session,
+                cancel: activity.cancel,
+                done: activity.done,
+            },
+            invocation,
+        ))
+    }
+}
+
+struct Session {
+    engine: Engine,
+    active: Mutex<Option<Activity>>,
+}
+
+#[derive(Clone)]
+struct Activity {
+    cancel: CancellationToken,
+    done: CancellationToken,
+}
+
+struct ActiveTurn {
+    session: Arc<Session>,
+    cancel: CancellationToken,
+    done: CancellationToken,
+}
+
+impl ActiveTurn {
+    fn finish(self, respond: impl FnOnce()) {
+        let mut active = self.session.active.lock().unwrap();
+        respond();
+        active.take();
+        self.done.cancel();
+    }
+}
+
+impl Drop for ActiveTurn {
+    fn drop(&mut self) {
+        if !self.done.is_cancelled() {
+            *self.session.active.lock().unwrap() = None;
+            self.done.cancel();
+        }
+    }
+}
+
+fn session_id(id: &SessionId) -> AcpResult<Uuid> {
+    Uuid::parse_str(&id.0).map_err(|_| invalid("invalid Alsvith session ID"))
+}
+
+fn check_mcp(engine: &Engine, servers: Vec<McpServer>) -> AcpResult<()> {
+    if servers.len() > 8 {
+        return Err(invalid("attach at most eight MCP servers"));
+    }
+    for server in servers {
+        let McpServer::Stdio(server) = server else {
+            return Err(invalid(
+                "configure HTTP MCP servers in Alsvith's Lua configuration",
+            ));
+        };
+        let mut command = vec![
+            server
+                .command
+                .into_os_string()
+                .into_string()
+                .map_err(|_| invalid("MCP executable must be UTF-8"))?,
+        ];
+        command.extend(server.args);
+        let mut environment = BTreeMap::new();
+        for entry in server.env {
+            if environment.insert(entry.name, entry.value).is_some() {
+                return Err(invalid("duplicate MCP environment variable"));
+            }
+        }
+        if !engine.configured_stdio(&server.name, &command, &environment) {
+            return Err(invalid(format!(
+                "MCP server {:?} must match an enabled Alsvith configuration",
+                server.name
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn invalid(message: impl ToString) -> Error {
+    Error::new(
+        ErrorCode::InvalidParams.into(),
+        safe_text(&message.to_string()),
+    )
+}
+
+fn operation(error: anyhow::Error) -> Error {
+    Error::new(
+        ErrorCode::InternalError.into(),
+        safe_text(&format!("{error:#}")),
+    )
+}

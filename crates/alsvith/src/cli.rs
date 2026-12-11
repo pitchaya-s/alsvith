@@ -1,3 +1,4 @@
+pub(crate) mod acp;
 pub(crate) mod agents;
 pub(crate) mod background;
 pub(crate) mod build;

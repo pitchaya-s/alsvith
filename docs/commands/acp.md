@@ -1,0 +1,23 @@
+# Connect an editor
+
+`alsvth acp` serves Agent Client Protocol v1 over stdin and stdout. An ACP client starts the command and chooses the workspace for each conversation. Use `alsvth setup` or `alsvth auth` in a terminal to configure the provider before connecting.
+
+In Zed, add an entry to `agent_servers` in your settings and choose **Alsvith** when starting an external agent thread. Use the full binary path for `command` if the editor cannot find `alsvth` on its `PATH`. [Zed custom agents](https://zed.dev/docs/ai/external-agents.html#custom-agents)
+
+```json
+{
+  "agent_servers": {
+    "Alsvith": {
+      "type": "custom",
+      "command": "alsvth",
+      "args": ["acp"]
+    }
+  }
+}
+```
+
+Prompts support text, resource links, and inline images on connections that accept images. Links to workspace files use the same file attachment rules as `alsvth run --attach`. The editor receives streamed replies, tool status, and one-time approval requests under the selected [policy](../configuration/policies.md). Cancelling a prompt stops the active turn. The conversation stays in the local store and can reopen from the editor with the same session ID, workspace, and model connection.
+
+Use `--workspace` to limit the process to one workspace. An editor opens that directory when it creates or loads a session. For worktrees, create the checkout with `alsvth worktrees create NAME` and open its reported directory in the editor. [Worktree commands](worktrees.md)
+
+Configure MCP servers in Alsvith's Lua settings. Stdio server declarations from the editor must match a configured server's name, command, and environment assignments. Alsvith uses the configured connection and applies the active profile's tool and MCP policies. [MCP configuration](../configuration/mcp.md)

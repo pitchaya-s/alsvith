@@ -60,6 +60,7 @@ nav:
       - Command line:
           - Overview: commands/index.md
           - Conversations and requests: commands/conversations.md
+          - Connect an editor: commands/acp.md
           - Setup and configuration: commands/configuration.md
           - Tool commands: commands/tools.md
           - Skill commands: commands/skills.md

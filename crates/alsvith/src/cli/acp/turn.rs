@@ -1,0 +1,430 @@
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+    sync::{Arc, Mutex},
+};
+
+use agent_client_protocol::{
+    Result as AcpResult,
+    schema::{
+        ContentBlock, ContentChunk, ImageContent, PermissionOption, PermissionOptionKind,
+        PromptResponse, RequestPermissionOutcome, RequestPermissionRequest, SessionId,
+        SessionNotification, SessionUpdate, StopReason, ToolCall, ToolCallContent, ToolCallId,
+        ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
+    },
+};
+use alsvith_core::{Decision, Effect, Event, EventBody, Plan, Review, Reviewer, Status};
+use alsvith_local::{
+    engine::{Engine, Invocation, RunSignals},
+    session::{Picture, RequestStatus, user_prompt},
+};
+use anyhow::{Result, bail, ensure};
+use async_trait::async_trait;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use tokio::sync::{Semaphore, oneshot};
+use tokio_util::sync::CancellationToken;
+use url::Url;
+use uuid::Uuid;
+
+use super::{Connection, operation};
+use crate::{review_text, safe_text};
+
+const ALLOW: &str = "allow-once";
+const DENY: &str = "reject-once";
+
+pub(super) fn invocation(prompt: Vec<ContentBlock>, workspace: Option<&str>) -> Result<Invocation> {
+    let mut invocation = Invocation::default();
+    for block in prompt {
+        match block {
+            ContentBlock::Text(content) => append(&mut invocation.prompt, &content.text),
+            ContentBlock::ResourceLink(link) => {
+                if let Some(workspace) = workspace
+                    && let Ok(url) = Url::parse(&link.uri)
+                    && let Ok(path) = url.to_file_path()
+                    && let Ok(relative) = path.strip_prefix(Path::new(workspace))
+                    && !relative.as_os_str().is_empty()
+                    && !invocation
+                        .attachments
+                        .iter()
+                        .any(|existing| existing == relative)
+                {
+                    invocation.attachments.push(relative.to_owned());
+                }
+                append(
+                    &mut invocation.prompt,
+                    &format!("{} ({})", link.name, link.uri),
+                );
+            }
+            ContentBlock::Image(image) => {
+                let data = STANDARD.decode(image.data)?;
+                let picture = Picture::from_file("Image from editor".into(), &data)?;
+                ensure!(
+                    picture.image.media_type == image.mime_type,
+                    "image type differs from its contents"
+                );
+                invocation.pictures.push(picture);
+            }
+            _ => bail!("prompt supports text, resource links, and inline images"),
+        }
+    }
+    if invocation.prompt.trim().is_empty() && !invocation.pictures.is_empty() {
+        invocation.prompt = "Consider the attached image content.".into();
+    }
+    invocation.validate()?;
+    Ok(invocation)
+}
+
+fn append(prompt: &mut String, text: &str) {
+    if !prompt.is_empty() {
+        prompt.push('\n');
+    }
+    prompt.push_str(text);
+}
+
+pub(super) async fn prompt(
+    engine: &Engine,
+    session: Uuid,
+    invocation: Invocation,
+    connection: Connection,
+    cancel: CancellationToken,
+    reviews: Arc<Semaphore>,
+) -> AcpResult<PromptResponse> {
+    if cancel.is_cancelled() {
+        return Ok(PromptResponse::new(StopReason::Cancelled));
+    }
+    let updates = Arc::new(Updates::new(session, connection));
+    let send_updates = updates.clone();
+    let emit_cancel = cancel.clone();
+    let resume = engine
+        .matches_session_scope(session)
+        .await
+        .map_err(operation)?;
+    let submission = engine
+        .submit(
+            session,
+            resume,
+            Uuid::new_v4(),
+            invocation,
+            RunSignals {
+                reviewer: Arc::new(EditorReview {
+                    updates,
+                    cancel: cancel.clone(),
+                    reviews,
+                }),
+                emit: Arc::new(move |event| {
+                    if send_updates.record(event, false).is_err() {
+                        emit_cancel.cancel();
+                    }
+                }),
+                cancel: cancel.clone(),
+            },
+        )
+        .await
+        .map_err(operation)?;
+    let receipt = submission.receipt;
+    if !submission.executed
+        && matches!(
+            receipt.status,
+            RequestStatus::Queued | RequestStatus::Running
+        )
+    {
+        engine
+            .store
+            .cancel_request(receipt.request_id)
+            .await
+            .map_err(operation)?;
+        if cancel.is_cancelled() {
+            return Ok(PromptResponse::new(StopReason::Cancelled));
+        }
+        return Err(operation(anyhow::anyhow!(
+            "this session has other work waiting or running. Retry after it settles"
+        )));
+    }
+    let reason = match receipt.status {
+        RequestStatus::Completed => StopReason::EndTurn,
+        RequestStatus::Cancelled => StopReason::Cancelled,
+        _ => {
+            return Err(operation(anyhow::anyhow!(
+                "{}",
+                receipt.detail.unwrap_or_else(|| format!(
+                    "request {} is {}",
+                    receipt.request_id,
+                    receipt.status.as_str()
+                ))
+            )));
+        }
+    };
+    Ok(PromptResponse::new(reason))
+}
+
+pub(super) async fn replay(
+    engine: &Engine,
+    session: Uuid,
+    connection: Connection,
+    shutdown: CancellationToken,
+) -> AcpResult<()> {
+    let updates = Updates::new(session, connection);
+    engine
+        .store
+        .visit_conversation_events(session, move |event| {
+            ensure!(!shutdown.is_cancelled(), "editor connection closed");
+            updates.record(event, true)?;
+            Ok(())
+        })
+        .await
+        .map_err(operation)
+}
+
+struct Updates {
+    connection: Connection,
+    session: Uuid,
+    id: SessionId,
+    progress: Mutex<Progress>,
+}
+
+#[derive(Default)]
+struct Progress {
+    run: Option<Uuid>,
+    streamed: bool,
+    calls: HashSet<ToolCallId>,
+    reviews: HashMap<String, Uuid>,
+}
+
+impl Updates {
+    fn new(session: Uuid, connection: Connection) -> Self {
+        Self {
+            connection,
+            session,
+            id: session.to_string().into(),
+            progress: Mutex::default(),
+        }
+    }
+
+    fn send(&self, update: SessionUpdate) -> AcpResult<()> {
+        self.connection
+            .send_notification(SessionNotification::new(self.id.clone(), update))
+    }
+
+    fn record(&self, event: Event, history: bool) -> AcpResult<()> {
+        if event.session_id != self.session {
+            return Ok(());
+        }
+        let mut progress = self.progress.lock().unwrap();
+        if progress.run != Some(event.run_id) {
+            *progress = Progress {
+                run: Some(event.run_id),
+                ..Progress::default()
+            };
+        }
+        match event.body {
+            EventBody::UserMessage { text, images } if history => {
+                self.send(SessionUpdate::UserMessageChunk(ContentChunk::new(
+                    user_prompt(&text).into(),
+                )))?;
+                for image in images {
+                    self.send(SessionUpdate::UserMessageChunk(ContentChunk::new(
+                        ContentBlock::Image(ImageContent::new(image.data, image.media_type)),
+                    )))?;
+                }
+            }
+            EventBody::UserSteering {
+                text, check: None, ..
+            } if history => {
+                self.send(SessionUpdate::UserMessageChunk(ContentChunk::new(
+                    text.into(),
+                )))?;
+            }
+            EventBody::TextDelta { text, .. } => {
+                progress.streamed = true;
+                self.send(SessionUpdate::AgentMessageChunk(ContentChunk::new(
+                    text.into(),
+                )))?;
+            }
+            EventBody::ReasoningSummaryDelta { text, .. } => {
+                self.send(SessionUpdate::AgentThoughtChunk(ContentChunk::new(
+                    text.into(),
+                )))?;
+            }
+            EventBody::ModelFinished {
+                response,
+                reasoning_summary,
+            } => {
+                let streamed = std::mem::take(&mut progress.streamed);
+                if history && !reasoning_summary.is_empty() {
+                    self.send(SessionUpdate::AgentThoughtChunk(ContentChunk::new(
+                        reasoning_summary.into(),
+                    )))?;
+                }
+                if !streamed && !response.text.is_empty() {
+                    self.send(SessionUpdate::AgentMessageChunk(ContentChunk::new(
+                        response.text.into(),
+                    )))?;
+                }
+            }
+            EventBody::ApprovalRequired { review } => {
+                if let Some(call) = review.call_id {
+                    progress.reviews.insert(call, review.id);
+                }
+                self.tool(
+                    &mut progress,
+                    review.id.to_string().into(),
+                    &review.tool,
+                    Some(&review.plan),
+                    ToolCallStatus::Pending,
+                    preview(&review.plan),
+                )?;
+            }
+            EventBody::ToolStarted {
+                id,
+                call_id,
+                name,
+                plan,
+                ..
+            } => {
+                progress.reviews.remove(&call_id);
+                self.tool(
+                    &mut progress,
+                    id.to_string().into(),
+                    &name,
+                    Some(&plan),
+                    ToolCallStatus::InProgress,
+                    preview(&plan),
+                )?;
+            }
+            EventBody::ToolFinished { id, result } => {
+                let id = id
+                    .or_else(|| progress.reviews.remove(&result.call_id))
+                    .map_or_else(
+                        || {
+                            ToolCallId::new(format!(
+                                "{}:{}",
+                                event.run_id,
+                                event.sequence.unwrap_or_default()
+                            ))
+                        },
+                        |id| id.to_string().into(),
+                    );
+                let status = if result.status == Status::Completed {
+                    ToolCallStatus::Completed
+                } else {
+                    ToolCallStatus::Failed
+                };
+                self.tool(
+                    &mut progress,
+                    id,
+                    &result.name,
+                    None,
+                    status,
+                    vec![text_content(result.content)],
+                )?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn tool(
+        &self,
+        progress: &mut Progress,
+        id: ToolCallId,
+        name: &str,
+        plan: Option<&Plan>,
+        status: ToolCallStatus,
+        content: Vec<ToolCallContent>,
+    ) -> AcpResult<()> {
+        if !progress.calls.insert(id.clone()) {
+            return self.send(SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
+                id,
+                ToolCallUpdateFields::new().status(status).content(content),
+            )));
+        }
+        let (title, kind) = plan.map_or_else(
+            || (safe_text(name), ToolKind::Other),
+            |plan| (tool_title(name, plan), tool_kind(plan.effect)),
+        );
+        self.send(SessionUpdate::ToolCall(
+            ToolCall::new(id, title)
+                .kind(kind)
+                .status(status)
+                .content(content),
+        ))
+    }
+}
+
+struct EditorReview {
+    updates: Arc<Updates>,
+    cancel: CancellationToken,
+    reviews: Arc<Semaphore>,
+}
+
+#[async_trait]
+impl Reviewer for EditorReview {
+    async fn review(&self, review: Review) -> Decision {
+        let Ok(permit) = self.reviews.clone().try_acquire_owned() else {
+            return Decision::Unavailable;
+        };
+        let request = RequestPermissionRequest::new(
+            self.updates.id.clone(),
+            ToolCallUpdate::new(
+                review.id.to_string(),
+                ToolCallUpdateFields::new()
+                    .title(tool_title(&review.tool, &review.plan))
+                    .kind(tool_kind(review.plan.effect))
+                    .content(preview(&review.plan)),
+            ),
+            vec![
+                PermissionOption::new(ALLOW, "Allow once", PermissionOptionKind::AllowOnce),
+                PermissionOption::new(DENY, "Reject", PermissionOptionKind::RejectOnce),
+            ],
+        );
+        let (reply, response) = oneshot::channel();
+        // Accept the editor's reply even if the engine has already cancelled the turn.
+        let registered = self
+            .updates
+            .connection
+            .send_request(request)
+            .on_receiving_result(move |result| async move {
+                let _permit = permit;
+                let _ = reply.send(result);
+                Ok(())
+            });
+        if registered.is_err() {
+            return Decision::Unavailable;
+        }
+        let response = tokio::select! {
+            biased;
+            _ = self.cancel.cancelled() => return Decision::Unavailable,
+            result = response => result.ok().and_then(Result::ok),
+        };
+        match response.map(|value| value.outcome) {
+            Some(RequestPermissionOutcome::Selected(choice)) => match choice.option_id.0.as_ref() {
+                ALLOW => Decision::Approve,
+                DENY => Decision::Decline,
+                _ => Decision::Unavailable,
+            },
+            _ => Decision::Unavailable,
+        }
+    }
+}
+
+fn tool_title(name: &str, plan: &Plan) -> String {
+    review_text(&format!("{name} · {}", plan.target))
+}
+
+fn tool_kind(effect: Effect) -> ToolKind {
+    match effect {
+        Effect::WorkspaceRead => ToolKind::Read,
+        Effect::WorkspaceEdit => ToolKind::Edit,
+        Effect::Process => ToolKind::Execute,
+        Effect::PublicFetch => ToolKind::Fetch,
+        _ => ToolKind::Other,
+    }
+}
+
+fn preview(plan: &Plan) -> Vec<ToolCallContent> {
+    vec![text_content(review_text(&plan.preview))]
+}
+
+fn text_content(text: String) -> ToolCallContent {
+    text.into()
+}

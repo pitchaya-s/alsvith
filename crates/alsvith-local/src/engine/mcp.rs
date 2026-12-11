@@ -78,6 +78,20 @@ pub struct McpInfo {
 }
 
 impl Engine {
+    /// Checks a client declaration against the operator's effective MCP configuration.
+    pub fn configured_stdio(
+        &self,
+        id: &str,
+        command: &[String],
+        environment: &BTreeMap<String, String>,
+    ) -> bool {
+        self.extensions.mcp.get(id).is_some_and(|server| {
+            server.enabled
+                && server.command.as_deref() == Some(command)
+                && &server.env == environment
+        })
+    }
+
     /// The prompts of the connected servers, named as slash commands.
     pub fn mcp_prompts(&self) -> &[PromptCommand] {
         self.toolbox.prompt_commands()

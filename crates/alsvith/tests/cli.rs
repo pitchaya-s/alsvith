@@ -11,6 +11,8 @@ use std::{
 use serde_json::{Value, json};
 use tempfile::{TempDir, tempdir};
 
+#[path = "cli/acp.rs"]
+mod acp;
 #[path = "cli/agents.rs"]
 mod agents;
 #[cfg(target_os = "linux")]

@@ -20,6 +20,7 @@ Open the interface on a saved conversation with these options. They apply when n
 | To do this | Start here |
 | --- | --- |
 | Send a prompt, resume a session, or inspect its files and history | [Conversations and requests](conversations.md) |
+| Use Alsvith from an ACP editor | [Connect an editor](acp.md) |
 | Connect an account, validate Lua, or inspect a setting | [Setup and configuration](configuration.md) |
 | Inspect a tool, its input contract, or a proposed call | [Tool commands](tools.md) |
 | Install, browse, or invoke a skill | [Skill commands](skills.md) |
