@@ -82,10 +82,14 @@ impl Editor {
     }
 
     fn initialize(&mut self) {
+        self.initialize_with_capabilities(json!({}));
+    }
+
+    fn initialize_with_capabilities(&mut self, capabilities: Value) {
         self.request(
             1,
             "initialize",
-            json!({"protocolVersion":1,"clientCapabilities":{}}),
+            json!({"protocolVersion":1,"clientCapabilities":capabilities}),
         );
         let (response, _) = self.response(1);
         assert_eq!(response["result"]["protocolVersion"], 1);
@@ -114,6 +118,10 @@ impl Editor {
         self.wait_for(|message| message["method"] == "session/request_permission")
     }
 
+    fn elicitation(&self) -> (Value, Vec<Value>) {
+        self.wait_for(|message| message["method"] == "elicitation/create")
+    }
+
     fn finish(mut self) {
         drop(self.input.take());
         let deadline = Instant::now() + Duration::from_secs(8);
@@ -140,6 +148,302 @@ impl Drop for Editor {
 
 fn update(message: &Value, kind: &str) -> bool {
     message["method"] == "session/update" && message["params"]["update"]["sessionUpdate"] == kind
+}
+
+#[test]
+fn editor_answers_and_replays_structured_questions() {
+    let (fixture, provider) = Fixture::new(vec![
+        chat_call(
+            "user_ask",
+            json!({"questions":[
+                {"id":"format", "prompt":"Choose a format.", "mode":"single", "choices":[
+                    {"id":"outline", "label":"Outline", "detail":"One heading per topic"}
+                ]},
+                {"id":"sections", "prompt":"Choose sections.", "mode":"multiple", "choices":[
+                    {"id":"timing", "label":"Timing"}, {"id":"venue", "label":"Venue"}
+                ]},
+                {"id":"note", "prompt":"Any details?", "mode":"text"},
+                {"id":"style", "prompt":"Choose a style.", "mode":"single", "allow_text":true,
+                    "choices":[{"id":"formal", "label":"Formal"}]}
+            ]}),
+            true,
+        ),
+        chat_text("Workshop preferences received."),
+    ]);
+    fixture.config("openai_compatible");
+    let workspace = fixture.workspace();
+    let mut editor = Editor::start(&fixture);
+    editor.initialize_with_capabilities(json!({"elicitation":{"form":{}}}));
+    let session = editor.new_session(2, &workspace);
+    editor.request(
+        3,
+        "session/prompt",
+        json!({"sessionId":session,"prompt":[
+            {"type":"text","text":"Ask about the workshop brief."}
+        ]}),
+    );
+    let (elicitation, updates) = editor.elicitation();
+    let params = &elicitation["params"];
+    let call = &params["toolCallId"];
+    assert_eq!(params["sessionId"], session);
+    assert_eq!(params["mode"], "form");
+    assert!(updates.iter().any(|message| update(message, "tool_call")
+        && message["params"]["update"]["toolCallId"] == *call));
+    let schema = &params["requestedSchema"];
+    assert_eq!(schema["type"], "object");
+    assert_eq!(schema["required"], json!(["format", "sections", "note"]));
+    let fields = &schema["properties"];
+    assert_eq!(
+        fields["format"]["oneOf"][0],
+        json!({
+            "const":"outline", "title":"Outline · One heading per topic"
+        })
+    );
+    assert_eq!(fields["sections"]["type"], "array");
+    assert_eq!(fields["sections"]["items"]["anyOf"][1]["const"], "venue");
+    assert_eq!(fields["note"]["type"], "string");
+    assert_eq!(fields["style.custom"]["type"], "string");
+
+    editor.send(json!({"jsonrpc":"2.0","id":elicitation["id"],"result":{
+        "action":"accept", "content":{
+            "format":"outline", "sections":["timing","venue"],
+            "note":"Keep the café details.", "style.custom":"Plain text"
+        }
+    }}));
+    let (result, updates) = editor.response(3);
+    assert_eq!(result["result"]["stopReason"], "end_turn", "{result}");
+    assert_eq!(agent_text(&updates), "Workshop preferences received.");
+    assert!(updates.iter().any(|message| {
+        let tool = &message["params"]["update"];
+        update(message, "tool_call_update")
+            && tool["toolCallId"] == *call
+            && tool["status"] == "completed"
+    }));
+    editor.finish();
+
+    let requests = provider.join().unwrap();
+    let reply = json!({"kind":"answered", "answers":{
+        "format":["outline"], "sections":["timing","venue"],
+        "note":"Keep the café details.", "style":"Plain text"
+    }});
+    let messages = requests[1].body["messages"].as_array().unwrap();
+    let result = provider_tool_result(messages.last().unwrap());
+    assert_eq!(result["status"], "completed");
+    assert_eq!(
+        serde_json::from_str::<Value>(result["output"].as_str().unwrap()).unwrap(),
+        reply
+    );
+    let saved = exported_events(&fixture, &session);
+    let answered = saved
+        .iter()
+        .position(|event| event["event"] == "question_replied")
+        .unwrap();
+    let finished = saved
+        .iter()
+        .position(|event| event["event"] == "tool_finished")
+        .unwrap();
+    assert!(answered < finished);
+    assert_eq!(saved[answered]["id"], *call);
+    assert_eq!(saved[answered]["reply"], reply);
+
+    let mut reader = Editor::start(&fixture);
+    reader.initialize();
+    reader.request(
+        2,
+        "session/load",
+        json!({"sessionId":session,"cwd":workspace,"mcpServers":[]}),
+    );
+    let (loaded, replay) = reader.response(2);
+    assert!(loaded["result"].is_object(), "{loaded}");
+    assert!(
+        replay
+            .iter()
+            .all(|message| message["method"] != "elicitation/create")
+    );
+    assert_eq!(agent_text(&replay), "Workshop preferences received.");
+    reader.finish();
+}
+
+#[test]
+fn editor_requires_form_support_and_ignores_replies_after_prompt_cancellation() {
+    let form = json!({"questions":[{"id":"note","prompt":"Any details?","mode":"text"}]});
+    let question = chat_call("user_ask", form, true);
+    let (fixture, provider) = Fixture::new(vec![
+        question.clone(),
+        chat_text("Continue without a form."),
+        question,
+        chat_text("The next prompt completed."),
+    ]);
+    fixture.config("openai_compatible");
+    let workspace = fixture.workspace();
+
+    let mut editor = Editor::start(&fixture);
+    editor.initialize_with_capabilities(json!({"elicitation":{"form":null,"url":{}}}));
+    let session = editor.new_session(2, &workspace);
+    editor.request(
+        3,
+        "session/prompt",
+        json!({"sessionId":session,"prompt":[
+            {"type":"text","text":"Continue in this editor."}
+        ]}),
+    );
+    let (result, updates) = editor.response(3);
+    assert_eq!(result["result"]["stopReason"], "end_turn", "{result}");
+    assert!(
+        updates
+            .iter()
+            .all(|message| message["method"] != "elicitation/create")
+    );
+    assert_eq!(agent_text(&updates), "Continue without a form.");
+    editor.finish();
+
+    let mut editor = Editor::start(&fixture);
+    editor.initialize_with_capabilities(json!({"elicitation":{"form":{}}}));
+    let session = editor.new_session(2, &workspace);
+    editor.request(
+        3,
+        "session/prompt",
+        json!({"sessionId":session,"prompt":[
+            {"type":"text","text":"Open an editor form."}
+        ]}),
+    );
+    let (elicitation, _) = editor.elicitation();
+    editor.send(json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":session}}));
+    let (cancelled, _) = editor.response(3);
+    assert_eq!(
+        cancelled["result"]["stopReason"], "cancelled",
+        "{cancelled}"
+    );
+    editor.send(json!({"jsonrpc":"2.0","id":elicitation["id"],"result":{
+        "action":"accept", "content":{"note":"This answer arrived too late."}
+    }}));
+    editor.request(
+        4,
+        "session/prompt",
+        json!({"sessionId":session,"prompt":[
+            {"type":"text","text":"Continue after cancellation."}
+        ]}),
+    );
+    let (next, updates) = editor.response(4);
+    assert_eq!(next["result"]["stopReason"], "end_turn", "{next}");
+    assert_eq!(agent_text(&updates), "The next prompt completed.");
+    editor.finish();
+    let requests = provider.join().unwrap();
+    let tools = requests[0].body["tools"].as_array().unwrap();
+    assert!(
+        tools
+            .iter()
+            .all(|tool| tool["function"]["name"] != "user_ask")
+    );
+    assert!(
+        !requests[3]
+            .body
+            .to_string()
+            .contains("This answer arrived too late.")
+    );
+    assert!(
+        exported_events(&fixture, &session)
+            .iter()
+            .all(|event| event["event"] != "question_replied")
+    );
+}
+
+#[test]
+fn editor_validates_form_answers_and_records_declines() {
+    let question = chat_call(
+        "user_ask",
+        json!({"questions":[
+            {"id":"section","prompt":"Which section?","mode":"single","choices":[
+                {"id":"venue","label":"Venue"}
+            ]}
+        ]}),
+        true,
+    );
+    let (fixture, provider) = Fixture::new(vec![
+        question.clone(),
+        chat_text("The invalid answer was unavailable."),
+        question,
+        chat_text("The operator skipped the question."),
+    ]);
+    fixture.config("openai_compatible");
+    let mut editor = Editor::start(&fixture);
+    editor.initialize_with_capabilities(json!({"elicitation":{"form":{}}}));
+    let session = editor.new_session(2, &fixture.workspace());
+    editor.request(
+        3,
+        "session/prompt",
+        json!({"sessionId":session,"prompt":[
+            {"type":"text","text":"Ask about a section."}
+        ]}),
+    );
+    let (invalid, _) = editor.elicitation();
+    editor.send(json!({"jsonrpc":"2.0","id":invalid["id"],"result":{
+        "action":"accept", "content":{"section":"unlisted answer"}
+    }}));
+    let (first, _) = editor.response(3);
+    assert_eq!(first["result"]["stopReason"], "end_turn", "{first}");
+
+    editor.request(
+        4,
+        "session/prompt",
+        json!({"sessionId":session,"prompt":[
+            {"type":"text","text":"Ask again so I can skip."}
+        ]}),
+    );
+    let (declined, _) = editor.elicitation();
+    editor.send(json!({"jsonrpc":"2.0","id":declined["id"],"result":{"action":"decline"}}));
+    let (second, _) = editor.response(4);
+    assert_eq!(second["result"]["stopReason"], "end_turn", "{second}");
+    editor.finish();
+
+    let requests = provider.join().unwrap();
+    let rejected = provider_tool_result(
+        requests[1].body["messages"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap(),
+    );
+    assert_eq!(rejected["status"], "denied");
+    assert_eq!(rejected["output"], "operator response was unavailable");
+    let skipped = provider_tool_result(
+        requests[3].body["messages"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap(),
+    );
+    assert_eq!(skipped["status"], "denied");
+    assert_eq!(
+        serde_json::from_str::<Value>(skipped["output"].as_str().unwrap()).unwrap(),
+        json!({"kind":"skipped"})
+    );
+    let saved = exported_events(&fixture, &session);
+    let replies: Vec<_> = saved
+        .iter()
+        .filter(|event| event["event"] == "question_replied")
+        .collect();
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0]["id"], declined["params"]["toolCallId"]);
+    assert_eq!(replies[0]["reply"], json!({"kind":"skipped"}));
+}
+
+fn provider_tool_result(message: &Value) -> Value {
+    assert_eq!(message["role"], "tool");
+    serde_json::from_str(message["content"].as_str().unwrap()).unwrap()
+}
+
+fn exported_events(fixture: &Fixture, session: &str) -> Vec<Value> {
+    events(
+        successful(
+            fixture
+                .app()
+                .args(["sessions", "export", session, "--include-content"])
+                .output()
+                .unwrap(),
+        )
+        .as_bytes(),
+    )
 }
 
 #[cfg(unix)]

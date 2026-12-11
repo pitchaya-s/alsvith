@@ -15,7 +15,8 @@ path = "src/main.rs"
 
 [dependencies]
 # Newer releases enable serde_json preserve_order and change saved fingerprints.
-agent-client-protocol = "0.14"
+# The 0.14 SDK gates the now-standard elicitation messages behind this feature.
+agent-client-protocol = { version = "0.14", features = ["unstable_elicitation"] }
 alsvith-core.workspace = true
 alsvith-local.workspace = true
 alsvith-protocol.workspace = true

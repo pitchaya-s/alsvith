@@ -1,5 +1,6 @@
 mod commands;
 mod options;
+mod questions;
 mod sessions;
 mod turn;
 
@@ -7,19 +8,16 @@ use std::{
     collections::BTreeMap,
     io,
     path::{Path, PathBuf},
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex, OnceLock},
 };
 
 use agent_client_protocol::schema::{
-    AgentCapabilities, CancelNotification, CloseSessionRequest, CloseSessionResponse,
-    Implementation, InitializeRequest, InitializeResponse, ListSessionsRequest, LoadSessionRequest,
-    LoadSessionResponse, McpServer, NewSessionRequest, NewSessionResponse, PromptCapabilities,
-    PromptRequest, ProtocolVersion, ResumeSessionRequest, ResumeSessionResponse,
-    SessionCapabilities, SessionCloseCapabilities, SessionConfigOption, SessionId,
-    SessionListCapabilities, SessionResumeCapabilities, SetSessionConfigOptionRequest,
+    AgentCapabilities, CancelNotification, ClientCapabilities, CloseSessionRequest,
+    CloseSessionResponse, Implementation, InitializeRequest, InitializeResponse,
+    ListSessionsRequest, LoadSessionRequest, LoadSessionResponse, McpServer, NewSessionRequest,
+    NewSessionResponse, PromptCapabilities, PromptRequest, ProtocolVersion, ResumeSessionRequest,
+    ResumeSessionResponse, SessionCapabilities, SessionCloseCapabilities, SessionConfigOption,
+    SessionId, SessionListCapabilities, SessionResumeCapabilities, SetSessionConfigOptionRequest,
 };
 use agent_client_protocol::{
     Agent, Client, ConnectionTo, Error, ErrorCode, Lines, Result as AcpResult,
@@ -44,24 +42,24 @@ type Connection = ConnectionTo<Client>;
 
 const MAX_SESSIONS: usize = 32;
 const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
-const MAX_PENDING_REVIEWS: usize = 128;
+const MAX_PENDING_INTERACTIONS: usize = 128;
 
 pub(crate) async fn serve(config: PathBuf, data: PathBuf, options: Options) -> Result<()> {
     let state = Arc::new(State {
         config: Arc::new(LoadedConfig::load(config)?),
         store: Store::open(&data)?,
         options,
-        initialized: AtomicBool::new(false),
+        client_forms: OnceLock::new(),
         sessions: Mutex::default(),
         shutdown: CancellationToken::new(),
-        reviews: Arc::new(Semaphore::new(MAX_PENDING_REVIEWS)),
+        interactions: Arc::new(Semaphore::new(MAX_PENDING_INTERACTIONS)),
         tasks: TaskTracker::new(),
     });
     let input = FramedRead::new(
         tokio::io::stdin(),
         LinesCodec::new_with_max_length(MAX_LINE_BYTES),
     );
-    // Stop the engine before the protocol driver fails any unanswered permission request.
+    // Stop the engine before the protocol driver fails unanswered client requests.
     let incoming = stream::unfold(
         (input, state.shutdown.clone()),
         |(mut input, stop)| async move {
@@ -87,8 +85,8 @@ pub(crate) async fn serve(config: PathBuf, data: PathBuf, options: Options) -> R
         .on_receive_request(
             {
                 let state = state.clone();
-                async move |_: InitializeRequest, responder, _| {
-                    responder.respond_with_result(state.initialize())
+                async move |request: InitializeRequest, responder, _| {
+                    responder.respond_with_result(state.initialize(request.client_capabilities))
                 }
             },
             agent_client_protocol::on_receive_request!(),
@@ -213,7 +211,8 @@ pub(crate) async fn serve(config: PathBuf, data: PathBuf, options: Options) -> R
                         Ok(prompt) => prompt,
                         Err(error) => return responder.respond_with_error(error),
                     };
-                    let reviews = state.reviews.clone();
+                    let interactions = state.interactions.clone();
+                    let forms = state.client_forms.get().copied().unwrap_or_default();
                     state.tasks.spawn(async move {
                         let result = turn::prompt(
                             &run.session,
@@ -221,7 +220,8 @@ pub(crate) async fn serve(config: PathBuf, data: PathBuf, options: Options) -> R
                             request.prompt,
                             connection,
                             run.cancel.clone(),
-                            reviews,
+                            interactions,
+                            forms,
                         )
                         .await;
                         run.finish(|| {
@@ -289,17 +289,20 @@ struct State {
     config: Arc<LoadedConfig>,
     store: Store,
     options: Options,
-    initialized: AtomicBool,
+    client_forms: OnceLock<bool>,
     // An empty entry reserves an ID while its session opens or closes.
     sessions: Mutex<BTreeMap<Uuid, Option<Arc<Session>>>>,
     shutdown: CancellationToken,
-    reviews: Arc<Semaphore>,
+    interactions: Arc<Semaphore>,
     tasks: TaskTracker,
 }
 
 impl State {
-    fn initialize(&self) -> AcpResult<InitializeResponse> {
-        if self.initialized.swap(true, Ordering::Relaxed) {
+    fn initialize(&self, capabilities: ClientCapabilities) -> AcpResult<InitializeResponse> {
+        let forms = capabilities
+            .elicitation
+            .is_some_and(|modes| modes.form.is_some());
+        if self.client_forms.set(forms).is_err() {
             return Err(Error::new(
                 ErrorCode::InvalidRequest.into(),
                 "ACP is already initialized",
@@ -324,7 +327,7 @@ impl State {
     }
 
     fn require_initialized(&self) -> AcpResult<()> {
-        if !self.initialized.load(Ordering::Relaxed) {
+        if self.client_forms.get().is_none() {
             return Err(Error::new(
                 ErrorCode::InvalidRequest.into(),
                 "initialize ACP before accessing sessions",

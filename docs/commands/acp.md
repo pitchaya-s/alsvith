@@ -26,6 +26,8 @@ Editors with slash-command support can discover and run `/code-review`, `/plan`,
 
 When the model exposes reasoning effort choices, the editor can select **Reasoning effort**. Changes apply from the next prompt and carry over when reopening a saved session. [ACP session configuration](https://agentclientprotocol.com/protocol/v1/session-config-options)
 
+Editors that advertise form support can answer the model's project questions during a turn. Alsvith saves the response in the conversation before the model continues. Use `alsvth auth` in the terminal to manage provider credentials. [ACP elicitation](https://agentclientprotocol.com/protocol/v1/elicitation)
+
 Use `--workspace` to limit the process to one workspace. An editor opens that directory when it creates or loads a session. For worktrees, create the checkout with `alsvth worktrees create NAME` and open its reported directory in the editor. [Worktree commands](worktrees.md)
 
 Configure MCP servers in Alsvith's Lua settings. Stdio server declarations from the editor must match a configured server's name, command, and environment assignments. Alsvith uses the configured connection and applies the active profile's tool and MCP policies. [MCP configuration](../configuration/mcp.md)

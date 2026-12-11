@@ -5,7 +5,7 @@ use std::{
 };
 
 use agent_client_protocol::{
-    Result as AcpResult,
+    JsonRpcRequest, Result as AcpResult,
     schema::{
         ContentBlock, ContentChunk, ImageContent, PermissionOption, PermissionOptionKind,
         Plan as EditorPlan, PlanEntry, PlanEntryPriority, PlanEntryStatus, PromptResponse,
@@ -14,7 +14,10 @@ use agent_client_protocol::{
         ToolCallUpdate, ToolCallUpdateFields, ToolKind,
     },
 };
-use alsvith_core::{Decision, Effect, Event, EventBody, Plan, Review, Reviewer, Status};
+use alsvith_core::{
+    Decision, Effect, Event, EventBody, Plan, Review, Reviewer, Status,
+    question::{QuestionRequest, QuestionResponse},
+};
 use alsvith_local::{
     engine::{Engine, Invocation, PreparedCommand, RunSignals},
     session::{Picture, RequestStatus, user_prompt},
@@ -28,7 +31,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 use uuid::Uuid;
 
-use super::{Connection, Session, commands, invalid, operation};
+use super::{Connection, Session, commands, invalid, operation, questions};
 use crate::{review_text, safe_text};
 
 const ALLOW: &str = "allow-once";
@@ -119,7 +122,8 @@ pub(super) async fn prompt(
     blocks: Vec<ContentBlock>,
     connection: Connection,
     cancel: CancellationToken,
-    reviews: Arc<Semaphore>,
+    interactions: Arc<Semaphore>,
+    forms: bool,
 ) -> AcpResult<PromptResponse> {
     let current = tokio::select! {
         biased;
@@ -156,10 +160,11 @@ pub(super) async fn prompt(
         .run_submission(
             receipt,
             RunSignals {
-                reviewer: Arc::new(EditorReview {
+                reviewer: Arc::new(EditorReviewer {
                     updates,
                     cancel: cancel.clone(),
-                    reviews,
+                    interactions,
+                    forms,
                 }),
                 emit: Arc::new(move |event| {
                     if send_updates.record(event, false).is_err() {
@@ -245,7 +250,7 @@ struct Progress {
     run: Option<Uuid>,
     streamed: bool,
     calls: HashSet<ToolCallId>,
-    reviews: HashMap<String, Uuid>,
+    pending: HashMap<String, Uuid>,
 }
 
 impl Updates {
@@ -321,7 +326,7 @@ impl Updates {
             }
             EventBody::ApprovalRequired { review } => {
                 if let Some(call) = review.call_id {
-                    progress.reviews.insert(call, review.id);
+                    progress.pending.insert(call, review.id);
                 }
                 self.tool(
                     &mut progress,
@@ -332,6 +337,17 @@ impl Updates {
                     preview(&review.plan),
                 )?;
             }
+            EventBody::QuestionAsked { question } => {
+                progress.pending.insert(question.call_id, question.id);
+                self.tool(
+                    &mut progress,
+                    question.id.to_string().into(),
+                    &question.tool,
+                    None,
+                    ToolCallStatus::Pending,
+                    vec![text_content(questions::preview(&question.form))],
+                )?;
+            }
             EventBody::ToolStarted {
                 id,
                 call_id,
@@ -339,7 +355,7 @@ impl Updates {
                 plan,
                 ..
             } => {
-                progress.reviews.remove(&call_id);
+                progress.pending.remove(&call_id);
                 self.tool(
                     &mut progress,
                     id.to_string().into(),
@@ -352,7 +368,7 @@ impl Updates {
             EventBody::ToolFinished { id, result } => {
                 let todo = TodoList::from_result(&result);
                 let id = id
-                    .or_else(|| progress.reviews.remove(&result.call_id))
+                    .or_else(|| progress.pending.remove(&result.call_id))
                     .map_or_else(
                         || {
                             ToolCallId::new(format!(
@@ -425,18 +441,44 @@ impl Updates {
     }
 }
 
-struct EditorReview {
+struct EditorReviewer {
     updates: Arc<Updates>,
     cancel: CancellationToken,
-    reviews: Arc<Semaphore>,
+    interactions: Arc<Semaphore>,
+    forms: bool,
+}
+
+impl EditorReviewer {
+    async fn request<T: JsonRpcRequest>(&self, request: T) -> Option<T::Response>
+    where
+        T::Response: Send,
+    {
+        if self.cancel.is_cancelled() {
+            return None;
+        }
+        let permit = self.interactions.clone().try_acquire_owned().ok()?;
+        let (reply, response) = oneshot::channel();
+        // Count unanswered client requests even after the engine cancels their turns.
+        self.updates
+            .connection
+            .send_request(request)
+            .on_receiving_result(move |result| async move {
+                let _permit = permit;
+                let _ = reply.send(result);
+                Ok(())
+            })
+            .ok()?;
+        tokio::select! {
+            biased;
+            _ = self.cancel.cancelled() => None,
+            result = response => result.ok().and_then(Result::ok),
+        }
+    }
 }
 
 #[async_trait]
-impl Reviewer for EditorReview {
+impl Reviewer for EditorReviewer {
     async fn review(&self, review: Review) -> Decision {
-        let Ok(permit) = self.reviews.clone().try_acquire_owned() else {
-            return Decision::Unavailable;
-        };
         let request = RequestPermissionRequest::new(
             self.updates.id.clone(),
             ToolCallUpdate::new(
@@ -451,26 +493,7 @@ impl Reviewer for EditorReview {
                 PermissionOption::new(DENY, "Reject", PermissionOptionKind::RejectOnce),
             ],
         );
-        let (reply, response) = oneshot::channel();
-        // Accept the editor's reply even if the engine has already cancelled the turn.
-        let registered = self
-            .updates
-            .connection
-            .send_request(request)
-            .on_receiving_result(move |result| async move {
-                let _permit = permit;
-                let _ = reply.send(result);
-                Ok(())
-            });
-        if registered.is_err() {
-            return Decision::Unavailable;
-        }
-        let response = tokio::select! {
-            biased;
-            _ = self.cancel.cancelled() => return Decision::Unavailable,
-            result = response => result.ok().and_then(Result::ok),
-        };
-        match response.map(|value| value.outcome) {
+        match self.request(request).await.map(|value| value.outcome) {
             Some(RequestPermissionOutcome::Selected(choice)) => match choice.option_id.0.as_ref() {
                 ALLOW => Decision::Approve,
                 DENY => Decision::Decline,
@@ -478,6 +501,21 @@ impl Reviewer for EditorReview {
             },
             _ => Decision::Unavailable,
         }
+    }
+
+    fn accepts_questions(&self) -> bool {
+        self.forms
+    }
+
+    async fn ask_question(&self, question: &QuestionRequest) -> QuestionResponse {
+        if !self.forms {
+            return QuestionResponse::Unavailable;
+        }
+        let request = questions::request(self.updates.id.clone(), question);
+        self.request(request)
+            .await
+            .and_then(|response| questions::reply(&question.form, response.action))
+            .map_or(QuestionResponse::Unavailable, QuestionResponse::Reply)
     }
 }
 

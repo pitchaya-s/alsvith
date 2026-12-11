@@ -53,6 +53,14 @@ pub enum QuestionReply {
     Skipped,
 }
 
+pub enum QuestionResponse {
+    /// Wait for a reply from an operator attached to the journal.
+    Journal,
+    /// Persist the reply collected by the client owning the turn.
+    Reply(QuestionReply),
+    Unavailable,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum Answer {

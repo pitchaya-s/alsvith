@@ -2,7 +2,10 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::Plan;
+use crate::{
+    Plan,
+    question::{QuestionRequest, QuestionResponse},
+};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -60,5 +63,9 @@ pub trait Reviewer: Send + Sync {
 
     fn accepts_questions(&self) -> bool {
         false
+    }
+
+    async fn ask_question(&self, _request: &QuestionRequest) -> QuestionResponse {
+        QuestionResponse::Journal
     }
 }
