@@ -85,6 +85,41 @@ Effect `workspace_read`.
 }
 ```
 
+## `code_outline`
+
+Find code definitions and their source lines in Rust, Python, Go, JavaScript, and TypeScript files. Omit query for an outline or supply part of a definition name to find it across the workspace. Uses local syntax parsing.
+
+Effect `workspace_read`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "directory": {
+      "description": "workspace-relative folder, omit for workspace root",
+      "type": "string"
+    },
+    "glob": {
+      "description": "only matching paths, such as src/**/*.rs or src/lib.rs",
+      "type": "string"
+    },
+    "limit": {
+      "default": 60,
+      "maximum": 160,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "query": {
+      "description": "case-insensitive definition name or part of one",
+      "maxLength": 160,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
 ## `files_edit`
 
 Propose creating or replacing one UTF-8 file. The user reviews the exact diff.

@@ -3,13 +3,15 @@ use serde_json::json;
 
 use super::{
     code::CODE_TOOL,
-    filesystem::{MAX_CONTEXT_LINES, MAX_PATCH_BYTES, MAX_PATCH_STRIP},
+    filesystem::{
+        MAX_CONTEXT_LINES, MAX_PATCH_BYTES, MAX_PATCH_STRIP, OUTLINE_TOOL, outline_specification,
+    },
     process::background::{self, OUTPUT_TOOL, START_TOOL, STOP_TOOL},
     search::SEARCH_TOOL,
     todo::TODO_TOOL,
 };
 
-pub(super) const BUILTIN_TOOLS: [(&str, Effect); 16] = [
+pub(super) const BUILTIN_TOOLS: [(&str, Effect); 17] = [
     ("files_read", Effect::WorkspaceRead),
     ("files_list", Effect::WorkspaceRead),
     ("files_search", Effect::WorkspaceRead),
@@ -17,6 +19,7 @@ pub(super) const BUILTIN_TOOLS: [(&str, Effect); 16] = [
     ("files_replace", Effect::WorkspaceEdit),
     ("files_patch", Effect::WorkspaceEdit),
     ("git_inspect", Effect::WorkspaceRead),
+    (OUTLINE_TOOL, Effect::WorkspaceRead),
     (CODE_TOOL, Effect::WorkspaceRead),
     ("process_run", Effect::Process),
     (START_TOOL, Effect::Process),
@@ -87,6 +90,9 @@ pub(super) fn specification(name: &str) -> ToolSpec {
     }
     if name == CODE_TOOL {
         return super::code::specification(&[]);
+    }
+    if name == OUTLINE_TOOL {
+        return outline_specification();
     }
     let path = json!({"type":"string","description":"workspace-relative path"});
     let (description, properties, required) = match name {

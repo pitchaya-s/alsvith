@@ -31,6 +31,14 @@ When contained execution is available, `process_run` runs a reviewed command. Un
 
 ## Look up code
 
+Use `code_outline` to locate definitions in Rust, Python, Go, JavaScript, and TypeScript, including JSX and TSX. Alsvith parses these files locally. Each result gives the workspace path, source line, kind, and name. Give `query` to search the name case-insensitively. Exact matches come first, then prefixes and other substrings. Omit `query` for a sample of definitions across the files found.
+
+```sh
+alsvth tools check code_outline '{"directory":"src","query":"handler","limit":20}'
+```
+
+Use `directory` and a workspace-relative `glob` to narrow the scan. The tool follows the workspace's read and discovery rules, including `.gitignore`. It returns up to 60 definitions by default and accepts a `limit` from 1 to 160. A scan attempts up to 1,024 supported files and parses up to 16 MiB of source. [File discovery settings](../configuration/workspace.md#file-discovery)
+
 Configure a language server under `language_servers` and the model can ask it about code with `code_lookup`: where a name is defined, implemented, and used, what it is, which symbols a file or the project has, and which errors and warnings a file has. For example, the model can find every caller of a function before changing it, without reading each file. [Look up code with language servers](../configuration/tools.md#look-up-code-with-language-servers)
 
 ## Search the web

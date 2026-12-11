@@ -1,6 +1,7 @@
 mod approval;
 mod edit;
 mod guides;
+mod outline;
 mod patch;
 mod search;
 
@@ -22,6 +23,7 @@ use super::{arguments, catalog::effect};
 use search::{PathFilter, Scan};
 
 pub(crate) use guides::FolderGuides;
+pub(super) use outline::{OUTLINE_TOOL, specification as outline_specification};
 pub(super) use search::MAX_CONTEXT_LINES;
 
 const MAX_RESULT: usize = 24 * 1024;
@@ -94,6 +96,9 @@ pub(super) fn prepare(
     scope: Option<ConfigScope>,
     guides: Option<FolderGuides>,
 ) -> Result<Box<dyn Action>> {
+    if call.name == OUTLINE_TOOL {
+        return outline::prepare(call.arguments, workspace);
+    }
     let (target, preview, operation) = match call.name.as_str() {
         "files_read" => {
             let request: Read = arguments(call.arguments)?;

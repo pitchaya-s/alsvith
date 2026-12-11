@@ -1,6 +1,101 @@
-//! `code_lookup` against a small language server that speaks the protocol over stdio.
+//! Code discovery with local parsers and a small language server over stdio.
 
 use super::*;
+
+#[test]
+fn local_outline_ranks_definitions_and_obeys_workspace_discovery() {
+    let (fixture, server) = Fixture::new(vec![
+        chat_call("code_outline", json!({"query":"LOOKUP"}), true).replace("call_demo", "search"),
+        chat_call(
+            "code_outline",
+            json!({"directory":"src", "glob":"*.ts", "limit":1}),
+            true,
+        )
+        .replace("call_demo", "typescript"),
+        chat_text("Found the definitions."),
+    ]);
+    let config = fixture.config("openai_compatible");
+    let settings = fs::read_to_string(&config).unwrap().replace(
+        "return settings",
+        "settings.policies = { scoped = { workspace_paths = { { pattern='src/private.rs', read='deny' } } } }\n\
+         settings.profiles.general.policy = 'scoped'\nreturn settings",
+    );
+    fs::write(config, settings).unwrap();
+    let root = fixture.workspace();
+    fs::create_dir_all(root.join("src/generated")).unwrap();
+    for (path, content) in [
+        (".gitignore", "/src/generated/\n"),
+        (
+            "src/client.py",
+            "def lookup_prefix():\n    return lookup()\n",
+        ),
+        (
+            "src/main.rs",
+            "fn example() { lookup(); }\n\nfn lookup() {}\n",
+        ),
+        ("src/client.js", "export const client_lookup = () => {};\n"),
+        ("src/server.go", "package app\n\nfunc lookupServer() {}\n"),
+        (
+            "src/client.ts",
+            "export interface LookupOptions {}\nexport function lookup() {}\n",
+        ),
+        (
+            "src/view.tsx",
+            "export function LookupView() { return <div />; }\n",
+        ),
+        ("src/private.rs", "fn private_lookup() {}\n"),
+        ("src/generated/out.rs", "fn generated_lookup() {}\n"),
+    ] {
+        fs::write(root.join(path), content).unwrap();
+    }
+    let output = fixture
+        .app()
+        .arg("--workspace")
+        .arg(root)
+        .args(["run", "--json", "Locate the lookup definitions."])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let journal = events(&output.stdout);
+    let content = |id: &str| {
+        let result = &journal
+            .iter()
+            .find(|event| event["event"] == "tool_finished" && event["result"]["call_id"] == id)
+            .unwrap()["result"];
+        assert_eq!(result["status"], "completed", "{result}");
+        result["content"].as_str().unwrap()
+    };
+    assert_eq!(
+        content("search"),
+        "src/client.ts:2: function lookup\n\
+         src/main.rs:3: function lookup\n\
+         src/client.py:1: function lookup_prefix\n\
+         src/client.ts:1: interface LookupOptions\n\
+         src/server.go:3: function lookupServer\n\
+         src/view.tsx:1: function LookupView\n\
+         src/client.js:1: function client_lookup\n"
+    );
+    assert_eq!(
+        content("typescript"),
+        "src/client.ts:1: interface LookupOptions\n[definition limit reached. Narrow the query or directory]\n"
+    );
+    let requests = server.join().unwrap();
+    let tools = requests[0].body["tools"].as_array().unwrap();
+    assert!(
+        tools
+            .iter()
+            .any(|tool| tool["function"]["name"] == "code_outline")
+    );
+    assert!(
+        tools
+            .iter()
+            .all(|tool| tool["function"]["name"] != "code_lookup")
+    );
+}
 
 /// A language server for `.rs` files that knows one source file well enough to answer.
 const FAKE_SERVER: &str = r#"
