@@ -53,6 +53,9 @@ mod structured;
 #[cfg(target_os = "linux")]
 #[path = "cli/tools.rs"]
 mod tools;
+#[cfg(unix)]
+#[path = "cli/worktrees.rs"]
+mod worktrees;
 
 struct Request {
     route: String,

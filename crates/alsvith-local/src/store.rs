@@ -340,7 +340,7 @@ pub(crate) fn private_directory(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn private_file(path: &Path) -> Result<File> {
+pub(crate) fn private_file(path: &Path) -> Result<File> {
     open_private_file(path, true)
 }
 

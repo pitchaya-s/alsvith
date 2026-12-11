@@ -1,8 +1,11 @@
 pub mod checkpoints;
 mod discovery;
+mod git;
 mod permissions;
+mod worktrees;
 
 pub use discovery::SourceMatches;
+pub use worktrees::{Worktree, WorktreeSession, Worktrees};
 
 use std::{
     ffi::OsString,
@@ -277,8 +280,7 @@ impl Workspace {
         #[cfg(unix)]
         {
             ensure!(self.root_matches(), "workspace directory changed");
-            let directory = open_child_directory(&self.root_fd, Path::new(".git"))
-                .context("workspace has no supported .git directory")?;
+            let (directory, linked) = self.git_directory()?;
             let head =
                 read_at(&directory, &OsString::from("HEAD"))?.context("Git HEAD is missing")?;
             ensure!(head.bytes.len() <= 1024, "Git HEAD is invalid");
@@ -300,7 +302,7 @@ impl Workspace {
                         .all(|part| matches!(part, Component::Normal(_))),
                 "invalid Git reference"
             );
-            if self.git_read(&Path::new(".git").join(reference)) != Rule::Allow {
+            if linked || self.git_read(&Path::new(".git").join(reference)) != Rule::Allow {
                 return Ok(format!("HEAD points to {reference}"));
             }
             let mut parent = directory;
@@ -328,6 +330,39 @@ impl Workspace {
         }
         #[cfg(not(unix))]
         anyhow::bail!("Git inspection is unavailable on this platform")
+    }
+
+    #[cfg(unix)]
+    fn git_directory(&self) -> Result<(File, bool)> {
+        let marker = Path::new(".git");
+        if let Ok(directory) = open_child_directory(&self.root_fd, marker) {
+            return Ok((directory, false));
+        }
+        let pointer = read_at_with_limit(&self.root_fd, &OsString::from(marker), 4096)?
+            .context("workspace has no supported .git directory or worktree file")?;
+        let locator = std::str::from_utf8(&pointer.bytes)?
+            .trim_end_matches(['\r', '\n'])
+            .strip_prefix("gitdir: ")
+            .filter(|path| !path.is_empty())
+            .context("invalid Git worktree pointer")?;
+        let metadata = self
+            .root
+            .join(locator)
+            .canonicalize()
+            .context("open Git worktree metadata")?;
+        ensure!(
+            metadata.parent().and_then(Path::file_name) == Some(std::ffi::OsStr::new("worktrees")),
+            "workspace is not a linked Git worktree"
+        );
+        let directory = open_directory_path(&metadata)?;
+        let backlink = read_at_with_limit(&directory, &OsString::from("gitdir"), 4096)?
+            .context("Git worktree backlink is missing")?;
+        let backlink = std::str::from_utf8(&backlink.bytes)?.trim_end_matches(['\r', '\n']);
+        ensure!(
+            metadata.join(backlink).canonicalize()? == self.root.join(marker),
+            "Git worktree metadata belongs to another checkout"
+        );
+        Ok((directory, true))
     }
 
     pub fn root_matches(&self) -> bool {

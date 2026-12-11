@@ -24,10 +24,16 @@ impl Controller {
         match launch {
             Launch::New => {}
             Launch::Session(id) => self.open_session(id),
-            Launch::Choose => self.open_session_picker("", &ActionArgs::default()),
-            Launch::Latest => {
+            Launch::Choose(list_scope) => self.open_session_picker(
+                "",
+                &ActionArgs {
+                    list_scope,
+                    ..ActionArgs::default()
+                },
+            ),
+            Launch::Latest(override_scope) => {
                 let engine = &self.session().engine;
-                let scope = engine.config.settings.workspace.list_scope;
+                let scope = override_scope.unwrap_or(engine.config.settings.workspace.list_scope);
                 let filter = self.workspace_filter(scope).into();
                 let latest = engine.store.list_sessions(1, filter, Vec::new()).await?;
                 match latest.first() {

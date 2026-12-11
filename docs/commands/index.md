@@ -25,6 +25,7 @@ Open the interface on a saved conversation with these options. They apply when n
 | Install, browse, or invoke a skill | [Skill commands](skills.md) |
 | Inspect servers and their advertised tools | [MCP commands](mcp.md) |
 | Save a goal, launch a workflow, or install a schedule | [Automation](automation.md) |
+| Run a session in a separate Git checkout | [Worktrees](worktrees.md) |
 | Manage notes, back up every session, set up completions, or inspect the host | [Local data and diagnostics](local.md) |
 
 Use `alsvth --help` for the commands in your installed executable and `alsvth sessions export --help` for one command. The `help` subcommand also accepts a path such as `alsvth help sessions export`.
@@ -44,6 +45,7 @@ Place a global option before or after the subcommand. Use the same configuration
 | `--model ID` | Select an exact model ID on the connection. This overrides `ALSVITH_MODEL` and the connection default. |
 | `--effort LEVEL` | Select an available reasoning level or `default` to leave it to the provider. |
 | `--workspace DIRECTORY` | Select the folder used by workspace tools, sources, and scoped listings. The shipped default is the launch folder. |
+| `--worktree NAME` | Create or reopen a named Git worktree for this run. Use `--workspace` to select its source checkout. [Worktrees](worktrees.md) |
 | `--no-workspace` | Start in personal mode. This is an alternative to selecting or trusting a workspace. |
 | `--share-workspace` | Allow the remote provider to receive eligible automatic workspace context and tool results. |
 | `--no-share-workspace` | Withhold automatic workspace access from remote models. Explicit attachments remain selectable. |

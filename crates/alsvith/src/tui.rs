@@ -42,10 +42,10 @@ use controller::{Channels, Controller, TerminalAction};
 pub(crate) enum Launch {
     New,
     /// The most recent conversation in the scope that the session list uses.
-    Latest,
+    Latest(Option<alsvith_local::config::ListScope>),
     Session(Uuid),
     /// The session list, for the user to choose from.
-    Choose,
+    Choose(Option<alsvith_local::config::ListScope>),
 }
 
 pub(crate) async fn run(

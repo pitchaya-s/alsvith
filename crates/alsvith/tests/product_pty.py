@@ -92,6 +92,7 @@ from terminal.workspace_rewind import workspace_rewinds
 from terminal.workspace_redo import workspace_redos
 from terminal.workspace_defaults import workspace_defaults
 from terminal.workspace_paths import path_policy_child, path_policy_queue, path_policy_recovery, path_policy_terminal
+from terminal.worktrees import named_worktree_session
 from terminal.workflows import workflow_journeys
 from terminal.workflow_artifacts import workflow_artifacts
 from terminal.workflow_branches import workflow_branch_journeys
@@ -197,6 +198,7 @@ def main():
             approval_profiles(Path(temporary), server.server_port)
             workspace_tool_access(Path(temporary), server.server_port)
             workspace_defaults(Path(temporary))
+            named_worktree_session(Path(temporary), server.server_port)
             path_policy_terminal(Path(temporary))
             path_policy_queue(Path(temporary))
             path_policy_child(Path(temporary))

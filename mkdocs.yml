@@ -65,6 +65,7 @@ nav:
           - Skill commands: commands/skills.md
           - MCP commands: commands/mcp.md
           - Automation: commands/automation.md
+          - Worktrees: commands/worktrees.md
           - Local data and diagnostics: commands/local.md
   - Configuration:
       - Configure Alsvith with Lua: configuration.md

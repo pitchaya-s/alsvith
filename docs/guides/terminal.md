@@ -28,6 +28,8 @@ Clipboard copying uses OSC 52 when the terminal supports it. For exact Markdown 
 
 Use `/provider`, `/model`, and `/effort` to choose inference settings. Use `/profile` to apply a preset, then use `/agents`, `/policy`, `/tools`, `/skills`, or `/mcps` to adjust its individual parts. Use `/workspace` to select the workspace and sharing scope for a conversation. Open `/context` to inspect the current selection.
 
+Start a parallel session from a Git checkout with `alsvth --worktree NAME`. Reuse the name with `--continue` to reopen its latest conversation. [Named worktrees](../commands/worktrees.md)
+
 ## Inspect requests and approvals
 
 Open `/diff` to read the workspace's uncommitted changes, including files Git does not track yet, with added and removed lines colored. It compares the workspace folder with the last commit, or shows what your own command prints when `ui.diff.command` is set. [Diff options](../configuration/terminal.md#terminal-options)

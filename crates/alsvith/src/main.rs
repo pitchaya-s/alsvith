@@ -13,7 +13,9 @@ use std::{
 
 use alsvith_core::{Planning, ReasoningEffort};
 use alsvith_local::{
-    config::{LoadedConfig, config_path, data_path, skills::Overrides as SkillOverrides},
+    config::{
+        ListScope, LoadedConfig, config_path, data_path, skills::Overrides as SkillOverrides,
+    },
     engine::{Engine, Invocation, Options, WorkspaceSelection},
     session::PlanLink,
     store::Store,
@@ -41,7 +43,7 @@ struct Cli {
     #[cfg(unix)]
     #[arg(long, global = true, help_heading = "Global options", conflicts_with_all = [
         "config", "data_dir", "profile", "agent", "policy", "connection", "model", "effort", "workspace",
-        "no_workspace", "share_workspace", "no_share_workspace", "trust_project", "ask_key",
+        "no_workspace", "worktree", "share_workspace", "no_share_workspace", "trust_project", "ask_key",
         "enable_skill_group", "disable_skill_group"
     ])]
     socket: Option<PathBuf>,
@@ -77,6 +79,15 @@ struct Cli {
     /// Select a folder for workspace tools. The default is the launch directory.
     #[arg(long, global = true, help_heading = "Global options")]
     workspace: Option<PathBuf>,
+    /// Create or reopen a named Git worktree and use it as the workspace.
+    #[arg(
+        long,
+        global = true,
+        help_heading = "Global options",
+        value_name = "NAME",
+        conflicts_with = "no_workspace"
+    )]
+    worktree: Option<String>,
     /// Start in personal mode, without a workspace.
     #[arg(long, global = true, help_heading = "Global options", conflicts_with_all = ["workspace", "share_workspace", "trust_project"])]
     no_workspace: bool,
@@ -152,6 +163,11 @@ enum Command {
     Checkpoints {
         #[command(subcommand)]
         command: cli::checkpoints::Command,
+    },
+    /// Create, list or remove named Git worktrees.
+    Worktrees {
+        #[command(subcommand)]
+        command: cli::worktrees::Command,
     },
     /// Inspect or run durable requests.
     Queue {
@@ -358,7 +374,7 @@ async fn dispatch(cli: Cli) -> Result<u8> {
     }
     let config_file = cli.config.unwrap_or_else(config_path);
     let data_dir = cli.data_dir.unwrap_or_else(data_path);
-    let options = Options {
+    let mut options = Options {
         profile: cli.profile,
         agent: cli.agent,
         policy: cli.policy,
@@ -387,16 +403,35 @@ async fn dispatch(cli: Cli) -> Result<u8> {
             cli.disable_skill_group,
         )?,
     };
+    let launch_scope = cli.worktree.is_some().then_some(ListScope::Workspace);
     let launch = match (cli.continue_latest, cli.resume) {
-        (true, _) => tui::Launch::Latest,
+        (true, _) => tui::Launch::Latest(launch_scope),
         (false, Some(Some(session))) => tui::Launch::Session(session),
-        (false, Some(None)) => tui::Launch::Choose,
+        (false, Some(None)) => tui::Launch::Choose(launch_scope),
         (false, None) => tui::Launch::New,
     };
     ensure!(
         cli.command.is_none() || matches!(launch, tui::Launch::New),
         "--continue and --resume reopen a conversation in the terminal interface. Use `alsvth run --resume SESSION` to send one prompt to a saved session"
     );
+    if cli.command.is_none() {
+        ensure!(
+            io::stdin().is_terminal() && io::stdout().is_terminal(),
+            "use `alsvth run` when piping input or output"
+        );
+    }
+    let _worktree = if let Some(name) = cli.worktree {
+        ensure!(
+            !matches!(&cli.command, Some(Command::Worktrees { .. })),
+            "use --workspace to select the source repository for worktree commands"
+        );
+        let worktree =
+            cli::worktrees::session(&name, &config_file, &data_dir, &options.workspace).await?;
+        options.workspace = WorkspaceSelection::Directory(worktree.workspace.clone());
+        Some(worktree)
+    } else {
+        None
+    };
     match cli.command {
         Some(Command::Setup) => setup::run(&config_file, &data_dir).await?,
         Some(Command::Auth { command }) => auth::run(&config_file, &data_dir, command).await?,
@@ -441,6 +476,9 @@ async fn dispatch(cli: Cli) -> Result<u8> {
             let store = Store::open(&data_dir)?;
             let config = LoadedConfig::load(config_file)?;
             cli::checkpoints::run(&store, &config, &options, command).await?;
+        }
+        Some(Command::Worktrees { command }) => {
+            cli::worktrees::run(command, &config_file, &data_dir, &options.workspace).await?;
         }
         Some(Command::Queue {
             command: QueueCommand::Run { session, output },
@@ -583,10 +621,6 @@ async fn dispatch(cli: Cli) -> Result<u8> {
             return one_turn(engine, command.invocation, args.delivery).await;
         }
         None => {
-            ensure!(
-                io::stdin().is_terminal() && io::stdout().is_terminal(),
-                "use `alsvth run` when piping input or output"
-            );
             let config = LoadedConfig::load(config_file.clone())?;
             if config.settings.providers.is_empty() && !tui::configure(&config, &data_dir).await? {
                 return Ok(0);

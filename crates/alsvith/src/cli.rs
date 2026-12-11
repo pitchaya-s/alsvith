@@ -21,3 +21,4 @@ pub(crate) mod text;
 pub(crate) mod tools;
 pub(crate) mod turn;
 pub(crate) mod workflows;
+pub(crate) mod worktrees;

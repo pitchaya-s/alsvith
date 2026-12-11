@@ -6,12 +6,12 @@ use std::{
 
 use alsvith_core::Rule;
 use anyhow::{Context, Result, ensure};
-use tokio::{io::AsyncReadExt, process::Command};
+use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
 
 use crate::tools::unsafe_display_character;
 
-use super::super::{Workspace, missing_path, normal_path};
+use super::super::{Workspace, git, missing_path, normal_path};
 
 pub(super) struct Inventory {
     pub git_head: Option<String>,
@@ -160,28 +160,8 @@ async fn git(
     limit: usize,
     cancel: &CancellationToken,
 ) -> Result<(ExitStatus, Vec<u8>)> {
-    let mut command = Command::new("git");
-    command
-        .env_clear()
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", Path::new("/dev/null"))
-        .args([
-            "--no-optional-locks",
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "core.hooksPath=/dev/null",
-        ])
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .kill_on_drop(true)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    if let Some(path) = std::env::var_os("PATH") {
-        command.env("PATH", path);
-    }
+    let mut command = git::command(root);
+    command.args(args).stderr(Stdio::null());
     let result = async {
         let mut child = command
             .spawn()
