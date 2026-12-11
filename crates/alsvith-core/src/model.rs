@@ -7,6 +7,7 @@ use std::{
 
 use anyhow::{Result, ensure};
 use async_trait::async_trait;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
@@ -17,7 +18,7 @@ use crate::{
 };
 
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
-/// The most pictures one prompt carries.
+/// The most pictures and documents one prompt carries.
 pub const MAX_PROMPT_MEDIA: usize = 8;
 /// The largest picture file, in bytes.
 pub const MAX_IMAGE_FILE_BYTES: usize = 5 * 1024 * 1024;
@@ -28,37 +29,81 @@ pub const MAX_IMAGE_BYTES: usize = MAX_IMAGE_FILE_BYTES.div_ceil(3) * 4;
 /// context budget's three bytes per token.
 pub(crate) const IMAGE_CONTEXT_BYTES: usize = 4 * 1024;
 const IMAGE_MEDIA_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+/// The media type of the documents that models read.
+pub const DOCUMENT_MEDIA_TYPE: &str = "application/pdf";
+/// The largest PDF document, in bytes.
+pub const MAX_DOCUMENT_FILE_BYTES: usize = 10 * 1024 * 1024;
+const MAX_DOCUMENT_BYTES: usize = MAX_DOCUMENT_FILE_BYTES.div_ceil(3) * 4;
+/// The bytes a document page counts for. Providers read a page as its text and often as a
+/// picture of it as well, which comes to a few thousand tokens.
+const DOCUMENT_PAGE_CONTEXT_BYTES: usize = 8 * 1024;
+/// The bytes assumed per page of a PDF that keeps its page objects compressed. Text pages are
+/// usually smaller and scanned pages larger, so the estimate errs on neither side by much.
+const DOCUMENT_BYTES_PER_PAGE: usize = 64 * 1024;
+/// More pages than providers commonly read from one document.
+const MAX_DOCUMENT_PAGES: usize = 100;
 
-/// A picture sent with a user message.
+/// A picture or a PDF document that goes to the model with a message or a tool result.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Media {
-    /// One of `image/png`, `image/jpeg`, `image/gif` and `image/webp`.
+    /// One of `image/png`, `image/jpeg`, `image/gif`, `image/webp` and `application/pdf`.
     pub media_type: String,
-    /// The image file in standard base64.
+    /// The file in standard base64.
     pub data: String,
 }
 
 impl Media {
+    pub fn is_document(&self) -> bool {
+        self.media_type == DOCUMENT_MEDIA_TYPE
+    }
+
     pub fn validate(&self) -> Result<()> {
-        ensure!(
-            IMAGE_MEDIA_TYPES.contains(&self.media_type.as_str()),
-            "pictures must be PNG, JPEG, GIF or WebP"
-        );
+        let limit = if self.is_document() {
+            MAX_DOCUMENT_BYTES
+        } else {
+            ensure!(
+                IMAGE_MEDIA_TYPES.contains(&self.media_type.as_str()),
+                "pictures must be PNG, JPEG, GIF or WebP, and documents PDF"
+            );
+            MAX_IMAGE_BYTES
+        };
         let digits = self.data.trim_end_matches('=');
         ensure!(
             !digits.is_empty()
-                && self.data.len() <= MAX_IMAGE_BYTES
+                && self.data.len() <= limit
                 && self.data.len().is_multiple_of(4)
                 && self.data.len() - digits.len() <= 2
                 && digits
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/'),
-            "a picture must be base64 data of a file up to 5 MiB"
+            "a picture must be base64 data of a file up to 5 MiB, and a document of one up to 10 MiB"
         );
         Ok(())
     }
 
-    /// The size of the picture file that the base64 data encodes.
+    /// The bytes this counts for when the context is measured, in place of its encoded length.
+    pub(crate) fn context_bytes(&self) -> usize {
+        if self.is_document() {
+            self.pages() * DOCUMENT_PAGE_CONTEXT_BYTES
+        } else {
+            IMAGE_CONTEXT_BYTES
+        }
+    }
+
+    /// An estimate of a document's pages: the page objects it shows, or else its size.
+    fn pages(&self) -> usize {
+        let counted = STANDARD
+            .decode(&self.data)
+            .map_or(0, |pdf| count_pages(&pdf));
+        let pages = if counted > 0 {
+            counted
+        } else {
+            self.file_bytes() / DOCUMENT_BYTES_PER_PAGE
+        };
+        pages.clamp(1, MAX_DOCUMENT_PAGES)
+    }
+
+    /// The size of the file that the base64 data encodes.
     pub fn file_bytes(&self) -> usize {
         let padding = self
             .data
@@ -75,7 +120,7 @@ impl Media {
     }
 }
 
-/// What a turn starts from: the prompt text and the pictures that go with it.
+/// What a turn starts from: the prompt text and the pictures and documents that go with it.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Prompt {
     pub text: String,
@@ -227,14 +272,33 @@ impl Message {
     }
 }
 
-/// The bytes that messages fill in a request, with each picture counted as
-/// `IMAGE_CONTEXT_BYTES` instead of its encoded length.
+/// The bytes that messages fill in a request, with each picture and document counted for what
+/// it costs the model rather than its encoded length.
 pub(crate) fn context_bytes(messages: &[Message]) -> Result<usize> {
     let encoded = encoded_bytes(messages)?;
     let media = messages.iter().flat_map(Message::media);
-    Ok(media.fold(encoded, |bytes, image| {
-        bytes - image.data.len() + IMAGE_CONTEXT_BYTES
+    Ok(media.fold(encoded, |bytes, media| {
+        bytes - media.data.len() + media.context_bytes()
     }))
+}
+
+/// The page objects of a PDF, `/Type /Page` without the `/Pages` that group them.
+fn count_pages(pdf: &[u8]) -> usize {
+    const MARKER: &[u8] = b"/Type";
+    let mut pages = 0;
+    let mut rest = pdf;
+    while let Some(at) = rest
+        .windows(MARKER.len())
+        .position(|window| window == MARKER)
+    {
+        rest = &rest[at + MARKER.len()..];
+        if let Some(name) = rest.trim_ascii_start().strip_prefix(b"/Page")
+            && !name.first().is_some_and(u8::is_ascii_alphanumeric)
+        {
+            pages += 1;
+        }
+    }
+    pages
 }
 
 /// `context_bytes` for one message, without the brackets of a list.
@@ -452,6 +516,84 @@ mod tests {
         ] {
             assert!(picture(data).validate().is_err(), "{data}");
         }
+    }
+
+    fn document(pdf: &[u8]) -> Media {
+        Media {
+            media_type: DOCUMENT_MEDIA_TYPE.into(),
+            data: STANDARD.encode(pdf),
+        }
+    }
+
+    #[test]
+    fn documents_may_be_larger_than_pictures_but_only_as_pdf() {
+        // Base64 comes in groups of three bytes, so a limit can be passed only by a whole group.
+        let large = vec![0; MAX_IMAGE_FILE_BYTES + 3];
+        assert!(document(&large).validate().is_ok());
+        let picture = Media {
+            media_type: "image/png".into(),
+            data: STANDARD.encode(&large),
+        };
+        assert!(picture.validate().is_err());
+        assert!(
+            document(&vec![0; MAX_DOCUMENT_FILE_BYTES])
+                .validate()
+                .is_ok()
+        );
+        assert!(
+            document(&vec![0; MAX_DOCUMENT_FILE_BYTES + 3])
+                .validate()
+                .is_err()
+        );
+        let other = Media {
+            media_type: "application/zip".into(),
+            data: STANDARD.encode(b"PK"),
+        };
+        let error = other.validate().unwrap_err();
+        assert!(error.to_string().contains("documents PDF"), "{error}");
+    }
+
+    #[test]
+    fn page_objects_are_counted_without_the_tree_that_groups_them() {
+        let pdf = b"%PDF-1.7\n1 0 obj << /Type /Pages /Kids [2 0 R 3 0 R] /Count 2 >>\n\
+            2 0 obj << /Type /Page /Parent 1 0 R >>\n3 0 obj <</Type/Page/Parent 1 0 R>>\n\
+            4 0 obj << /Type /PageLabel >>\n%%EOF";
+        assert_eq!(count_pages(pdf), 2);
+        assert_eq!(count_pages(b"%PDF-1.7\n/Type"), 0);
+    }
+
+    #[test]
+    fn a_document_counts_for_its_pages() -> Result<()> {
+        let two_pages = b"%PDF-1.7 << /Type /Page >> << /Type /Page >>";
+        assert_eq!(
+            document(two_pages).context_bytes(),
+            2 * DOCUMENT_PAGE_CONTEXT_BYTES
+        );
+        // Compressed page objects leave the size to estimate the pages.
+        let compressed = vec![0; 10 * DOCUMENT_BYTES_PER_PAGE];
+        assert_eq!(
+            document(&compressed).context_bytes(),
+            10 * DOCUMENT_PAGE_CONTEXT_BYTES
+        );
+        assert_eq!(
+            document(b"%PDF-1.7").context_bytes(),
+            DOCUMENT_PAGE_CONTEXT_BYTES
+        );
+        let huge = vec![0; MAX_DOCUMENT_FILE_BYTES];
+        assert_eq!(
+            document(&huge).context_bytes(),
+            MAX_DOCUMENT_PAGES * DOCUMENT_PAGE_CONTEXT_BYTES
+        );
+
+        let with_document = [Message::User {
+            text: "Summarize the report.".into(),
+            media: vec![document(&compressed)],
+        }];
+        let base = context_bytes(&[Message::user("Summarize the report.")])?;
+        let measured = context_bytes(&with_document)?;
+        assert!(measured > base + 10 * DOCUMENT_PAGE_CONTEXT_BYTES);
+        assert!(measured < base + 10 * DOCUMENT_PAGE_CONTEXT_BYTES + 256);
+        Ok(())
     }
 
     #[test]

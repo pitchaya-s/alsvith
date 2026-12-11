@@ -3,13 +3,14 @@
 use std::{sync::Mutex, time::Duration};
 
 use alsvith_core::{
-    Fallback, Inference, Model, ModelReply, ModelSink, ModelUnavailable, ReasoningEffort,
+    Fallback, Inference, Message, Model, ModelReply, ModelSink, ModelUnavailable, ReasoningEffort,
 };
 use anyhow::Result;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::HttpModel;
+use crate::config::MediaRefusal;
 
 pub(super) struct Fallbacks {
     models: Vec<HttpModel>,
@@ -48,10 +49,6 @@ impl Fallbacks {
         cancel: CancellationToken,
     ) -> Result<ModelReply> {
         let (order, passed_over) = self.order();
-        let pictures = inference
-            .history
-            .iter()
-            .any(|message| !message.media().is_empty());
         let mut failures: Vec<_> = passed_over
             .map(|reason| format!("{}: {reason}", primary.label))
             .into_iter()
@@ -62,8 +59,20 @@ impl Fallbacks {
                 0 => primary,
                 _ => &self.models[index - 1],
             };
-            if index > 0 && pictures && !model.accepts_images() {
-                failures.push(format!("{}: does not take pictures", model.label));
+            // A fallback whose settings refuse the conversation's media would only fail too.
+            let refusal = inference
+                .history
+                .iter()
+                .flat_map(Message::media)
+                .find_map(|media| match model.media_refusal(&media.media_type) {
+                    Some(MediaRefusal::NoPictures) => Some("does not take pictures"),
+                    Some(MediaRefusal::NoDocuments) => Some("does not read PDF documents"),
+                    _ => None,
+                });
+            if index > 0
+                && let Some(reason) = refusal
+            {
+                failures.push(format!("{}: {reason}", model.label));
                 continue;
             }
             let effort = if model.validate_effort(inference.effort).is_ok() {

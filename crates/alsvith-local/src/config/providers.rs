@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use alsvith_core::{ReasoningEffort, TokenPrices};
+use alsvith_core::{DOCUMENT_MEDIA_TYPE, ReasoningEffort, TokenPrices};
 use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
@@ -18,11 +18,13 @@ pub enum ProviderKind {
     Gemini,
 }
 
-/// Why a connection cannot send a picture.
+/// Why a connection cannot send a picture or a document.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PictureRefusal {
+pub enum MediaRefusal {
     /// The connection says that its model takes no pictures.
     NoPictures,
+    /// The connection says that its model takes no PDF documents.
+    NoDocuments,
     /// The provider takes pictures, but not of this type.
     MediaType,
 }
@@ -84,6 +86,11 @@ pub struct ProviderConfig {
     /// earlier turns are left out of requests with a note in their place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub images: Option<bool>,
+    /// Whether the model reads PDF documents. Unset means requests carry them and the provider
+    /// decides. With `false`, a turn that attaches one is refused, and documents from earlier
+    /// turns and tool results are left out of requests with a note in their place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub documents: Option<bool>,
     /// Prices in USD per million tokens keyed by the exact provider model ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pricing: BTreeMap<String, TokenPrices>,
@@ -134,6 +141,7 @@ impl ProviderConfig {
             idle_timeout_seconds: None,
             prompt_caching: None,
             images: None,
+            documents: None,
             pricing: BTreeMap::new(),
             fallback: Vec::new(),
             fallback_cooldown_seconds: None,
@@ -186,13 +194,15 @@ impl ProviderConfig {
         Ok(())
     }
 
-    /// Why a picture of `media_type` cannot go to this connection, if it cannot. Gemini takes
-    /// PNG, JPEG and WebP pictures but not GIF.
-    pub fn picture_refusal(&self, media_type: &str) -> Option<PictureRefusal> {
-        if self.images == Some(false) {
-            Some(PictureRefusal::NoPictures)
+    /// Why a picture or document of `media_type` cannot go to this connection, if it cannot.
+    /// Gemini takes PNG, JPEG and WebP pictures but not GIF.
+    pub fn media_refusal(&self, media_type: &str) -> Option<MediaRefusal> {
+        if media_type == DOCUMENT_MEDIA_TYPE {
+            (self.documents == Some(false)).then_some(MediaRefusal::NoDocuments)
+        } else if self.images == Some(false) {
+            Some(MediaRefusal::NoPictures)
         } else if self.kind == ProviderKind::Gemini && media_type == "image/gif" {
-            Some(PictureRefusal::MediaType)
+            Some(MediaRefusal::MediaType)
         } else {
             None
         }

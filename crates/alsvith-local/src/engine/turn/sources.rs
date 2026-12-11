@@ -1,12 +1,14 @@
 use std::{fmt::Write, path::PathBuf};
 
-use alsvith_core::{MAX_IMAGE_FILE_BYTES, Media, Rule};
+use alsvith_core::{
+    DOCUMENT_MEDIA_TYPE, MAX_DOCUMENT_FILE_BYTES, MAX_IMAGE_FILE_BYTES, Media, Rule,
+};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 
 use crate::{
-    config::PictureRefusal,
-    session::{Picture, USER_PICTURE_PREFIX, USER_SOURCE_PREFIX, picture_type},
+    config::MediaRefusal,
+    session::{Picture, USER_DOCUMENT_PREFIX, USER_PICTURE_PREFIX, USER_SOURCE_PREFIX, media_type},
     store::SessionOwner,
     store::workflows::artifacts::ArtifactAttachment,
     workspace::Workspace,
@@ -64,15 +66,18 @@ impl Engine {
             )?;
         }
         let model = self.model.model_name();
-        for image in &sources.media {
-            match self.model.picture_refusal(&image.media_type) {
+        for media in &sources.media {
+            match self.model.media_refusal(&media.media_type) {
                 None => {}
-                Some(PictureRefusal::NoPictures) => bail!(
+                Some(MediaRefusal::NoPictures) => bail!(
                     "the model {model:?} does not take pictures. Attach text files, or choose a model whose connection allows images"
                 ),
-                Some(PictureRefusal::MediaType) => bail!(
+                Some(MediaRefusal::NoDocuments) => bail!(
+                    "the model {model:?} does not read PDF documents. Attach text files, or choose a model whose connection allows documents"
+                ),
+                Some(MediaRefusal::MediaType) => bail!(
                     "the model {model:?} does not take {} pictures. Attach a PNG, JPEG or WebP picture instead",
-                    image.media_type
+                    media.media_type
                 ),
             }
         }
@@ -92,21 +97,34 @@ fn collect_sources(
     let mut sources = TurnSources::default();
     for path in paths {
         let name = path.display().to_string();
-        let data = workspace.read_selected_bytes(path, MAX_IMAGE_FILE_BYTES)?;
-        if let Some(media_type) = picture_type(&data) {
+        let data = workspace.read_selected_bytes(path, MAX_DOCUMENT_FILE_BYTES)?;
+        if let Some(media_type) = media_type(&data) {
+            let document = media_type == DOCUMENT_MEDIA_TYPE;
+            ensure!(
+                document || data.len() <= MAX_IMAGE_FILE_BYTES,
+                "{name:?} has {} bytes, more than the 5 MiB a picture can have",
+                data.len()
+            );
             sources.media.push(Media {
                 media_type: media_type.into(),
                 data: STANDARD.encode(&data),
             });
+            let (prefix, kind) = if document {
+                (USER_DOCUMENT_PREFIX, "document")
+            } else {
+                (USER_PICTURE_PREFIX, "picture")
+            };
             write!(
                 sources.text,
-                "{USER_PICTURE_PREFIX} {name:?} is picture {} sent with this message.",
+                "{prefix} {name:?} is {kind} {} sent with this message.",
                 sources.media.len()
             )?;
             continue;
         }
         let data = String::from_utf8(data).with_context(|| {
-            format!("{name:?} is neither UTF-8 text nor a PNG, JPEG, GIF or WebP picture")
+            format!(
+                "{name:?} is neither UTF-8 text, a PNG, JPEG, GIF or WebP picture, nor a PDF document"
+            )
         })?;
         ensure_source_limit(&sources.text, &data)?;
         write!(sources.text, "{USER_SOURCE_PREFIX} {name:?}")?;

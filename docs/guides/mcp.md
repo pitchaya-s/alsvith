@@ -6,7 +6,7 @@ Model Context Protocol servers can make additional tools, prompts and resources 
 
 Declare a server under `mcp` in your Lua configuration. Review the executable or endpoint and use `alsvth config check` before reloading. [Server configuration](../configuration/mcp.md#connect-an-mcp-server)
 
-The model receives the text of a tool's result and its structured content. Pictures in the result go to the model as pictures, up to four of them. Audio and embedded resources are counted in the result rather than sent. [Pictures from tools](tools.md#work-with-files-and-commands)
+The model receives the text of a tool's result and its structured content. Pictures in the result go to the model as pictures, and embedded resources that hold a picture or a PDF go to it as attachments, up to four in all. Audio, links, and other embedded resources are counted in the result rather than sent. [Pictures from tools](tools.md#work-with-files-and-commands)
 
 ## Find tools in a large catalog
 

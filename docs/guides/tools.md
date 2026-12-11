@@ -21,6 +21,8 @@ Ask the model to read or search files in the selected workspace. Open the review
 
 `files_read` also opens a PNG, JPEG, GIF or WebP picture of up to 5 MiB, so the model can look at a screenshot or a diagram in the workspace. Alsvith knows a picture by its first bytes, not its name, and sends the picture itself with the result. Pictures from MCP tools arrive the same way. A result carries up to four pictures. Each request carries the eight newest pictures from tool results, and an older one gives way to a note, so the model can call the tool again to see it. When the connection sets `images = false`, the model reads a note in place of each picture, and a Gemini model reads one in place of each GIF. [Connection settings](../configuration/models.md#providers)
 
+`files_read` opens a PDF document of up to 10 MiB the same way, and the model reads the document's pages directly. Documents count toward the four attachments of a result and the eight that a request carries from tool results. When the connection sets `documents = false`, the model reads a note in place of each document.
+
 `files_search` matches literal text by default. Set `regex` for a regular expression, `ignore_case` to fold case, `glob` to choose the files, and `context` for up to five lines around each match. `files_list` accepts the same `glob`. A glob without `/` matches file names in any directory, and other globs match workspace-relative paths where `**` crosses directories. Patterns use linear-time matching and have no backreferences or lookaround. Both tools skip paths matched by workspace `.gitignore` files by default. [File discovery settings](../configuration/workspace.md#file-discovery)
 
 ```sh

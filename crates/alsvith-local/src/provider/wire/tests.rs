@@ -801,10 +801,10 @@ fn only_the_newest_tool_pictures_reach_a_request() {
         },
     };
     let fits = [result("a", 4), result("b", 4)];
-    assert!(retire_tool_pictures(&fits).is_none());
+    assert!(retire_tool_media(&fits).is_none());
 
     let history = [result("a", 4), result("b", 4), result("c", 2)];
-    let retired = retire_tool_pictures(&history).unwrap();
+    let retired = retire_tool_media(&history).unwrap();
     let Message::Tool { result: first } = &retired[0] else {
         panic!("expected a tool result");
     };
@@ -891,4 +891,118 @@ fn gemini_reads_a_note_in_place_of_each_gif_picture() {
             .iter()
             .any(|block| block["source"]["media_type"] == "image/gif")
     );
+}
+
+#[test]
+fn documents_use_each_protocol_file_shape_and_stay_out_when_the_connection_declines_them()
+-> Result<()> {
+    use alsvith_core::{Call, Completion, DOCUMENT_MEDIA_TYPE, Media, ReasoningEffort};
+
+    let pdf = Media {
+        media_type: DOCUMENT_MEDIA_TYPE.into(),
+        data: "JVBERi0xLjc=".into(),
+    };
+    let url = "data:application/pdf;base64,JVBERi0xLjc=";
+    let history = [
+        Message::User {
+            text: "Summarize the report.".into(),
+            media: vec![pdf.clone()],
+        },
+        Message::Assistant {
+            response: Completion {
+                calls: vec![Call {
+                    id: "read".into(),
+                    name: "files_read".into(),
+                    arguments: json!({"path": "appendix.pdf"}),
+                    continuation: None,
+                }],
+                ..Completion::default()
+            },
+        },
+        Message::Tool {
+            result: ToolResult {
+                call_id: "read".into(),
+                name: "files_read".into(),
+                status: Status::Completed,
+                content: "appendix.pdf is a PDF document.".into(),
+                source: Some("appendix.pdf".into()),
+                media: vec![pdf.clone()],
+            },
+        },
+    ];
+    let body = |kind, documents: Option<bool>| {
+        let provider = ProviderConfig {
+            documents,
+            images: Some(false),
+            tool_mode: Some("compatible".into()),
+            ..ProviderConfig::new(kind, "fixture-model")
+        };
+        request(
+            &provider,
+            Inference {
+                instructions: "synthetic",
+                history: &history,
+                tools: &[],
+                max_output_tokens: 256,
+                effort: ReasoningEffort::default(),
+                output_schema: None,
+            },
+        )
+        .map(|(_, body)| body)
+    };
+
+    // A connection without pictures still sends documents unless it declines them too.
+    let chat = body(ProviderKind::OpenaiCompatible, None)?;
+    let file = json!({"type":"file", "file":{"filename":"document-1.pdf", "file_data":url}});
+    assert_eq!(
+        chat["messages"][1]["content"],
+        json!([{"type":"text", "text":"Summarize the report."}, file])
+    );
+    assert_eq!(
+        chat["messages"][4]["content"],
+        json!([
+            {"type":"text", "text":"The files_read call read returned this document:"},
+            file,
+        ])
+    );
+
+    let responses = body(ProviderKind::OpenaiResponses, None)?;
+    let file = json!({"type":"input_file", "filename":"document-1.pdf", "file_data":url});
+    assert_eq!(responses["input"][0]["content"][1], file);
+    assert_eq!(responses["input"][2]["output"][1], file);
+
+    let anthropic = body(ProviderKind::Anthropic, None)?;
+    let document = json!({"type":"document", "source":{
+        "type":"base64", "media_type":"application/pdf", "data":"JVBERi0xLjc=",
+    }});
+    assert_eq!(anthropic["messages"][0]["content"][0], document);
+    assert_eq!(
+        anthropic["messages"][2]["content"][0]["content"][1],
+        document
+    );
+
+    let gemini = body(ProviderKind::Gemini, None)?;
+    let inline = json!({"inlineData":{"mimeType":"application/pdf", "data":"JVBERi0xLjc="}});
+    assert_eq!(gemini["contents"][0]["parts"][0], inline);
+    assert_eq!(
+        gemini["contents"][2]["parts"][0]["functionResponse"]["parts"],
+        json!([inline])
+    );
+
+    let declined = body(ProviderKind::OpenaiCompatible, Some(false))?;
+    let messages = declined["messages"].as_array().unwrap();
+    assert!(!declined.to_string().contains("JVBER"));
+    assert_eq!(
+        messages[1]["content"],
+        "Summarize the report.\n\n[1 document was left out of this request because this model does not read PDF documents.]"
+    );
+    assert_eq!(messages.len(), 4);
+    let output: Value = serde_json::from_str(messages[3]["content"].as_str().unwrap())?;
+    assert!(
+        output["output"]
+            .as_str()
+            .unwrap()
+            .ends_with("because this model does not read PDF documents.]")
+    );
+    Ok(())
 }

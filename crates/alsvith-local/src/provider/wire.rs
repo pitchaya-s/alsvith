@@ -7,7 +7,7 @@ use alsvith_core::{
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
-use crate::config::{PictureRefusal, ProviderConfig, ProviderKind, StructuredOutputMode};
+use crate::config::{MediaRefusal, ProviderConfig, ProviderKind, StructuredOutputMode};
 
 mod anthropic;
 mod chat;
@@ -48,10 +48,10 @@ pub(super) fn request(
 ) -> Result<(String, Value)> {
     config.validate_effort(inference.effort)?;
     let mut history = Cow::Borrowed(inference.history);
-    if let Some(kept) = leave_out_pictures(&history, config) {
+    if let Some(kept) = leave_out_media(&history, config) {
         history = Cow::Owned(kept);
     }
-    if let Some(retired) = retire_tool_pictures(&history) {
+    if let Some(retired) = retire_tool_media(&history) {
         history = Cow::Owned(retired);
     }
     let inference = Inference {
@@ -127,37 +127,38 @@ pub(super) fn request(
     Ok((route, body))
 }
 
-/// The most pictures that tool results bring to one request. Older ones give way to a note, so
-/// that a session of screenshots stays within request size limits.
-const MAX_REQUEST_TOOL_PICTURES: usize = 8;
+/// The most pictures and documents that tool results bring to one request. Older ones give way
+/// to a note, so that a session of screenshots stays within request size limits.
+const MAX_REQUEST_TOOL_MEDIA: usize = 8;
 
-/// History with only the newest `MAX_REQUEST_TOOL_PICTURES` tool pictures, or `None` when every
-/// one of them fits.
-fn retire_tool_pictures(history: &[Message]) -> Option<Vec<Message>> {
-    let tool_pictures = |message: &Message| match message {
+/// History with only the newest `MAX_REQUEST_TOOL_MEDIA` pictures and documents from tool
+/// results, or `None` when every one of them fits.
+fn retire_tool_media(history: &[Message]) -> Option<Vec<Message>> {
+    let tool_media = |message: &Message| match message {
         Message::Tool { result } => result.media.len(),
         _ => 0,
     };
-    let total: usize = history.iter().map(tool_pictures).sum();
+    let total: usize = history.iter().map(tool_media).sum();
     let mut excess = total
-        .checked_sub(MAX_REQUEST_TOOL_PICTURES)
+        .checked_sub(MAX_REQUEST_TOOL_MEDIA)
         .filter(|&n| n > 0)?;
     Some(
         history
             .iter()
             .map(|message| match message {
                 Message::Tool { result } if excess > 0 && !result.media.is_empty() => {
-                    let retired = excess.min(result.media.len());
-                    excess -= retired;
+                    let count = excess.min(result.media.len());
+                    excess -= count;
                     let mut result = result.clone();
-                    result.media.drain(..retired);
+                    let retired: Vec<_> = result.media.drain(..count).collect();
+                    let kind = media_kind(&retired);
                     result.content.push_str(&format!(
                         "\n\n[{} no longer sent to the model. Call the tool again to see {}.]",
-                        match retired {
-                            1 => "1 picture from this result is".to_owned(),
-                            count => format!("{count} pictures from this result are"),
+                        match count {
+                            1 => format!("1 {kind} from this result is"),
+                            count => format!("{count} {kind}s from this result are"),
                         },
-                        if retired == 1 { "it" } else { "them" },
+                        if count == 1 { "it" } else { "them" },
                     ));
                     Message::Tool { result }
                 }
@@ -167,55 +168,86 @@ fn retire_tool_pictures(history: &[Message]) -> Option<Vec<Message>> {
     )
 }
 
-/// History without the pictures the connection cannot send, with a note in their place, or
-/// `None` when it can send every one.
-fn leave_out_pictures(history: &[Message], config: &ProviderConfig) -> Option<Vec<Message>> {
-    let refusal = |image: &Media| config.picture_refusal(&image.media_type);
-    history
+/// What notes call a group of media: pictures, documents, or attachments when it holds both.
+fn media_kind(media: &[Media]) -> &'static str {
+    let documents = media.iter().filter(|media| media.is_document()).count();
+    match documents {
+        0 => "picture",
+        documents if documents == media.len() => "document",
+        _ => "attachment",
+    }
+}
+
+/// History without the pictures and documents the connection cannot send, with a note in
+/// their place, or `None` when it can send every one.
+fn leave_out_media(history: &[Message], config: &ProviderConfig) -> Option<Vec<Message>> {
+    let refusal = |media: &Media| config.media_refusal(&media.media_type);
+    if !history
         .iter()
         .flat_map(Message::media)
-        .any(|image| refusal(image).is_some())
-        .then(|| {
-            history
-                .iter()
-                .map(|message| {
-                    let (kept, left_out): (Vec<_>, Vec<_>) = message
-                        .media()
-                        .iter()
-                        .cloned()
-                        .partition(|image| refusal(image).is_none());
-                    let Some(first) = left_out.first() else {
-                        return message.clone();
+        .any(|media| refusal(media).is_some())
+    {
+        return None;
+    }
+    Some(
+        history
+            .iter()
+            .map(|message| {
+                let mut kept = Vec::new();
+                // What was left out and why, in the order the reasons first apply.
+                let mut left_out: Vec<(&str, String, usize)> = Vec::new();
+                for media in message.media() {
+                    let Some(refusal) = refusal(media) else {
+                        kept.push(media.clone());
+                        continue;
                     };
-                    let reason = match refusal(first) {
-                        Some(PictureRefusal::MediaType) => {
-                            format!("this model does not take {} pictures", first.media_type)
+                    let (kind, reason) = match refusal {
+                        MediaRefusal::NoPictures => {
+                            ("picture", "this model does not take pictures".to_owned())
                         }
-                        _ => "this model does not take pictures".to_owned(),
+                        MediaRefusal::NoDocuments => (
+                            "document",
+                            "this model does not read PDF documents".to_owned(),
+                        ),
+                        MediaRefusal::MediaType => (
+                            "picture",
+                            format!("this model does not take {} pictures", media.media_type),
+                        ),
                     };
-                    let note = format!(
-                        "\n\n[{} left out of this request because {reason}.]",
-                        match left_out.len() {
-                            1 => "1 picture was".to_owned(),
-                            count => format!("{count} pictures were"),
-                        }
-                    );
-                    match message {
-                        Message::User { text, .. } => Message::User {
-                            text: format!("{text}{note}"),
-                            media: kept,
-                        },
-                        Message::Tool { result } => {
-                            let mut result = result.clone();
-                            result.content.push_str(&note);
-                            result.media = kept;
-                            Message::Tool { result }
-                        }
-                        Message::Assistant { .. } => message.clone(),
+                    match left_out.iter_mut().find(|(_, known, _)| *known == reason) {
+                        Some((.., count)) => *count += 1,
+                        None => left_out.push((kind, reason, 1)),
                     }
-                })
-                .collect()
-        })
+                }
+                if left_out.is_empty() {
+                    return message.clone();
+                }
+                let note: String = left_out
+                    .iter()
+                    .map(|(kind, reason, count)| {
+                        let subject = match count {
+                            1 => format!("1 {kind} was"),
+                            count => format!("{count} {kind}s were"),
+                        };
+                        format!("\n\n[{subject} left out of this request because {reason}.]")
+                    })
+                    .collect();
+                match message {
+                    Message::User { text, .. } => Message::User {
+                        text: format!("{text}{note}"),
+                        media: kept,
+                    },
+                    Message::Tool { result } => {
+                        let mut result = result.clone();
+                        result.content.push_str(&note);
+                        result.media = kept;
+                        Message::Tool { result }
+                    }
+                    Message::Assistant { .. } => message.clone(),
+                }
+            })
+            .collect(),
+    )
 }
 
 fn add_block(messages: &mut Vec<Value>, role: &str, container: &str, block: Value) {

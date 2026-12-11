@@ -532,7 +532,7 @@ pub fn validate_prompt(prompt: &str) -> Result<()> {
 
 pub fn validate_media(media: &[Media]) -> Result<()> {
     if media.len() > MAX_PROMPT_MEDIA {
-        bail!("a prompt carries at most {MAX_PROMPT_MEDIA} pictures");
+        bail!("a prompt carries at most {MAX_PROMPT_MEDIA} pictures and documents");
     }
     media.iter().try_for_each(Media::validate)
 }

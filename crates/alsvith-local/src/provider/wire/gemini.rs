@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use alsvith_core::{Call, Inference, Message, ModelDelta};
+use alsvith_core::{Call, Inference, Media, Message, ModelDelta};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 
@@ -26,19 +26,19 @@ pub(super) fn request(inference: Inference<'_>) -> Value {
     body
 }
 
+/// A picture or a PDF document, which Gemini takes in the same form.
+fn inline_data(media: &Media) -> Value {
+    json!({"inlineData":{"mimeType":media.media_type, "data":media.data}})
+}
+
 fn history(history: &[Message]) -> Vec<Value> {
     let mut input = Vec::new();
     let mut call_ids = BTreeMap::new();
     for message in history {
         match message {
             Message::User { text, media } => {
-                for image in media {
-                    add_block(
-                        &mut input,
-                        "user",
-                        "parts",
-                        json!({"inlineData":{"mimeType":image.media_type, "data":image.data}}),
-                    );
+                for media in media {
+                    add_block(&mut input, "user", "parts", inline_data(media));
                 }
                 add_block(&mut input, "user", "parts", json!({"text":text}));
             }
@@ -69,9 +69,8 @@ fn history(history: &[Message]) -> Vec<Value> {
                     part["functionResponse"]["id"] = json!(id);
                 }
                 if !result.media.is_empty() {
-                    part["functionResponse"]["parts"] = json!(result.media.iter().map(|image| {
-                        json!({"inlineData":{"mimeType":image.media_type, "data":image.data}})
-                    }).collect::<Vec<_>>());
+                    part["functionResponse"]["parts"] =
+                        result.media.iter().map(inline_data).collect();
                 }
                 add_block(&mut input, "user", "parts", part);
             }

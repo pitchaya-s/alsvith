@@ -1,10 +1,13 @@
-//! Pictures attached to a turn and how each connection setting treats them.
+//! Pictures and documents attached to a turn and how each connection setting treats them.
 
 use super::*;
 
 /// The first bytes of a PNG file, enough for Alsvith to know it as a picture.
 const PNG: &[u8] =
     b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89";
+
+/// A one-page PDF, enough for Alsvith to know it as a document.
+const PDF: &[u8] = b"%PDF-1.7\n1 0 obj << /Type /Page >> endobj\n%%EOF\n";
 
 fn picture_fixture(
     replies: Vec<String>,
@@ -135,7 +138,9 @@ fn a_file_that_is_neither_text_nor_a_picture_is_refused() {
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
-        error.contains("is neither UTF-8 text nor a PNG, JPEG, GIF or WebP picture"),
+        error.contains(
+            "is neither UTF-8 text, a PNG, JPEG, GIF or WebP picture, nor a PDF document"
+        ),
         "{error}"
     );
     drop(fixture);
@@ -280,6 +285,102 @@ fn a_gemini_connection_refuses_a_gif_before_any_request() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
         error.contains(r#"the model "fixture-model" does not take image/gif pictures"#),
+        "{error}"
+    );
+    drop(fixture);
+    assert!(server.join().unwrap().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn documents_attached_or_read_reach_the_model_as_files() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    let (fixture, server) = picture_fixture(
+        vec![
+            chat_call("files_read", json!({"path": "appendix.pdf"}), true),
+            chat_text("The report and its appendix agree."),
+        ],
+        "images = false,",
+    );
+    let workspace = fixture.workspace();
+    fs::write(workspace.join("report.pdf"), PDF).unwrap();
+    fs::write(workspace.join("appendix.pdf"), PDF).unwrap();
+    let output = fixture
+        .app()
+        .arg("--workspace")
+        .arg(&workspace)
+        .args(["run", "--json", "--attach", "report.pdf"])
+        .arg("Check the report against appendix.pdf.")
+        .output()
+        .unwrap();
+    let stdout = successful(output);
+    let id = events(stdout.as_bytes())[0]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let file = json!({"type":"file", "file":{
+        "filename":"document-1.pdf",
+        "file_data":format!("data:application/pdf;base64,{}", STANDARD.encode(PDF)),
+    }});
+
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    let prompt = &requests[0].body["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["content"];
+    let text = prompt[0]["text"].as_str().unwrap();
+    assert!(
+        text.contains(r#""report.pdf" is document 1 sent with this message."#),
+        "{text}"
+    );
+    assert_eq!(prompt[1], file);
+    let messages = requests[1].body["messages"].as_array().unwrap();
+    let output = messages[messages.len() - 2]["content"].as_str().unwrap();
+    assert!(
+        output.contains(&format!(
+            "appendix.pdf is a PDF document (application/pdf, {} bytes), attached to this result.",
+            PDF.len()
+        )),
+        "{output}"
+    );
+    assert_eq!(
+        messages.last().unwrap()["content"],
+        json!([
+            {"type":"text", "text":"The files_read call call_demo returned this document:"},
+            file,
+        ])
+    );
+
+    let shown = successful(
+        fixture
+            .app()
+            .args(["sessions", "show", &id])
+            .output()
+            .unwrap(),
+    );
+    assert!(shown.contains("You (Document report.pdf)"), "{shown}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_connection_that_declines_documents_refuses_them_before_any_request() {
+    let (fixture, server) = picture_fixture(vec![], "documents = false,");
+    let workspace = fixture.workspace();
+    fs::write(workspace.join("report.pdf"), PDF).unwrap();
+    let output = fixture
+        .app()
+        .arg("--workspace")
+        .arg(&workspace)
+        .args(["run", "--attach", "report.pdf", "Summarize the report."])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains(r#"the model "fixture-model" does not read PDF documents"#),
         "{error}"
     );
     drop(fixture);

@@ -15,12 +15,12 @@ use agent_client_protocol::{
     },
 };
 use alsvith_core::{
-    Decision, Effect, Event, EventBody, Plan, Review, Reviewer, Status,
+    Decision, Effect, Event, EventBody, Media, Plan, Review, Reviewer, Status,
     question::{QuestionRequest, QuestionResponse},
 };
 use alsvith_local::{
     engine::{Engine, Invocation, PreparedCommand, RunSignals},
-    session::{Picture, RequestStatus, user_prompt},
+    session::{Picture, RequestStatus, media_line, user_prompt},
     tools::{TodoList, TodoStatus},
 };
 use anyhow::{Result, bail, ensure};
@@ -284,7 +284,15 @@ impl Updates {
                 self.send(SessionUpdate::UserMessageChunk(ContentChunk::new(
                     user_prompt(&text).into(),
                 )))?;
-                for image in media {
+                // Editors show pictures. Documents are named instead of sent back.
+                if media.iter().any(Media::is_document)
+                    && let Some(line) = media_line(&text, media.len())
+                {
+                    self.send(SessionUpdate::UserMessageChunk(ContentChunk::new(
+                        format!("\n{line}").into(),
+                    )))?;
+                }
+                for image in media.into_iter().filter(|media| !media.is_document()) {
                     self.send(SessionUpdate::UserMessageChunk(ContentChunk::new(
                         ContentBlock::Image(ImageContent::new(image.data, image.media_type)),
                     )))?;
@@ -384,10 +392,18 @@ impl Updates {
                 } else {
                     ToolCallStatus::Failed
                 };
+                // The result's text already names any document, which editors cannot show.
                 let mut content = vec![text_content(result.content)];
-                content.extend(result.media.into_iter().map(|image| {
-                    ContentBlock::Image(ImageContent::new(image.data, image.media_type)).into()
-                }));
+                content.extend(
+                    result
+                        .media
+                        .into_iter()
+                        .filter(|media| !media.is_document())
+                        .map(|image| {
+                            ContentBlock::Image(ImageContent::new(image.data, image.media_type))
+                                .into()
+                        }),
+                );
                 self.tool(&mut progress, id, &result.name, None, status, content)?;
                 if let Some(list) = todo {
                     let entries = list

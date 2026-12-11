@@ -257,7 +257,7 @@ pub struct PasteSettings {
 impl Default for PasteSettings {
     fn default() -> Self {
         Self {
-            attach_extensions: ["png", "jpg", "jpeg", "gif", "webp"]
+            attach_extensions: ["png", "jpg", "jpeg", "gif", "webp", "pdf"]
                 .map(String::from)
                 .into(),
             collapse_lines: 10,

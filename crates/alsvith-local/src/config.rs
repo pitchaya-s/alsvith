@@ -68,7 +68,7 @@ pub use profile::{
     AlertKind, Command, Execution, Notifications, PlanningSettings, Profile, UnfocusedAlert,
 };
 pub use providers::{
-    PictureRefusal, ProviderConfig, ProviderKind, StructuredOutputMode, validate_provider,
+    MediaRefusal, ProviderConfig, ProviderKind, StructuredOutputMode, validate_provider,
 };
 pub use reasoning::ReasoningSummary;
 pub use sampling::Sampling;

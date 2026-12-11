@@ -44,6 +44,7 @@ Each `providers.NAME` defines an inference connection. Set `profiles.NAME.provid
 | `idle_timeout_seconds` | 1–3600, 300 by default | Treat the request as stalled when the endpoint sends nothing for this long. Raise it for a local model that loads slowly. |
 | `prompt_caching` | `true` or `false`, on by default for `anthropic` | Mark the instructions, tools, and conversation so Anthropic bills repeated input at its cached rate. |
 | `images` | `true` or `false`. Unset by default | Say whether the model takes pictures. Unset, attached pictures are sent and the provider decides. With `false`, a turn that attaches a picture is refused before any request, and pictures from earlier turns and from tool results are replaced by a note saying they were left out. |
+| `documents` | `true` or `false`. Unset by default | Say whether the model reads PDF documents. Unset, attached documents are sent and the provider decides. With `false`, a turn that attaches a PDF is refused before any request, and documents from earlier turns and from tool results are replaced by a note. `images = false` leaves documents alone. |
 | `pricing` | Map from exact model IDs to price tables | Enable estimated charge and cost budgets. |
 | `fallback` | List of up to four other provider names. Empty by default | Connections that answer, in order, while this one is unavailable. [Fall back to another connection](#fall-back-to-another-connection) |
 | `fallback_cooldown_seconds` | 1–86,400, 60 by default | How long a connection that failed is passed over when its provider names no wait. |
@@ -94,7 +95,7 @@ What changes when a fallback answers:
 - **Cost.** The request is charged at the fallback's `pricing`. A cost budget needs prices for every connection in the list.
 - **Context.** Alsvith fits the conversation to the smallest `context_window` in the list, so any connection can take the next request.
 - **Reasoning.** A fallback that does not offer the selected effort answers with the provider's default effort.
-- **Pictures.** A fallback with `images = false` is passed over for a conversation that holds pictures.
+- **Pictures and documents.** A fallback with `images = false` is passed over for a conversation that holds pictures, and one with `documents = false` for a conversation that holds PDF documents.
 - **Tools.** Every fallback must call tools when the selected connection does. `alsvth config check` reports one that cannot.
 - **Workspace.** Alsvith treats the list as local only when every connection in it is on this machine. With a remote fallback, `workspace.share` and `--no-share-workspace` decide whether the model reads the workspace, as they do for a remote connection. [Startup and workspace](workspace.md)
 

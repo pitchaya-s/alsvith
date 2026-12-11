@@ -56,11 +56,17 @@ Attach a PNG, JPEG, GIF or WebP file from the workspace as you would a text file
 
 To show a screenshot you copied, press Ctrl+V or run `/picture`. Alsvith reads the picture on the clipboard and attaches it as `pasted picture 1`, without a workspace and without saving a file. It asks `wl-paste` on Wayland, then `xclip` on X11. Set `ui.paste.picture_commands` to use another program, for example on macOS, and `ui.paste.picture_name` to name pasted pictures your way. `/clear-attachments` removes pasted pictures with the attached files. [Terminal options](../configuration/terminal.md#terminal-options)
 
-Each picture can be up to 5 MiB, and a turn takes up to eight attachments of either kind. The model receives the picture itself along with its path. A provider usually rejects a request with pictures for a model that does not take them. Set `images = false` on that model's connection to have Alsvith refuse such a turn before sending it. Gemini takes PNG, JPEG and WebP pictures, so Alsvith refuses a GIF for a Gemini connection. [Connection settings](../configuration/models.md#providers)
+Each picture can be up to 5 MiB, and a turn takes up to eight attachments of any kind. The model receives the picture itself along with its path. A provider usually rejects a request with pictures for a model that does not take them. Set `images = false` on that model's connection to have Alsvith refuse such a turn before sending it. Gemini takes PNG, JPEG and WebP pictures, so Alsvith refuses a GIF for a Gemini connection. [Connection settings](../configuration/models.md#providers)
 
 Set `ui.paste.attach_extensions` to the file types a paste attaches, or to `{}` to keep every pasted path as text. [Terminal options](../configuration/terminal.md#terminal-options)
 
 The model can also open pictures in the workspace itself with `files_read`. [Pictures from tools](tools.md#work-with-files-and-commands)
+
+## Show the model a PDF
+
+Attach a PDF from the workspace the same way, with `@`, `/attach`, or by dropping it on the terminal. Alsvith knows a PDF by its first bytes and sends the whole file of up to 10 MiB, so the model reads its text and pages directly. The transcript lists it under your message, such as `Document reports/q3.pdf`, and a document counts toward the eight attachments a turn takes.
+
+Each page counts for about 8 KiB of the context window, so a long document leaves less room for the conversation. Set `documents = false` on a connection whose model does not read PDFs to have Alsvith refuse such a turn before sending it. [Connection settings](../configuration/models.md#providers)
 
 ## Run a command of your own
 

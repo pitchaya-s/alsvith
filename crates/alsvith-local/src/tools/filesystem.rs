@@ -8,8 +8,8 @@ mod search;
 use std::path::{Path, PathBuf};
 
 use alsvith_core::{
-    Action, ActionContext, ActionResult, ApprovalSubject, Call, Effect, MAX_IMAGE_FILE_BYTES,
-    Media, Plan,
+    Action, ActionContext, ActionResult, ApprovalSubject, Call, DOCUMENT_MEDIA_TYPE, Effect,
+    MAX_DOCUMENT_FILE_BYTES, MAX_IMAGE_FILE_BYTES, Media, Plan,
 };
 use anyhow::{Context, Result, bail, ensure};
 use async_trait::async_trait;
@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     config::ConfigScope,
     lsp::LanguageServers,
-    session::picture_type,
+    session::media_type,
     store::edits::EditRecorder,
     workspace::{EditBatch, FileChange, MAX_FILE_BYTES, Workspace},
 };
@@ -336,20 +336,31 @@ fn path_target(path: &Path) -> String {
     }
 }
 
-/// A numbered excerpt of a text file, or the whole picture when the file holds one.
+/// A numbered excerpt of a text file, or the whole picture or PDF document when the file
+/// holds one.
 fn read_file(workspace: &Workspace, request: &Read) -> Result<(String, Option<Media>)> {
-    let data = workspace.read_selected_bytes(&request.path, MAX_IMAGE_FILE_BYTES)?;
-    if let Some(media_type) = picture_type(&data) {
+    let data = workspace.read_selected_bytes(&request.path, MAX_DOCUMENT_FILE_BYTES)?;
+    if let Some(media_type) = media_type(&data) {
+        let path = request.path.display();
+        let kind = if media_type == DOCUMENT_MEDIA_TYPE {
+            "a PDF document"
+        } else {
+            ensure!(
+                data.len() <= MAX_IMAGE_FILE_BYTES,
+                "{path} has {} bytes, more than the 5 MiB a picture can have",
+                data.len()
+            );
+            "a picture"
+        };
         let note = format!(
-            "{} is a picture ({media_type}, {} bytes), attached to this result.\n",
-            request.path.display(),
+            "{path} is {kind} ({media_type}, {} bytes), attached to this result.\n",
             data.len()
         );
-        let image = Media {
+        let media = Media {
             media_type: media_type.into(),
             data: STANDARD.encode(&data),
         };
-        return Ok((note, Some(image)));
+        return Ok((note, Some(media)));
     }
     ensure!(
         data.len() <= MAX_FILE_BYTES,
@@ -357,8 +368,9 @@ fn read_file(workspace: &Workspace, request: &Read) -> Result<(String, Option<Me
         request.path.display(),
         data.len()
     );
-    let file = String::from_utf8(data)
-        .context("only UTF-8 text files and PNG, JPEG, GIF or WebP pictures can be read")?;
+    let file = String::from_utf8(data).context(
+        "only UTF-8 text files, PNG, JPEG, GIF or WebP pictures, and PDF documents can be read",
+    )?;
     let start = request.start_line.unwrap_or(1) - 1;
     let end = request.lines.unwrap_or(200);
     let mut content = String::new();

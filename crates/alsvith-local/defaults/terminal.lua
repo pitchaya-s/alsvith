@@ -56,7 +56,7 @@ return {
     diff = { untracked = true, max_bytes = 1048576 },
     find = { limit = 200, newest_first = true },
     paste = {
-      attach_extensions = { "png", "jpg", "jpeg", "gif", "webp" },
+      attach_extensions = { "png", "jpg", "jpeg", "gif", "webp", "pdf" },
       collapse_lines = 10,
       placeholder = "[Pasted text #{number} +{lines} lines]",
       picture_commands = {

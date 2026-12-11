@@ -1,6 +1,6 @@
 use std::{fmt::Write as _, sync::Arc, time::Duration};
 
-use alsvith_core::{Action, ActionContext, ActionResult, Effect, Media, Plan};
+use alsvith_core::{Action, ActionContext, ActionResult, DOCUMENT_MEDIA_TYPE, Effect, Media, Plan};
 use anyhow::{Context, Result, bail, ensure};
 use async_trait::async_trait;
 use jsonschema::Validator;
@@ -178,13 +178,17 @@ fn tool_output(result: &Value, current: bool, validator: Option<&Validator>) -> 
                     .into(),
                 data: field("data").context("invalid MCP image content")?.into(),
             }),
-            Some("audio" | "resource" | "resource_link") => omitted += 1,
+            Some("resource") => match embedded_media(block) {
+                Some(found) => media.push(found),
+                None => omitted += 1,
+            },
+            Some("audio" | "resource_link") => omitted += 1,
             _ => bail!("invalid MCP tool result block"),
         }
     }
     let mut output = json!({"text": text});
     if !media.is_empty() {
-        output["pictures"] = json!(media.len());
+        output["attachments"] = json!(media.len());
     }
     if omitted != 0 {
         output["omittedNonTextBlocks"] = json!(omitted);
@@ -196,6 +200,17 @@ fn tool_output(result: &Value, current: bool, validator: Option<&Validator>) -> 
         content: output.to_string(),
         is_error,
         media,
+    })
+}
+
+/// An embedded resource whose binary contents the model can see as a picture or a document.
+fn embedded_media(block: &Value) -> Option<Media> {
+    let resource = block.get("resource")?;
+    let media_type = resource.get("mimeType")?.as_str()?;
+    let data = resource.get("blob")?.as_str()?;
+    (media_type == DOCUMENT_MEDIA_TYPE || media_type.starts_with("image/")).then(|| Media {
+        media_type: media_type.into(),
+        data: data.into(),
     })
 }
 
@@ -221,25 +236,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pictures_in_a_tool_result_reach_the_model_and_other_media_are_counted() {
+    fn pictures_and_documents_in_a_tool_result_reach_the_model_and_the_rest_are_counted() {
         let result = json!({"content": [
             {"type": "text", "text": "Rendered the chart."},
             {"type": "image", "mimeType": "image/png", "data": "iVBORw0KGgo="},
             {"type": "audio", "mimeType": "audio/wav", "data": "UklGRg=="},
             {"type": "resource_link", "uri": "file:///chart.svg", "name": "chart"},
+            {"type": "resource", "resource": {
+                "uri": "file:///report.pdf", "mimeType": "application/pdf", "blob": "JVBERi0=",
+            }},
+            {"type": "resource", "resource": {
+                "uri": "file:///notes.txt", "mimeType": "text/plain", "text": "Notes.",
+            }},
         ]});
         let output = tool_output(&result, false, None).unwrap();
         assert!(!output.is_error);
         assert_eq!(
             output.media,
-            [Media {
-                media_type: "image/png".into(),
-                data: "iVBORw0KGgo=".into(),
-            }]
+            [
+                Media {
+                    media_type: "image/png".into(),
+                    data: "iVBORw0KGgo=".into(),
+                },
+                Media {
+                    media_type: "application/pdf".into(),
+                    data: "JVBERi0=".into(),
+                },
+            ]
         );
         assert_eq!(
             serde_json::from_str::<Value>(&output.content).unwrap(),
-            json!({"text": ["Rendered the chart."], "pictures": 1, "omittedNonTextBlocks": 2})
+            json!({"text": ["Rendered the chart."], "attachments": 2, "omittedNonTextBlocks": 3})
         );
 
         let broken = json!({"content": [{"type": "image", "mimeType": "image/png"}]});

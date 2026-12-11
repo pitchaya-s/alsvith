@@ -1,7 +1,7 @@
 use alsvith_core::{Event, EventBody, Status};
 use alsvith_local::{
     config::{Disclosure, Ui},
-    session::pictures_line,
+    session::media_line,
     store::TranscriptPage,
 };
 
@@ -45,7 +45,7 @@ pub(super) fn project(event: &Event, ui: &Ui, live: bool) -> Option<Entry> {
             check: Some(check),
             ..
         } => Entry::content(format!("Finish check {check} did not pass"), text, false),
-        EventBody::UserMessage { text, media } => match pictures_line(text, media.len()) {
+        EventBody::UserMessage { text, media } => match media_line(text, media.len()) {
             Some(pictures) => Entry::message(
                 Role::User,
                 &format!("{}\n\n{pictures}", user_prompt(text).trim_end()),

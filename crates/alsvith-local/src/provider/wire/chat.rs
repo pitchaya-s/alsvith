@@ -2,7 +2,7 @@ use alsvith_core::{Inference, Media, Message, ModelDelta};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
-use super::{Decoder, result_text};
+use super::{Decoder, media_kind, result_text};
 
 pub(super) fn is_complete(decoder: &Decoder) -> bool {
     match decoder.stop.as_deref() {
@@ -29,37 +29,49 @@ pub(super) fn request(model: &str, inference: Inference<'_>) -> Value {
     body
 }
 
-/// Chat Completions takes pictures only in user messages, so the pictures that tool results
-/// carry follow the last result of their group in a user message of their own.
+/// Chat Completions takes pictures and documents only in user messages, so the ones that tool
+/// results carry follow the last result of their group in a user message of their own.
 fn history(history: &[Message]) -> Vec<Value> {
     let mut messages = Vec::with_capacity(history.len());
-    let mut pictures = Vec::new();
+    let mut attached = Vec::new();
     for (index, message) in history.iter().enumerate() {
         messages.push(message_json(message));
         if let Message::Tool { result } = message
             && !result.media.is_empty()
         {
-            pictures.push(json!({"type":"text","text":format!(
+            let kind = media_kind(&result.media);
+            attached.push(json!({"type":"text","text":format!(
                 "The {} call {} returned {}:",
                 result.name,
                 result.call_id,
                 match result.media.len() {
-                    1 => "this picture".to_owned(),
-                    count => format!("these {count} pictures"),
+                    1 => format!("this {kind}"),
+                    count => format!("these {count} {kind}s"),
                 }
             )}));
-            pictures.extend(result.media.iter().map(image_url));
+            attached.extend(media_parts(&result.media));
         }
         let group_ends = !matches!(history.get(index + 1), Some(Message::Tool { .. }));
-        if group_ends && !pictures.is_empty() {
-            messages.push(json!({"role":"user","content":std::mem::take(&mut pictures)}));
+        if group_ends && !attached.is_empty() {
+            messages.push(json!({"role":"user","content":std::mem::take(&mut attached)}));
         }
     }
     messages
 }
 
-fn image_url(image: &Media) -> Value {
-    json!({"type":"image_url","image_url":{"url":image.data_url()}})
+/// Content parts for pictures and documents, with documents numbered for their file names.
+fn media_parts(media: &[Media]) -> impl Iterator<Item = Value> + '_ {
+    let mut documents = 0;
+    media.iter().map(move |media| {
+        if media.is_document() {
+            documents += 1;
+            json!({"type":"file","file":{
+                "filename":format!("document-{documents}.pdf"), "file_data":media.data_url(),
+            }})
+        } else {
+            json!({"type":"image_url","image_url":{"url":media.data_url()}})
+        }
+    })
 }
 
 fn message_json(message: &Message) -> Value {
@@ -69,7 +81,7 @@ fn message_json(message: &Message) -> Value {
         }
         Message::User { text, media } => {
             let mut content = vec![json!({"type":"text","text":text})];
-            content.extend(media.iter().map(image_url));
+            content.extend(media_parts(media));
             json!({"role":"user","content":content})
         }
         Message::Assistant { response } if response.calls.is_empty() => {

@@ -25,9 +25,7 @@ use url::{Host, Url};
 
 use crate::{
     accounts::{inference::Connection, openrouter},
-    config::{
-        PictureRefusal, ProviderConfig, ProviderKind, StructuredOutputMode, validate_provider,
-    },
+    config::{MediaRefusal, ProviderConfig, ProviderKind, StructuredOutputMode, validate_provider},
 };
 
 use redaction::{RedactingSink, clean_reply};
@@ -175,8 +173,8 @@ impl HttpModel {
         self.configuration.images != Some(false)
     }
 
-    pub fn picture_refusal(&self, media_type: &str) -> Option<PictureRefusal> {
-        self.configuration.picture_refusal(media_type)
+    pub fn media_refusal(&self, media_type: &str) -> Option<MediaRefusal> {
+        self.configuration.media_refusal(media_type)
     }
 
     pub fn context_window(&self) -> usize {

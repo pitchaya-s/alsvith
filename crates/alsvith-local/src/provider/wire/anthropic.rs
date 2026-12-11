@@ -1,4 +1,4 @@
-use alsvith_core::{Inference, Message, ModelDelta};
+use alsvith_core::{Inference, Media, Message, ModelDelta};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
@@ -78,21 +78,21 @@ fn mark_cache_points(body: &mut Value) {
     }
 }
 
+fn media_block(media: &Media) -> Value {
+    json!({
+        "type": if media.is_document() { "document" } else { "image" },
+        "source": {"type":"base64", "media_type":media.media_type, "data":media.data},
+    })
+}
+
 fn history(history: &[Message]) -> Result<Vec<Value>> {
     let mut input = Vec::new();
     for message in history {
         match message {
             Message::User { text, media } => {
-                // Pictures go before the words that ask about them.
-                for image in media {
-                    add_block(
-                        &mut input,
-                        "user",
-                        "content",
-                        json!({"type":"image", "source":{
-                            "type":"base64", "media_type":image.media_type, "data":image.data,
-                        }}),
-                    );
+                // Pictures and documents go before the words that ask about them.
+                for media in media {
+                    add_block(&mut input, "user", "content", media_block(media));
                 }
                 add_block(
                     &mut input,
@@ -126,11 +126,7 @@ fn history(history: &[Message]) -> Result<Vec<Value>> {
                     json!(text)
                 } else {
                     let mut blocks = vec![json!({"type":"text", "text":text})];
-                    blocks.extend(result.media.iter().map(|image| {
-                        json!({"type":"image", "source":{
-                            "type":"base64", "media_type":image.media_type, "data":image.data,
-                        }})
-                    }));
+                    blocks.extend(result.media.iter().map(media_block));
                     json!(blocks)
                 };
                 add_block(

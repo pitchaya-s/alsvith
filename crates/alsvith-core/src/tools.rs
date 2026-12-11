@@ -175,7 +175,7 @@ pub enum ActionResult {
     Completed {
         content: String,
         source: String,
-        /// Pictures the model sees with the content, such as a screenshot.
+        /// Pictures and documents the model sees with the content, such as a screenshot.
         media: Vec<Media>,
     },
     Rejected(String),
@@ -229,18 +229,18 @@ impl ToolResult {
         }
     }
 
-    /// Keep the pictures the model can take, and say which were left out.
+    /// Keep the pictures and documents the model can take, and say which were left out.
     fn attach(&mut self, media: Vec<Media>) {
         let offered = media.len();
         self.media = media
             .into_iter()
-            .filter(|image| image.validate().is_ok())
+            .filter(|media| media.validate().is_ok())
             .take(MAX_TOOL_MEDIA)
             .collect();
         let left_out = offered - self.media.len();
         if left_out > 0 {
             self.content.push_str(&format!(
-                "\n[{left_out} of {offered} pictures were left out. A result carries up to {MAX_TOOL_MEDIA} PNG, JPEG, GIF or WebP pictures of up to 5 MiB each.]"
+                "\n[{left_out} of {offered} attachments were left out. A result carries up to {MAX_TOOL_MEDIA}: PNG, JPEG, GIF or WebP pictures of up to 5 MiB, and PDF documents of up to 10 MiB.]"
             ));
         }
     }
@@ -302,7 +302,7 @@ mod tests {
         assert_eq!(result.media, ["AAAA", "BBBB", "CCCC", "DDDD"].map(picture));
         assert_eq!(
             result.content,
-            "Captured.\n[2 of 6 pictures were left out. A result carries up to 4 PNG, JPEG, GIF or WebP pictures of up to 5 MiB each.]"
+            "Captured.\n[2 of 6 attachments were left out. A result carries up to 4: PNG, JPEG, GIF or WebP pictures of up to 5 MiB, and PDF documents of up to 10 MiB.]"
         );
 
         let result = ToolResult::from_action(&call, completed(vec![picture("AAAA")]));

@@ -351,13 +351,13 @@ fn historical_record(message: &Message) -> Result<String> {
             "calls": calls,
         }))?);
     }
-    // A summary is text, so it records that pictures were sent and not their data.
+    // A summary is text, so it records that pictures and documents were sent, not their data.
     match message {
         Message::User { text, media } if !media.is_empty() => {
             return Ok(serde_json::to_string(&serde_json::json!({
                 "role": "user",
                 "text": text,
-                "pictures": media.len(),
+                "attachments": media.len(),
             }))?);
         }
         Message::Tool { result } if !result.media.is_empty() => {
@@ -367,7 +367,7 @@ fn historical_record(message: &Message) -> Result<String> {
                     media: Vec::new(),
                     ..result.clone()
                 },
-                "pictures": result.media.len(),
+                "attachments": result.media.len(),
             }))?);
         }
         _ => {}
@@ -417,7 +417,7 @@ mod tests {
             let record = historical_record(message).unwrap();
             assert!(!record.contains("iVBOR"), "{record}");
             let record: Value = serde_json::from_str(&record).unwrap();
-            assert_eq!(record["pictures"], json!(pictures));
+            assert_eq!(record["attachments"], json!(pictures));
         }
         let record: Value = serde_json::from_str(&historical_record(&tool).unwrap()).unwrap();
         assert_eq!(record["result"]["content"], "chart.png is a picture.");

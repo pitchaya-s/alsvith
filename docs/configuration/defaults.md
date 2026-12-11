@@ -1982,6 +1982,7 @@ return {
         "jpeg",
         "gif",
         "webp",
+        "pdf",
       },
       ["collapse_lines"] = 10,
       ["picture_commands"] = {

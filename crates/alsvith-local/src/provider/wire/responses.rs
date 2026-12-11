@@ -51,7 +51,7 @@ fn history(history: &[Message]) -> Vec<Value> {
             }
             Message::User { text, media } => {
                 let mut content = vec![json!({"type":"input_text", "text":text})];
-                content.extend(media.iter().map(input_image));
+                content.extend(input_media(media));
                 input.push(json!({"role":"user", "content":content}));
             }
             Message::Assistant { response } => {
@@ -77,7 +77,7 @@ fn history(history: &[Message]) -> Vec<Value> {
                 let mut output = json!(result_text(result));
                 if !result.media.is_empty() {
                     let mut content = vec![json!({"type":"input_text", "text":output})];
-                    content.extend(result.media.iter().map(input_image));
+                    content.extend(input_media(&result.media));
                     output = json!(content);
                 }
                 input.push(json!({
@@ -89,8 +89,20 @@ fn history(history: &[Message]) -> Vec<Value> {
     input
 }
 
-fn input_image(image: &Media) -> Value {
-    json!({"type":"input_image", "image_url":image.data_url()})
+/// Input items for pictures and documents, with documents numbered for their file names.
+fn input_media(media: &[Media]) -> impl Iterator<Item = Value> + '_ {
+    let mut documents = 0;
+    media.iter().map(move |media| {
+        if media.is_document() {
+            documents += 1;
+            json!({
+                "type":"input_file", "filename":format!("document-{documents}.pdf"),
+                "file_data":media.data_url(),
+            })
+        } else {
+            json!({"type":"input_image", "image_url":media.data_url()})
+        }
+    })
 }
 
 impl Decoder {
