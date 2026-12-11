@@ -1,4 +1,5 @@
 mod commands;
+mod options;
 mod sessions;
 mod turn;
 
@@ -17,7 +18,7 @@ use agent_client_protocol::schema::{
     Implementation, InitializeRequest, InitializeResponse, ListSessionsRequest, LoadSessionRequest,
     LoadSessionResponse, McpServer, NewSessionRequest, NewSessionResponse, PromptCapabilities,
     PromptRequest, ProtocolVersion, SessionCapabilities, SessionCloseCapabilities, SessionId,
-    SessionListCapabilities,
+    SessionListCapabilities, SetSessionConfigOptionRequest,
 };
 use agent_client_protocol::{
     Agent, Client, ConnectionTo, Error, ErrorCode, Lines, Result as AcpResult,
@@ -29,7 +30,7 @@ use alsvith_local::{
 };
 use anyhow::Result;
 use futures_util::{SinkExt, StreamExt, stream};
-use tokio::sync::Semaphore;
+use tokio::sync::{Mutex as AsyncMutex, Semaphore};
 use tokio_util::{
     codec::{FramedRead, FramedWrite, LinesCodec},
     sync::CancellationToken,
@@ -118,16 +119,22 @@ pub(crate) async fn serve(config: PathBuf, data: PathBuf, options: Options) -> R
                     let state = state.clone();
                     state.tasks.clone().spawn(async move {
                         let loaded = state.open(&request.cwd, request.mcp_servers, None).await;
-                        let opened = state.finish_open(id, loaded);
-                        let session = opened.as_ref().ok().cloned();
+                        let session = match state.finish_open(id, loaded) {
+                            Ok(session) => session,
+                            Err(error) => {
+                                let _ = responder.respond_with_error(error);
+                                return;
+                            }
+                        };
+                        let engine = session.engine.lock().await;
+                        let options = options::available(&engine).map(|option| vec![option]);
                         if responder
-                            .respond_with_result(
-                                opened.map(|_| NewSessionResponse::new(id.to_string())),
+                            .respond(
+                                NewSessionResponse::new(id.to_string()).config_options(options),
                             )
                             .is_ok()
-                            && let Some(session) = session
                         {
-                            let _ = commands::announce(&session.engine, id, &connection);
+                            let _ = commands::announce(&engine, id, &connection);
                         }
                     });
                     Ok(())
@@ -149,15 +156,35 @@ pub(crate) async fn serve(config: PathBuf, data: PathBuf, options: Options) -> R
                     let state = state.clone();
                     state.tasks.clone().spawn(async move {
                         let loaded = state.load(request, id, connection.clone()).await;
-                        let opened = state.finish_open(id, loaded);
-                        let session = opened.as_ref().ok().cloned();
+                        let session = match state.finish_open(id, loaded) {
+                            Ok(session) => session,
+                            Err(error) => {
+                                let _ = responder.respond_with_error(error);
+                                return;
+                            }
+                        };
+                        let engine = session.engine.lock().await;
+                        let options = options::available(&engine).map(|option| vec![option]);
                         if responder
-                            .respond_with_result(opened.map(|_| LoadSessionResponse::new()))
+                            .respond(LoadSessionResponse::new().config_options(options))
                             .is_ok()
-                            && let Some(session) = session
                         {
-                            let _ = commands::announce(&session.engine, id, &connection);
+                            let _ = commands::announce(&engine, id, &connection);
                         }
+                    });
+                    Ok(())
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let state = state.clone();
+                async move |request: SetSessionConfigOptionRequest, responder, _| {
+                    let state = state.clone();
+                    state.tasks.clone().spawn(async move {
+                        let _ =
+                            responder.respond_with_result(state.set_config_option(request).await);
                     });
                     Ok(())
                 }
@@ -175,7 +202,7 @@ pub(crate) async fn serve(config: PathBuf, data: PathBuf, options: Options) -> R
                     let reviews = state.reviews.clone();
                     state.tasks.spawn(async move {
                         let result = turn::prompt(
-                            &run.session.engine,
+                            &run.session,
                             id,
                             request.prompt,
                             connection,
@@ -224,6 +251,7 @@ pub(crate) async fn serve(config: PathBuf, data: PathBuf, options: Options) -> R
                             active.cancel.cancel();
                             active.done.cancelled().await;
                         }
+                        let _engine = session.engine.lock().await;
                         state.sessions.lock().unwrap().remove(&id);
                         let _ = responder.respond(CloseSessionResponse::new());
                     });
@@ -349,7 +377,7 @@ impl State {
         match result {
             Ok(engine) => {
                 let session = Arc::new(Session {
-                    engine,
+                    engine: AsyncMutex::new(engine),
                     active: Mutex::default(),
                 });
                 sessions.insert(id, Some(session.clone()));
@@ -382,7 +410,11 @@ impl State {
 
     fn start_prompt(&self, id: &SessionId) -> AcpResult<(Uuid, ActiveTurn)> {
         let id = session_id(id)?;
-        let session = self.session(id)?;
+        let sessions = self.sessions.lock().unwrap();
+        let session = sessions
+            .get(&id)
+            .and_then(Clone::clone)
+            .ok_or_else(|| invalid("open the session before using it"))?;
         let activity = Activity {
             cancel: self.shutdown.child_token(),
             done: CancellationToken::new(),
@@ -405,7 +437,8 @@ impl State {
 }
 
 struct Session {
-    engine: Engine,
+    // Settings changes and prompt admission share this lock. Model generation uses a snapshot.
+    engine: AsyncMutex<Engine>,
     active: Mutex<Option<Activity>>,
 }
 

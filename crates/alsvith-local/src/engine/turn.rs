@@ -205,13 +205,26 @@ impl Engine {
         signals: RunSignals,
     ) -> Result<SubmissionResult> {
         let receipt = self.enqueue(session, resume, request, input).await?;
+        self.run_submission(receipt, signals).await
+    }
+
+    /// Runs a previously admitted request while it is eligible to run.
+    pub async fn run_submission(
+        &self,
+        receipt: TurnReceipt,
+        signals: RunSignals,
+    ) -> Result<SubmissionResult> {
         if receipt.status != RequestStatus::Queued {
             return Ok(SubmissionResult {
                 receipt,
                 executed: false,
             });
         }
-        if let Some(receipt) = self.run_queued(session, Some(request), signals).await? {
+        let request = receipt.request_id;
+        if let Some(receipt) = self
+            .run_queued(receipt.session_id, Some(request), signals)
+            .await?
+        {
             return Ok(SubmissionResult {
                 receipt,
                 executed: true,

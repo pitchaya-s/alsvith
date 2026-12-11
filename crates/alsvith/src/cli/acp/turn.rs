@@ -28,7 +28,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 use uuid::Uuid;
 
-use super::{Connection, commands, invalid, operation};
+use super::{Connection, Session, commands, invalid, operation};
 use crate::{review_text, safe_text};
 
 const ALLOW: &str = "allow-once";
@@ -114,16 +114,19 @@ fn append(prompt: &mut String, text: &str) {
 }
 
 pub(super) async fn prompt(
-    engine: &Engine,
+    editor: &Session,
     session: Uuid,
     blocks: Vec<ContentBlock>,
     connection: Connection,
     cancel: CancellationToken,
     reviews: Arc<Semaphore>,
 ) -> AcpResult<PromptResponse> {
-    if cancel.is_cancelled() {
-        return Ok(PromptResponse::new(StopReason::Cancelled));
-    }
+    let current = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => return Ok(PromptResponse::new(StopReason::Cancelled)),
+        guard = editor.engine.lock() => guard,
+    };
+    let engine = current.clone();
     let scope = engine.clone();
     let preparing = tokio::task::spawn_blocking(move || invocation(blocks, &scope));
     let PreparedCommand {
@@ -133,19 +136,25 @@ pub(super) async fn prompt(
         _ = cancel.cancelled() => return Ok(PromptResponse::new(StopReason::Cancelled)),
         result = preparing => result.map_err(|error| operation(error.into()))?.map_err(invalid)?,
     };
-    let updates = Arc::new(Updates::new(session, connection));
-    let send_updates = updates.clone();
-    let emit_cancel = cancel.clone();
     let resume = engine
         .matches_session_scope(session)
         .await
         .map_err(operation)?;
+    if cancel.is_cancelled() {
+        return Ok(PromptResponse::new(StopReason::Cancelled));
+    }
+    let receipt = engine
+        .enqueue(session, resume, Uuid::new_v4(), invocation)
+        .await
+        .map_err(operation)?;
+    drop(current);
+
+    let updates = Arc::new(Updates::new(session, connection));
+    let send_updates = updates.clone();
+    let emit_cancel = cancel.clone();
     let submission = engine
-        .submit(
-            session,
-            resume,
-            Uuid::new_v4(),
-            invocation,
+        .run_submission(
+            receipt,
             RunSignals {
                 reviewer: Arc::new(EditorReview {
                     updates,

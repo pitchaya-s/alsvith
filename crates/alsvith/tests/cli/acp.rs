@@ -375,6 +375,121 @@ fn editor_renders_and_replays_model_todos_as_native_plan_updates() {
 }
 
 #[test]
+fn editor_saves_reasoning_effort_for_the_next_prompt() {
+    let (fixture, provider) = Fixture::new(vec![
+        chat_call(
+            "files_replace",
+            json!({"path":"note.md","old":"Original","new":"Changed"}),
+            true,
+        ),
+        chat_text("Finished with the original reasoning effort."),
+        chat_text("Finished the next prompt."),
+    ]);
+    let config = fixture.config("openai_compatible");
+    let settings = fs::read_to_string(&config).unwrap().replace(
+        "return settings",
+        "settings.providers.fixture.reasoning_efforts = {'low', 'high'}\nreturn settings",
+    );
+    fs::write(config, settings).unwrap();
+    let workspace = fixture.workspace();
+    let note = workspace.join("note.md");
+    fs::write(&note, "Original contents.\n").unwrap();
+
+    let mut editor = Editor::start(&fixture);
+    editor.initialize();
+    editor.request(2, "session/new", json!({"cwd":workspace,"mcpServers":[]}));
+    let (opened, _) = editor.response(2);
+    let session = opened["result"]["sessionId"].as_str().unwrap();
+    let option = &opened["result"]["configOptions"][0];
+    assert_eq!(option["id"], "reasoning_effort");
+    assert_eq!(option["category"], "thought_level");
+    assert_eq!(option["type"], "select");
+    assert_eq!(option["currentValue"], "default");
+    let choices: Vec<_> = option["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["value"].as_str().unwrap())
+        .collect();
+    assert_eq!(choices, ["default", "low", "high"]);
+
+    editor.request(
+        3,
+        "session/set_config_option",
+        json!({
+            "sessionId":session,"configId":"reasoning_effort","value":"low"
+        }),
+    );
+    let (low, _) = editor.response(3);
+    assert_eq!(low["result"]["configOptions"][0]["currentValue"], "low");
+    editor.request(
+        4,
+        "session/prompt",
+        json!({"sessionId":session,"prompt":[
+            {"type":"text","text":"Update the note after approval."}
+        ]}),
+    );
+    let (review, _) = editor.permission();
+    editor.request(
+        5,
+        "session/set_config_option",
+        json!({
+            "sessionId":session,"configId":"reasoning_effort","value":"high"
+        }),
+    );
+    let (high, _) = editor.response(5);
+    assert_eq!(high["result"]["configOptions"][0]["currentValue"], "high");
+    editor.request(
+        6,
+        "session/set_config_option",
+        json!({
+            "sessionId":session,"configId":"reasoning_effort","value":"medium"
+        }),
+    );
+    let (unsupported, _) = editor.response(6);
+    assert_eq!(unsupported["error"]["code"], -32602);
+    editor.send(
+        json!({"jsonrpc":"2.0","id":review["id"],"result":{"outcome":{
+            "outcome":"selected","optionId":"reject-once"
+        }}}),
+    );
+    let (first, _) = editor.response(4);
+    assert_eq!(first["result"]["stopReason"], "end_turn", "{first}");
+    assert_eq!(fs::read_to_string(note).unwrap(), "Original contents.\n");
+
+    editor.request(
+        7,
+        "session/prompt",
+        json!({"sessionId":session,"prompt":[
+            {"type":"text","text":"Summarize the work so far."}
+        ]}),
+    );
+    let (second, _) = editor.response(7);
+    assert_eq!(second["result"]["stopReason"], "end_turn", "{second}");
+    editor.finish();
+
+    let mut reopened = Editor::start(&fixture);
+    reopened.initialize();
+    reopened.request(
+        2,
+        "session/load",
+        json!({
+            "sessionId":session,"cwd":workspace,"mcpServers":[]
+        }),
+    );
+    let (loaded, _) = reopened.response(2);
+    assert_eq!(loaded["result"]["configOptions"][0]["currentValue"], "high");
+    reopened.finish();
+
+    let requests = provider.join().unwrap();
+    let efforts: Vec<_> = requests
+        .iter()
+        .map(|request| request.body["reasoning_effort"].as_str().unwrap())
+        .collect();
+    assert_eq!(efforts, ["low", "low", "high"]);
+}
+
+#[test]
 fn editor_streams_a_review_and_resumes_the_saved_transcript() {
     let (fixture, provider) = Fixture::new(vec![
         chat_call(
