@@ -1,5 +1,5 @@
 use crate::session::{RequestStatus, Scheduling, TurnReceipt};
-use alsvith_core::{Event, EventBody, Image};
+use alsvith_core::{Event, EventBody, Media};
 use alsvith_protocol::{Effect, Observation, Plan, ProposedReview, Receipt, Review, Status};
 use anyhow::{Context, Result};
 use serde_json::{Map, Value};
@@ -73,8 +73,8 @@ pub(super) fn receipt(receipt: TurnReceipt) -> Receipt {
 }
 
 /// What watchers learn about a picture: its type and size, not its data, so replies stay small.
-fn picture_summaries(images: &[Image]) -> Value {
-    images
+fn media_summaries(media: &[Media]) -> Value {
+    media
         .iter()
         .map(|image| {
             serde_json::json!({
@@ -89,9 +89,9 @@ pub fn observation(event: Event, include_content: bool) -> Result<Observation> {
     let mut tool_pictures = None;
     let mut body = event.body;
     if let EventBody::ToolFinished { result, .. } = &mut body
-        && !result.images.is_empty()
+        && !result.media.is_empty()
     {
-        tool_pictures = Some(picture_summaries(&std::mem::take(&mut result.images)));
+        tool_pictures = Some(media_summaries(&std::mem::take(&mut result.media)));
     }
     let (event_name, content) = match body {
         EventBody::ApprovalRequired { review } => {
@@ -101,12 +101,12 @@ pub fn observation(event: Event, include_content: bool) -> Result<Observation> {
             }
             ("approval_required".into(), content)
         }
-        EventBody::UserMessage { text, images } => {
+        EventBody::UserMessage { text, media } => {
             let mut content = Map::new();
             if include_content {
                 content.insert("text".into(), Value::String(text));
-                if !images.is_empty() {
-                    content.insert("images".into(), picture_summaries(&images));
+                if !media.is_empty() {
+                    content.insert("media".into(), media_summaries(&media));
                 }
             }
             ("user_message".into(), content)
@@ -122,7 +122,7 @@ pub fn observation(event: Event, include_content: bool) -> Result<Observation> {
             if let (Some(pictures), Some(Value::Object(result))) =
                 (tool_pictures, content.get_mut("result"))
             {
-                result.insert("images".into(), pictures);
+                result.insert("media".into(), pictures);
             }
             (
                 event_name,

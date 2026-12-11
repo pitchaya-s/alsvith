@@ -1,4 +1,4 @@
-use alsvith_core::{Call, Completion, Image, Inference, Message, ModelDelta, ModelReply, Usage};
+use alsvith_core::{Call, Completion, Inference, Media, Message, ModelDelta, ModelReply, Usage};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
@@ -46,12 +46,12 @@ fn history(history: &[Message]) -> Vec<Value> {
     let mut input = Vec::new();
     for message in history {
         match message {
-            Message::User { text, images } if images.is_empty() => {
+            Message::User { text, media } if media.is_empty() => {
                 input.push(json!({"role":"user", "content":text}))
             }
-            Message::User { text, images } => {
+            Message::User { text, media } => {
                 let mut content = vec![json!({"type":"input_text", "text":text})];
-                content.extend(images.iter().map(input_image));
+                content.extend(media.iter().map(input_image));
                 input.push(json!({"role":"user", "content":content}));
             }
             Message::Assistant { response } => {
@@ -75,9 +75,9 @@ fn history(history: &[Message]) -> Vec<Value> {
             }
             Message::Tool { result } => {
                 let mut output = json!(result_text(result));
-                if !result.images.is_empty() {
+                if !result.media.is_empty() {
                     let mut content = vec![json!({"type":"input_text", "text":output})];
-                    content.extend(result.images.iter().map(input_image));
+                    content.extend(result.media.iter().map(input_image));
                     output = json!(content);
                 }
                 input.push(json!({
@@ -89,7 +89,7 @@ fn history(history: &[Message]) -> Vec<Value> {
     input
 }
 
-fn input_image(image: &Image) -> Value {
+fn input_image(image: &Media) -> Value {
     json!({"type":"input_image", "image_url":image.data_url()})
 }
 

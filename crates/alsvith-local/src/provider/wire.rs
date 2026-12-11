@@ -1,7 +1,7 @@
 use std::{borrow::Cow, collections::BTreeMap};
 
 use alsvith_core::{
-    Call, Completion, Image, Inference, MAX_REASONING_SUMMARY_BYTES, Message, ModelContextOverflow,
+    Call, Completion, Inference, MAX_REASONING_SUMMARY_BYTES, Media, Message, ModelContextOverflow,
     ModelDelta, ModelReply, Usage,
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -135,7 +135,7 @@ const MAX_REQUEST_TOOL_PICTURES: usize = 8;
 /// one of them fits.
 fn retire_tool_pictures(history: &[Message]) -> Option<Vec<Message>> {
     let tool_pictures = |message: &Message| match message {
-        Message::Tool { result } => result.images.len(),
+        Message::Tool { result } => result.media.len(),
         _ => 0,
     };
     let total: usize = history.iter().map(tool_pictures).sum();
@@ -146,11 +146,11 @@ fn retire_tool_pictures(history: &[Message]) -> Option<Vec<Message>> {
         history
             .iter()
             .map(|message| match message {
-                Message::Tool { result } if excess > 0 && !result.images.is_empty() => {
-                    let retired = excess.min(result.images.len());
+                Message::Tool { result } if excess > 0 && !result.media.is_empty() => {
+                    let retired = excess.min(result.media.len());
                     excess -= retired;
                     let mut result = result.clone();
-                    result.images.drain(..retired);
+                    result.media.drain(..retired);
                     result.content.push_str(&format!(
                         "\n\n[{} no longer sent to the model. Call the tool again to see {}.]",
                         match retired {
@@ -170,17 +170,17 @@ fn retire_tool_pictures(history: &[Message]) -> Option<Vec<Message>> {
 /// History without the pictures the connection cannot send, with a note in their place, or
 /// `None` when it can send every one.
 fn leave_out_pictures(history: &[Message], config: &ProviderConfig) -> Option<Vec<Message>> {
-    let refusal = |image: &Image| config.picture_refusal(&image.media_type);
+    let refusal = |image: &Media| config.picture_refusal(&image.media_type);
     history
         .iter()
-        .flat_map(Message::images)
+        .flat_map(Message::media)
         .any(|image| refusal(image).is_some())
         .then(|| {
             history
                 .iter()
                 .map(|message| {
                     let (kept, left_out): (Vec<_>, Vec<_>) = message
-                        .images()
+                        .media()
                         .iter()
                         .cloned()
                         .partition(|image| refusal(image).is_none());
@@ -203,12 +203,12 @@ fn leave_out_pictures(history: &[Message], config: &ProviderConfig) -> Option<Ve
                     match message {
                         Message::User { text, .. } => Message::User {
                             text: format!("{text}{note}"),
-                            images: kept,
+                            media: kept,
                         },
                         Message::Tool { result } => {
                             let mut result = result.clone();
                             result.content.push_str(&note);
-                            result.images = kept;
+                            result.media = kept;
                             Message::Tool { result }
                         }
                         Message::Assistant { .. } => message.clone(),

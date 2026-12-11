@@ -219,7 +219,7 @@ impl QuestionRequest {
             },
             content: serde_json::to_string(reply)?,
             source: Some("Operator response".into()),
-            images: Vec::new(),
+            media: Vec::new(),
         })
     }
 }

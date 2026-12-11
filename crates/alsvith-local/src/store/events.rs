@@ -345,10 +345,10 @@ pub(super) fn history_from_events(
             message,
         };
         match event.body {
-            EventBody::UserMessage { text, images } => {
+            EventBody::UserMessage { text, media } => {
                 group.clear();
                 pending = 0;
-                history.push(recorded(Message::User { text, images }));
+                history.push(recorded(Message::User { text, media }));
             }
             EventBody::UserSteering { text, .. } => {
                 group.clear();

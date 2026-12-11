@@ -18,7 +18,7 @@ use crate::{
 
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 /// The most pictures one prompt carries.
-pub const MAX_PROMPT_IMAGES: usize = 8;
+pub const MAX_PROMPT_MEDIA: usize = 8;
 /// The largest picture file, in bytes.
 pub const MAX_IMAGE_FILE_BYTES: usize = 5 * 1024 * 1024;
 /// The largest picture in its base64 form.
@@ -31,14 +31,14 @@ const IMAGE_MEDIA_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "i
 
 /// A picture sent with a user message.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct Image {
+pub struct Media {
     /// One of `image/png`, `image/jpeg`, `image/gif` and `image/webp`.
     pub media_type: String,
     /// The image file in standard base64.
     pub data: String,
 }
 
-impl Image {
+impl Media {
     pub fn validate(&self) -> Result<()> {
         ensure!(
             IMAGE_MEDIA_TYPES.contains(&self.media_type.as_str()),
@@ -79,14 +79,14 @@ impl Image {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Prompt {
     pub text: String,
-    pub images: Vec<Image>,
+    pub media: Vec<Media>,
 }
 
 impl From<String> for Prompt {
     fn from(text: String) -> Self {
         Self {
             text,
-            images: Vec::new(),
+            media: Vec::new(),
         }
     }
 }
@@ -101,7 +101,7 @@ impl From<Prompt> for Message {
     fn from(prompt: Prompt) -> Self {
         Message::User {
             text: prompt.text,
-            images: prompt.images,
+            media: prompt.media,
         }
     }
 }
@@ -196,8 +196,9 @@ fn zero(value: &u64) -> bool {
 pub enum Message {
     User {
         text: String,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        images: Vec<Image>,
+        // Sessions saved by earlier versions name the field `images`.
+        #[serde(default, alias = "images", skip_serializing_if = "Vec::is_empty")]
+        media: Vec<Media>,
     },
     Assistant {
         response: Completion,
@@ -212,15 +213,15 @@ impl Message {
     pub fn user(text: impl Into<String>) -> Self {
         Message::User {
             text: text.into(),
-            images: Vec::new(),
+            media: Vec::new(),
         }
     }
 
     /// The pictures the message carries, from the user or from a tool.
-    pub fn images(&self) -> &[Image] {
+    pub fn media(&self) -> &[Media] {
         match self {
-            Message::User { images, .. } => images,
-            Message::Tool { result } => &result.images,
+            Message::User { media, .. } => media,
+            Message::Tool { result } => &result.media,
             Message::Assistant { .. } => &[],
         }
     }
@@ -230,8 +231,8 @@ impl Message {
 /// `IMAGE_CONTEXT_BYTES` instead of its encoded length.
 pub(crate) fn context_bytes(messages: &[Message]) -> Result<usize> {
     let encoded = encoded_bytes(messages)?;
-    let images = messages.iter().flat_map(Message::images);
-    Ok(images.fold(encoded, |bytes, image| {
+    let media = messages.iter().flat_map(Message::media);
+    Ok(media.fold(encoded, |bytes, image| {
         bytes - image.data.len() + IMAGE_CONTEXT_BYTES
     }))
 }
@@ -380,15 +381,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sessions_saved_with_images_still_load_their_pictures() {
+        let picture = serde_json::json!([{"media_type": "image/png", "data": "iVBORw0KGgo="}]);
+        let message: Message = serde_json::from_value(serde_json::json!({
+            "role": "user", "text": "Look.", "images": picture,
+        }))
+        .unwrap();
+        assert_eq!(message.media().len(), 1);
+        let result: Message = serde_json::from_value(serde_json::json!({
+            "role": "tool",
+            "result": {
+                "call_id": "call", "name": "files_read", "status": "completed",
+                "content": "A picture.", "source": null, "images": picture,
+            },
+        }))
+        .unwrap();
+        assert_eq!(result.media().len(), 1);
+        let event: crate::EventBody = serde_json::from_value(serde_json::json!({
+            "event": "user_message", "text": "Look.", "images": picture,
+        }))
+        .unwrap();
+        assert!(matches!(event, crate::EventBody::UserMessage { media, .. } if media.len() == 1));
+        let saved = serde_json::to_value(&message).unwrap();
+        assert!(saved.get("images").is_none() && saved["media"].is_array());
+    }
+
+    #[test]
     fn a_picture_counts_for_its_context_cost_and_not_its_encoded_length() -> Result<()> {
-        let picture = Image {
+        let picture = Media {
             media_type: "image/png".into(),
             data: "A".repeat(400_000),
         };
         let text_only = [Message::user("Describe the chart.")];
         let with_picture = [Message::User {
             text: "Describe the chart.".into(),
-            images: vec![picture.clone(), picture],
+            media: vec![picture.clone(), picture],
         }];
         let base = context_bytes(&text_only)?;
         let measured = context_bytes(&with_picture)?;
@@ -400,7 +427,7 @@ mod tests {
 
     #[test]
     fn a_picture_reports_the_size_of_the_file_it_encodes() {
-        let picture = |data: &str| Image {
+        let picture = |data: &str| Media {
             media_type: "image/gif".into(),
             data: data.into(),
         };
@@ -413,7 +440,7 @@ mod tests {
 
     #[test]
     fn picture_data_must_be_padded_base64() {
-        let picture = |data: &str| Image {
+        let picture = |data: &str| Media {
             media_type: "image/webp".into(),
             data: data.into(),
         };
@@ -432,7 +459,7 @@ mod tests {
         let stored = serde_json::to_value(Message::user("hello"))?;
         assert_eq!(stored, serde_json::json!({"role":"user", "text":"hello"}));
         let read: Message = serde_json::from_value(stored)?;
-        assert!(read.images().is_empty());
+        assert!(read.media().is_empty());
         Ok(())
     }
 }

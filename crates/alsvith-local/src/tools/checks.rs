@@ -333,7 +333,7 @@ impl Action for Attended {
         let ActionResult::Completed {
             mut content,
             source,
-            images,
+            media,
         } = result
         else {
             return result;
@@ -358,7 +358,7 @@ impl Action for Attended {
         ActionResult::Completed {
             content,
             source,
-            images,
+            media,
         }
     }
 }

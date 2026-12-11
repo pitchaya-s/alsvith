@@ -82,7 +82,7 @@ impl Action for ReadAction {
         ActionResult::Completed {
             content: format!("read {}", self.id),
             source: self.id,
-            images: Vec::new(),
+            media: Vec::new(),
         }
     }
 }

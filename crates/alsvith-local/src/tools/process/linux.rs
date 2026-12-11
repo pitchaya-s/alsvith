@@ -293,7 +293,7 @@ impl Sandbox {
             Ended::Exited(status, streams) => ActionResult::Completed {
                 content: format!("Command status: {status}\n{streams}"),
                 source: "isolated process".into(),
-                images: Vec::new(),
+                media: Vec::new(),
             },
             Ended::Stopped(reason, streams) => {
                 ActionResult::Rejected(format!("The command was {reason}.\n{streams}"))

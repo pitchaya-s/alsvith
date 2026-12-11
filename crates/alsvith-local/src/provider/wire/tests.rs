@@ -156,7 +156,7 @@ fn chatgpt_uses_the_hosted_tool_namespace_and_no_output_cap_field() -> Result<()
                 status: Status::Completed,
                 content: "fixture text".into(),
                 source: Some("fixture.md".into()),
-                images: Vec::new(),
+                media: Vec::new(),
             },
         },
     ];
@@ -494,7 +494,7 @@ fn anthropic_requests_mark_the_stable_prefix_and_the_newest_block_for_caching() 
                 status: Status::Completed,
                 content: "Buy oat milk.".into(),
                 source: None,
-                images: Vec::new(),
+                media: Vec::new(),
             },
         },
     ];
@@ -582,15 +582,15 @@ fn anthropic_requests_mark_the_stable_prefix_and_the_newest_block_for_caching() 
 
 #[test]
 fn pictures_use_each_protocol_content_shape_and_stay_out_when_the_model_lacks_them() -> Result<()> {
-    use alsvith_core::{Image, ReasoningEffort};
+    use alsvith_core::{Media, ReasoningEffort};
 
-    let image = Image {
+    let image = Media {
         media_type: "image/png".into(),
         data: "iVBORw0KGgo=".into(),
     };
     let history = [Message::User {
         text: "What does the chart show?".into(),
-        images: vec![image.clone()],
+        media: vec![image.clone()],
     }];
     let body = |kind, images: Option<bool>| {
         let provider = ProviderConfig {
@@ -659,9 +659,9 @@ fn pictures_use_each_protocol_content_shape_and_stay_out_when_the_model_lacks_th
 
 #[test]
 fn tool_pictures_reach_each_protocol_after_the_whole_group_of_results() -> Result<()> {
-    use alsvith_core::{Call, Completion, Image, ReasoningEffort};
+    use alsvith_core::{Call, Completion, Media, ReasoningEffort};
 
-    let image = Image {
+    let image = Media {
         media_type: "image/png".into(),
         data: "iVBORw0KGgo=".into(),
     };
@@ -671,14 +671,14 @@ fn tool_pictures_reach_each_protocol_after_the_whole_group_of_results() -> Resul
         arguments: json!({"path": format!("{id}.png")}),
         continuation: None,
     };
-    let result = |id: &str, images: Vec<Image>| Message::Tool {
+    let result = |id: &str, media: Vec<Media>| Message::Tool {
         result: ToolResult {
             call_id: id.into(),
             name: "files_read".into(),
             status: Status::Completed,
             content: format!("Picture {id}.png"),
             source: Some(format!("{id}.png")),
-            images,
+            media,
         },
     };
     let history = [
@@ -784,9 +784,9 @@ fn tool_pictures_reach_each_protocol_after_the_whole_group_of_results() -> Resul
 
 #[test]
 fn only_the_newest_tool_pictures_reach_a_request() {
-    use alsvith_core::Image;
+    use alsvith_core::Media;
 
-    let image = |data: &str| Image {
+    let image = |data: &str| Media {
         media_type: "image/png".into(),
         data: data.into(),
     };
@@ -797,7 +797,7 @@ fn only_the_newest_tool_pictures_reach_a_request() {
             status: Status::Completed,
             content: id.into(),
             source: None,
-            images: (0..count).map(|n| image(&format!("{id}{n}AA="))).collect(),
+            media: (0..count).map(|n| image(&format!("{id}{n}AA="))).collect(),
         },
     };
     let fits = [result("a", 4), result("b", 4)];
@@ -808,27 +808,27 @@ fn only_the_newest_tool_pictures_reach_a_request() {
     let Message::Tool { result: first } = &retired[0] else {
         panic!("expected a tool result");
     };
-    assert_eq!(first.images, [image("a2AA="), image("a3AA=")]);
+    assert_eq!(first.media, [image("a2AA="), image("a3AA=")]);
     assert_eq!(
         first.content,
         "a\n\n[2 pictures from this result are no longer sent to the model. Call the tool again to see them.]"
     );
     assert_eq!(json!(retired[1..]), json!(history[1..]));
-    assert_eq!(retired.iter().map(|m| m.images().len()).sum::<usize>(), 8);
+    assert_eq!(retired.iter().map(|m| m.media().len()).sum::<usize>(), 8);
 }
 
 #[test]
 fn gemini_reads_a_note_in_place_of_each_gif_picture() {
-    use alsvith_core::{Call, Completion, Image, ReasoningEffort};
+    use alsvith_core::{Call, Completion, Media, ReasoningEffort};
 
-    let picture = |media_type: &str| Image {
+    let picture = |media_type: &str| Media {
         media_type: media_type.into(),
         data: "R0lGODlh".into(),
     };
     let history = [
         Message::User {
             text: "Compare these.".into(),
-            images: vec![picture("image/gif"), picture("image/png")],
+            media: vec![picture("image/gif"), picture("image/png")],
         },
         Message::Assistant {
             response: Completion {
@@ -848,7 +848,7 @@ fn gemini_reads_a_note_in_place_of_each_gif_picture() {
                 status: Status::Completed,
                 content: "spinner.gif is a picture.".into(),
                 source: None,
-                images: vec![picture("image/gif")],
+                media: vec![picture("image/gif")],
             },
         },
     ];

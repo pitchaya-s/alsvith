@@ -106,7 +106,7 @@ impl Engine {
             .map_or(self.agent.budgets, |grant| grant.budget);
         let memory = self.relevant_memory(&prompt).await?;
         let artifact_inputs = goal.as_ref().is_some_and(|goal| goal.artifact_inputs);
-        let mut images = Vec::new();
+        let mut media = Vec::new();
         if let Some(target) = &code_review {
             self.code_review_workspace(self.toolbox.policy())?;
             if recovered.is_none() {
@@ -133,7 +133,7 @@ impl Engine {
                 .turn_sources(owner, attachments, pictures, artifact_inputs)
                 .await?;
             prompt.push_str(&sources.text);
-            images = sources.images;
+            media = sources.media;
         }
         let instructions = self.context.assemble(
             &self.agent.context,
@@ -245,7 +245,7 @@ impl Engine {
                     turn.request_id,
                     Prompt {
                         text: prompt,
-                        images,
+                        media,
                     },
                     output,
                 )

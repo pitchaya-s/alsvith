@@ -91,7 +91,7 @@ fn an_attached_picture_reaches_the_model_beside_text_sources() {
         .find(|event| event["event"] == "user_message")
         .unwrap();
     assert_eq!(
-        message["images"],
+        message["media"],
         json!([{"media_type":"image/png", "bytes": PNG.len()}])
     );
     assert!(!watched.contains(&STANDARD.encode(PNG)));
@@ -233,7 +233,7 @@ fn a_picture_the_model_reads_reaches_its_next_request_and_stays_out_of_exports()
         .find(|event| event["event"] == "tool_finished")
         .unwrap();
     assert_eq!(
-        finished["result"]["images"],
+        finished["result"]["media"],
         json!([{"media_type":"image/png", "bytes": PNG.len()}])
     );
 

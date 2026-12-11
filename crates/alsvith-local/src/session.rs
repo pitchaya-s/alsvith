@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use alsvith_core::{
-    Budget, Image, MAX_IMAGE_FILE_BYTES, Planning, ReasoningEffort, RunOutcome,
+    Budget, MAX_IMAGE_FILE_BYTES, Media, Planning, ReasoningEffort, RunOutcome,
     is_workspace_relative, validate_prompt,
 };
 
@@ -88,7 +88,7 @@ pub fn picture_type(data: &[u8]) -> Option<&'static str> {
 pub struct Picture {
     /// What the model and the transcript call the picture.
     pub name: String,
-    pub image: Image,
+    pub image: Media,
 }
 
 impl Picture {
@@ -103,7 +103,7 @@ impl Picture {
             picture_type(data).context("the data is not a PNG, JPEG, GIF or WebP picture")?;
         let picture = Self {
             name,
-            image: Image {
+            image: Media {
                 media_type: media_type.into(),
                 data: STANDARD.encode(data),
             },

@@ -1,6 +1,6 @@
 use std::{fmt::Write, path::PathBuf};
 
-use alsvith_core::{Image, MAX_IMAGE_FILE_BYTES, Rule};
+use alsvith_core::{MAX_IMAGE_FILE_BYTES, Media, Rule};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 
@@ -22,7 +22,7 @@ const MAX_TOTAL_BYTES: usize = 128 * 1024;
 pub(super) struct TurnSources {
     /// Text sources and the names of pictures, appended to the prompt.
     pub(super) text: String,
-    pub(super) images: Vec<Image>,
+    pub(super) media: Vec<Media>,
 }
 
 impl Engine {
@@ -55,16 +55,16 @@ impl Engine {
                 .await??
         };
         for picture in pictures {
-            sources.images.push(picture.image);
+            sources.media.push(picture.image);
             write!(
                 sources.text,
                 "{USER_PICTURE_PREFIX} {:?} is picture {} sent with this message.",
                 picture.name,
-                sources.images.len()
+                sources.media.len()
             )?;
         }
         let model = self.model.model_name();
-        for image in &sources.images {
+        for image in &sources.media {
             match self.model.picture_refusal(&image.media_type) {
                 None => {}
                 Some(PictureRefusal::NoPictures) => bail!(
@@ -94,14 +94,14 @@ fn collect_sources(
         let name = path.display().to_string();
         let data = workspace.read_selected_bytes(path, MAX_IMAGE_FILE_BYTES)?;
         if let Some(media_type) = picture_type(&data) {
-            sources.images.push(Image {
+            sources.media.push(Media {
                 media_type: media_type.into(),
                 data: STANDARD.encode(&data),
             });
             write!(
                 sources.text,
                 "{USER_PICTURE_PREFIX} {name:?} is picture {} sent with this message.",
-                sources.images.len()
+                sources.media.len()
             )?;
             continue;
         }

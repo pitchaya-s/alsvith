@@ -234,7 +234,7 @@ mod tests {
                 sequence: None,
                 body: EventBody::UserMessage {
                     text: title.into(),
-                    images: Vec::new(),
+                    media: Vec::new(),
                 },
             };
             owner.append(&event).await?;
@@ -295,7 +295,7 @@ mod tests {
                 let body = match role {
                     "user" => EventBody::UserMessage {
                         text: text.into(),
-                        images: Vec::new(),
+                        media: Vec::new(),
                     },
                     "steering" => EventBody::UserSteering {
                         request_id: Uuid::new_v4(),

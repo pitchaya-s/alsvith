@@ -260,7 +260,7 @@ impl Action for SearchAction {
             Ok(Ok(content)) => ActionResult::Completed {
                 content,
                 source: self.endpoint.origin().ascii_serialization(),
-                images: Vec::new(),
+                media: Vec::new(),
             },
             Ok(Err(error)) => ActionResult::Rejected(format!("{error:#}")),
             Err(_) => ActionResult::Rejected("web search timed out".into()),

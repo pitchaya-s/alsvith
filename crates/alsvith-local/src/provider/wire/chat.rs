@@ -1,4 +1,4 @@
-use alsvith_core::{Image, Inference, Message, ModelDelta};
+use alsvith_core::{Inference, Media, Message, ModelDelta};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
@@ -37,18 +37,18 @@ fn history(history: &[Message]) -> Vec<Value> {
     for (index, message) in history.iter().enumerate() {
         messages.push(message_json(message));
         if let Message::Tool { result } = message
-            && !result.images.is_empty()
+            && !result.media.is_empty()
         {
             pictures.push(json!({"type":"text","text":format!(
                 "The {} call {} returned {}:",
                 result.name,
                 result.call_id,
-                match result.images.len() {
+                match result.media.len() {
                     1 => "this picture".to_owned(),
                     count => format!("these {count} pictures"),
                 }
             )}));
-            pictures.extend(result.images.iter().map(image_url));
+            pictures.extend(result.media.iter().map(image_url));
         }
         let group_ends = !matches!(history.get(index + 1), Some(Message::Tool { .. }));
         if group_ends && !pictures.is_empty() {
@@ -58,18 +58,18 @@ fn history(history: &[Message]) -> Vec<Value> {
     messages
 }
 
-fn image_url(image: &Image) -> Value {
+fn image_url(image: &Media) -> Value {
     json!({"type":"image_url","image_url":{"url":image.data_url()}})
 }
 
 fn message_json(message: &Message) -> Value {
     match message {
-        Message::User { text, images } if images.is_empty() => {
+        Message::User { text, media } if media.is_empty() => {
             json!({"role":"user","content":text})
         }
-        Message::User { text, images } => {
+        Message::User { text, media } => {
             let mut content = vec![json!({"type":"text","text":text})];
-            content.extend(images.iter().map(image_url));
+            content.extend(media.iter().map(image_url));
             json!({"role":"user","content":content})
         }
         Message::Assistant { response } if response.calls.is_empty() => {

@@ -31,8 +31,8 @@ fn history(history: &[Message]) -> Vec<Value> {
     let mut call_ids = BTreeMap::new();
     for message in history {
         match message {
-            Message::User { text, images } => {
-                for image in images {
+            Message::User { text, media } => {
+                for image in media {
                     add_block(
                         &mut input,
                         "user",
@@ -68,8 +68,8 @@ fn history(history: &[Message]) -> Vec<Value> {
                 if let Some(id) = call_ids.get(result.call_id.as_str()) {
                     part["functionResponse"]["id"] = json!(id);
                 }
-                if !result.images.is_empty() {
-                    part["functionResponse"]["parts"] = json!(result.images.iter().map(|image| {
+                if !result.media.is_empty() {
+                    part["functionResponse"]["parts"] = json!(result.media.iter().map(|image| {
                         json!({"inlineData":{"mimeType":image.media_type, "data":image.data}})
                     }).collect::<Vec<_>>());
                 }

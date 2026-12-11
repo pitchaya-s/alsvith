@@ -415,7 +415,7 @@ mod tests {
         let input = Event {
             body: EventBody::UserMessage {
                 text: "Atomic admission".into(),
-                images: Vec::new(),
+                media: Vec::new(),
             },
             ..start.clone()
         };

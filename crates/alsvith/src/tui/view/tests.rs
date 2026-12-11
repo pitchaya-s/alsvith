@@ -372,7 +372,7 @@ fn custom_tool_title_follows_disclosure_and_keeps_outcome() {
                 },
                 content: "Literal **detail**".into(),
                 source: source.map(str::to_owned),
-                images: Vec::new(),
+                media: Vec::new(),
             },
             false,
         ));
@@ -418,7 +418,7 @@ fn a_todo_update_shows_its_items_with_the_declared_markers() {
         content: "[x] Read the parser\n[>] Add a failing test for the nested case\n[ ] Fix it"
             .into(),
         source: Some("1 of 3 done".into()),
-        images: Vec::new(),
+        media: Vec::new(),
     };
     fixture.transcript.push(Entry::tool(&result, true));
     let wide = snapshot(62, 12, &fixture.view());
@@ -623,7 +623,7 @@ fn compact_picker_follows_the_selection_and_anchored_transcript_hides_new_output
             status: Status::Completed,
             content: "Hidden tool text".into(),
             source: Some("notes.md".into()),
-            images: Vec::new(),
+            media: Vec::new(),
         },
         false,
     ));

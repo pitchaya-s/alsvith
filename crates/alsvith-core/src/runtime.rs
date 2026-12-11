@@ -20,9 +20,9 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::{
-    Effect, Event, EventBody, EventSink, FinishObjection, Image, Journal, MAX_PROMPT_IMAGES,
-    MAX_REASONING_SUMMARY_BYTES, Message, Model, ModelReply, ModelSpend, OutputContract, Prompt,
-    ReasoningEffort, Reviewer, RunHistory, Tools,
+    Effect, Event, EventBody, EventSink, FinishObjection, Journal, MAX_PROMPT_MEDIA,
+    MAX_REASONING_SUMMARY_BYTES, Media, Message, Model, ModelReply, ModelSpend, OutputContract,
+    Prompt, ReasoningEffort, Reviewer, RunHistory, Tools,
 };
 
 pub use compaction::{CompactionMode, CompactionOutcome, CompactionPolicy, Compactor};
@@ -190,7 +190,7 @@ impl Run<'_> {
         self.budget.validate(self.context_window)?;
         compaction.validate()?;
         validate_prompt(&prompt.text)?;
-        validate_images(&prompt.images)?;
+        validate_media(&prompt.media)?;
         let now = Instant::now();
         allowance.deadline = allowance
             .deadline
@@ -217,7 +217,7 @@ impl Run<'_> {
             id,
             EventBody::UserMessage {
                 text: prompt.text.clone(),
-                images: prompt.images.clone(),
+                media: prompt.media.clone(),
             },
         );
         let sequences = self
@@ -530,9 +530,9 @@ pub fn validate_prompt(prompt: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn validate_images(images: &[Image]) -> Result<()> {
-    if images.len() > MAX_PROMPT_IMAGES {
-        bail!("a prompt carries at most {MAX_PROMPT_IMAGES} pictures");
+pub fn validate_media(media: &[Media]) -> Result<()> {
+    if media.len() > MAX_PROMPT_MEDIA {
+        bail!("a prompt carries at most {MAX_PROMPT_MEDIA} pictures");
     }
-    images.iter().try_for_each(Image::validate)
+    media.iter().try_for_each(Media::validate)
 }

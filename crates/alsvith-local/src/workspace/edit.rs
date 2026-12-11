@@ -161,7 +161,7 @@ impl EditBatch {
                 ActionResult::Completed {
                     content,
                     source,
-                    images: Vec::new(),
+                    media: Vec::new(),
                 }
             }
             Err(error) if published.is_empty() => ActionResult::Rejected(format!("{error:#}")),

@@ -280,11 +280,11 @@ impl Updates {
             };
         }
         match event.body {
-            EventBody::UserMessage { text, images } if history => {
+            EventBody::UserMessage { text, media } if history => {
                 self.send(SessionUpdate::UserMessageChunk(ContentChunk::new(
                     user_prompt(&text).into(),
                 )))?;
-                for image in images {
+                for image in media {
                     self.send(SessionUpdate::UserMessageChunk(ContentChunk::new(
                         ContentBlock::Image(ImageContent::new(image.data, image.media_type)),
                     )))?;
@@ -385,7 +385,7 @@ impl Updates {
                     ToolCallStatus::Failed
                 };
                 let mut content = vec![text_content(result.content)];
-                content.extend(result.images.into_iter().map(|image| {
+                content.extend(result.media.into_iter().map(|image| {
                     ContentBlock::Image(ImageContent::new(image.data, image.media_type)).into()
                 }));
                 self.tool(&mut progress, id, &result.name, None, status, content)?;

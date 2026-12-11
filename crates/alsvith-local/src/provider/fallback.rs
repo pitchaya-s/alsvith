@@ -51,7 +51,7 @@ impl Fallbacks {
         let pictures = inference
             .history
             .iter()
-            .any(|message| !message.images().is_empty());
+            .any(|message| !message.media().is_empty());
         let mut failures: Vec<_> = passed_over
             .map(|reason| format!("{}: {reason}", primary.label))
             .into_iter()

@@ -338,7 +338,7 @@ mod tests {
                     }),
                     &event(EventBody::UserMessage {
                         text: "Write the first page".into(),
-                        images: Vec::new(),
+                        media: Vec::new(),
                     }),
                 )
                 .await?;

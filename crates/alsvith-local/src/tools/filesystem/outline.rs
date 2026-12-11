@@ -138,7 +138,7 @@ impl Action for Outline {
             Ok(Ok(content)) => ActionResult::Completed {
                 content,
                 source,
-                images: Vec::new(),
+                media: Vec::new(),
             },
             Ok(Err(error)) => ActionResult::Rejected(error.to_string()),
             Err(_) => ActionResult::Rejected("code outline worker stopped".into()),

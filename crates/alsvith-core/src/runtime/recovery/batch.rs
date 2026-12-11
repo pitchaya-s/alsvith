@@ -72,7 +72,7 @@ impl ToolBatch {
                     status: Status::Denied,
                     content: "The owner exited while waiting for an operator answer. Ask again if needed.".into(),
                     source: None,
-                    images: Vec::new(),
+                    media: Vec::new(),
                 }
             };
             self.close_call(boundary, None, result)?;
@@ -129,7 +129,7 @@ impl ToolBatch {
                 status,
                 content: content.into(),
                 source: None,
-                images: Vec::new(),
+                media: Vec::new(),
             };
             self.close_call(boundary, id, result)?;
         }

@@ -3,7 +3,7 @@ mod file;
 use std::{collections::HashSet, io::Read};
 
 use alsvith_core::{
-    Effect, EventBody, MAX_REASONING_SUMMARY_BYTES, validate_images, validate_prompt,
+    Effect, EventBody, MAX_REASONING_SUMMARY_BYTES, validate_media, validate_prompt,
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -125,7 +125,7 @@ impl BundleTurn {
             events => (false, events),
         };
         let [
-            EventBody::UserMessage { text, images },
+            EventBody::UserMessage { text, media },
             middle @ ..,
             EventBody::RunFinished { outcome, .. },
         ] = after_start
@@ -133,7 +133,7 @@ impl BundleTurn {
             bail!("expected one user message and a terminal outcome");
         };
         validate_prompt(text)?;
-        validate_images(images)?;
+        validate_media(media)?;
         if let Some(prompt) = &self.draft.prompt {
             validate_prompt(prompt)?;
             ensure!(

@@ -19,7 +19,7 @@ use super::{
     context::turn::TurnContext,
     limits::{wall_deadline, wall_remaining},
     repetition::RepetitionGuard,
-    validate_images, validate_prompt,
+    validate_media, validate_prompt,
 };
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -177,12 +177,12 @@ impl Recovery {
             .all(|(&session, &run)| session == session_id && run == run_id),
             "run start or prompt belongs to a different execution"
         );
-        let EventBody::UserMessage { text, images } = input.body else {
+        let EventBody::UserMessage { text, media } = input.body else {
             bail!("recovery must begin with its original prompt");
         };
         validate_prompt(&text)?;
-        validate_images(&images)?;
-        let mut active = ActiveTurn::new(Prompt { text, images });
+        validate_media(&media)?;
+        let mut active = ActiveTurn::new(Prompt { text, media });
         let mut replay = Replay::default();
         for event in events {
             ensure!(

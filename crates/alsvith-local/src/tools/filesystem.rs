@@ -8,8 +8,8 @@ mod search;
 use std::path::{Path, PathBuf};
 
 use alsvith_core::{
-    Action, ActionContext, ActionResult, ApprovalSubject, Call, Effect, Image,
-    MAX_IMAGE_FILE_BYTES, Plan,
+    Action, ActionContext, ActionResult, ApprovalSubject, Call, Effect, MAX_IMAGE_FILE_BYTES,
+    Media, Plan,
 };
 use anyhow::{Context, Result, bail, ensure};
 use async_trait::async_trait;
@@ -252,7 +252,7 @@ impl Action for FileAction {
                 ActionResult::Completed {
                     content,
                     source,
-                    images,
+                    media,
                 },
                 Some((servers, workspace, paths)),
             ) => {
@@ -260,7 +260,7 @@ impl Action for FileAction {
                 ActionResult::Completed {
                     content: content + &report,
                     source,
-                    images,
+                    media,
                 }
             }
             (result, _) => result,
@@ -290,11 +290,11 @@ impl FileAction {
             return ActionResult::Rejected("action cancelled".into());
         }
         let source = self.plan.target;
-        let mut images = Vec::new();
+        let mut media = Vec::new();
         let result = match self.operation {
             FileOperation::Read(read) => {
                 read_file(&self.workspace, &read).map(|(mut text, image)| {
-                    images.extend(image);
+                    media.extend(image);
                     if let Some(guides) = &self.guides {
                         text.push_str(&guides.for_read(&self.workspace, &read.path));
                     }
@@ -321,7 +321,7 @@ impl FileAction {
             Ok(content) => ActionResult::Completed {
                 content,
                 source,
-                images,
+                media,
             },
             Err(error) => ActionResult::Rejected(error.to_string()),
         }
@@ -337,7 +337,7 @@ fn path_target(path: &Path) -> String {
 }
 
 /// A numbered excerpt of a text file, or the whole picture when the file holds one.
-fn read_file(workspace: &Workspace, request: &Read) -> Result<(String, Option<Image>)> {
+fn read_file(workspace: &Workspace, request: &Read) -> Result<(String, Option<Media>)> {
     let data = workspace.read_selected_bytes(&request.path, MAX_IMAGE_FILE_BYTES)?;
     if let Some(media_type) = picture_type(&data) {
         let note = format!(
@@ -345,7 +345,7 @@ fn read_file(workspace: &Workspace, request: &Read) -> Result<(String, Option<Im
             request.path.display(),
             data.len()
         );
-        let image = Image {
+        let image = Media {
             media_type: media_type.into(),
             data: STANDARD.encode(&data),
         };

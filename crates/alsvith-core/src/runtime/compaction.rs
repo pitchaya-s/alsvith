@@ -353,21 +353,21 @@ fn historical_record(message: &Message) -> Result<String> {
     }
     // A summary is text, so it records that pictures were sent and not their data.
     match message {
-        Message::User { text, images } if !images.is_empty() => {
+        Message::User { text, media } if !media.is_empty() => {
             return Ok(serde_json::to_string(&serde_json::json!({
                 "role": "user",
                 "text": text,
-                "pictures": images.len(),
+                "pictures": media.len(),
             }))?);
         }
-        Message::Tool { result } if !result.images.is_empty() => {
+        Message::Tool { result } if !result.media.is_empty() => {
             return Ok(serde_json::to_string(&serde_json::json!({
                 "role": "tool",
                 "result": crate::ToolResult {
-                    images: Vec::new(),
+                    media: Vec::new(),
                     ..result.clone()
                 },
-                "pictures": result.images.len(),
+                "pictures": result.media.len(),
             }))?);
         }
         _ => {}
@@ -391,11 +391,11 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::{Image, Status, ToolResult};
+    use crate::{Media, Status, ToolResult};
 
     #[test]
     fn a_summary_record_counts_pictures_without_their_data() {
-        let image = Image {
+        let image = Media {
             media_type: "image/png".into(),
             data: "iVBORw0KGgo=".into(),
         };
@@ -406,12 +406,12 @@ mod tests {
                 status: Status::Completed,
                 content: "chart.png is a picture.".into(),
                 source: Some("chart.png".into()),
-                images: vec![image.clone(), image.clone()],
+                media: vec![image.clone(), image.clone()],
             },
         };
         let user = Message::User {
             text: "What changed?".into(),
-            images: vec![image],
+            media: vec![image],
         };
         for (message, pictures) in [(&tool, 2), (&user, 1)] {
             let record = historical_record(message).unwrap();

@@ -58,8 +58,9 @@ pub enum EventBody {
     },
     UserMessage {
         text: String,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        images: Vec<crate::Image>,
+        // Sessions saved by earlier versions name the field `images`.
+        #[serde(default, alias = "images", skip_serializing_if = "Vec::is_empty")]
+        media: Vec<crate::Media>,
     },
     UserSteering {
         request_id: Uuid,

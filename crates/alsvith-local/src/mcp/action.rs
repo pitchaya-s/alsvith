@@ -1,6 +1,6 @@
 use std::{fmt::Write as _, sync::Arc, time::Duration};
 
-use alsvith_core::{Action, ActionContext, ActionResult, Effect, Image, Plan};
+use alsvith_core::{Action, ActionContext, ActionResult, Effect, Media, Plan};
 use anyhow::{Context, Result, bail, ensure};
 use async_trait::async_trait;
 use jsonschema::Validator;
@@ -96,7 +96,7 @@ impl RemoteAction {
                     self.descriptor.remote_name,
                     self.connection.destination()
                 ),
-                images: output.images,
+                media: output.media,
             },
             Err(error) => uncertain(error),
         }
@@ -144,7 +144,7 @@ fn uncertain(detail: impl std::fmt::Display) -> ActionResult {
 struct ToolOutput {
     content: String,
     is_error: bool,
-    images: Vec<Image>,
+    media: Vec<Media>,
 }
 
 fn tool_output(result: &Value, current: bool, validator: Option<&Validator>) -> Result<ToolOutput> {
@@ -166,13 +166,13 @@ fn tool_output(result: &Value, current: bool, validator: Option<&Validator>) -> 
         .and_then(Value::as_array)
         .context("invalid MCP tool result content")?;
     let mut text = Vec::new();
-    let mut images = Vec::new();
+    let mut media = Vec::new();
     let mut omitted = 0;
     for block in content {
         let field = |name| block.get(name).and_then(Value::as_str);
         match field("type") {
             Some("text") => text.push(field("text").context("invalid MCP text content")?),
-            Some("image") => images.push(Image {
+            Some("image") => media.push(Media {
                 media_type: field("mimeType")
                     .context("invalid MCP image content")?
                     .into(),
@@ -183,8 +183,8 @@ fn tool_output(result: &Value, current: bool, validator: Option<&Validator>) -> 
         }
     }
     let mut output = json!({"text": text});
-    if !images.is_empty() {
-        output["pictures"] = json!(images.len());
+    if !media.is_empty() {
+        output["pictures"] = json!(media.len());
     }
     if omitted != 0 {
         output["omittedNonTextBlocks"] = json!(omitted);
@@ -195,7 +195,7 @@ fn tool_output(result: &Value, current: bool, validator: Option<&Validator>) -> 
     Ok(ToolOutput {
         content: output.to_string(),
         is_error,
-        images,
+        media,
     })
 }
 
@@ -231,8 +231,8 @@ mod tests {
         let output = tool_output(&result, false, None).unwrap();
         assert!(!output.is_error);
         assert_eq!(
-            output.images,
-            [Image {
+            output.media,
+            [Media {
                 media_type: "image/png".into(),
                 data: "iVBORw0KGgo=".into(),
             }]

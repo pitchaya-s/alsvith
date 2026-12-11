@@ -267,7 +267,7 @@ mod tests {
     fn user(text: &str) -> EventBody {
         EventBody::UserMessage {
             text: text.into(),
-            images: Vec::new(),
+            media: Vec::new(),
         }
     }
 
@@ -300,7 +300,7 @@ mod tests {
                 status,
                 content: "recorded output".into(),
                 source: None,
-                images: Vec::new(),
+                media: Vec::new(),
             },
         }
     }

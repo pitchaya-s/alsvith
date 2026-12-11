@@ -177,7 +177,7 @@ impl Action for FetchAction {
             Ok(Ok(content)) => ActionResult::Completed {
                 content,
                 source: self.url.to_string(),
-                images: Vec::new(),
+                media: Vec::new(),
             },
             Ok(Err(error)) => ActionResult::Rejected(error.to_string()),
             Err(_) => ActionResult::Rejected("public fetch timed out".into()),

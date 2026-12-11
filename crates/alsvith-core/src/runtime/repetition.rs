@@ -118,7 +118,7 @@ mod tests {
             status: Status::Completed,
             content: content.into(),
             source: Some("schedule.md".into()),
-            images: Vec::new(),
+            media: Vec::new(),
         };
         let mut guard = RepetitionGuard::new(2, 4);
         for content in ["Draft", "Updated", "Updated"] {
@@ -154,7 +154,7 @@ mod tests {
                 status: Status::Completed,
                 source: Some(path.into()),
                 content: content.into(),
-                images: Vec::new(),
+                media: Vec::new(),
             };
             for guard in [&mut guard, &mut consecutive_only] {
                 let proposal = guard.check(&calls(path)).unwrap();

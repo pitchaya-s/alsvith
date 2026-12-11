@@ -287,7 +287,7 @@ async fn scope_revocation_in_backoff_prevents_retry() {
 
 #[tokio::test]
 async fn pictures_reach_the_model_and_the_journal_with_their_prompt() {
-    let picture = Image {
+    let picture = Media {
         media_type: "image/png".into(),
         data: "iVBORw0KGgo=".into(),
     };
@@ -297,42 +297,42 @@ async fn pictures_reach_the_model_and_the_journal_with_their_prompt() {
     run.model = &model;
     let prompt = Prompt {
         text: "Describe the chart.".into(),
-        images: vec![picture.clone()],
+        media: vec![picture.clone()],
     };
     let outcome = run.execute(vec![], prompt).await.unwrap();
     assert_eq!(outcome, RunOutcome::Completed("answer".into()));
     let attempts = model.attempts.lock().unwrap();
     assert!(matches!(
         &attempts[0].history[..],
-        [Message::User { text, images }] if text == "Describe the chart." && images == std::slice::from_ref(&picture)
+        [Message::User { text, media }] if text == "Describe the chart." && media == std::slice::from_ref(&picture)
     ));
     let events = case.registry.journal.0.lock().unwrap();
     assert!(events.iter().any(|event| matches!(
         &event.body,
-        EventBody::UserMessage { images, .. } if images == std::slice::from_ref(&picture)
+        EventBody::UserMessage { media, .. } if media == std::slice::from_ref(&picture)
     )));
 }
 
 #[tokio::test]
 async fn a_prompt_with_too_many_or_malformed_pictures_does_not_start() {
-    let picture = |media_type: &str, data: &str| Image {
+    let picture = |media_type: &str, data: &str| Media {
         media_type: media_type.into(),
         data: data.into(),
     };
     let case = Case::new(vec![]);
     let run = case.run(&ReviewAs(Decision::Approve));
-    let attempt = |images: Vec<Image>| {
+    let attempt = |media: Vec<Media>| {
         run.execute(
             vec![],
             Prompt {
                 text: "Describe these.".into(),
-                images,
+                media,
             },
         )
     };
     let error = attempt(vec![
         picture("image/png", "iVBORw0KGgo=");
-        MAX_PROMPT_IMAGES + 1
+        MAX_PROMPT_MEDIA + 1
     ])
     .await
     .unwrap_err();

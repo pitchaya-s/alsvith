@@ -87,7 +87,7 @@ fn observe_child(
             Some(ActionResult::Completed {
                 source: answer.source(),
                 content: answer.text,
-                images: Vec::new(),
+                media: Vec::new(),
             })
         }
         RequestStatus::Failed | RequestStatus::Cancelled | RequestStatus::Blocked => {

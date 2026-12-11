@@ -688,7 +688,7 @@ async fn follow_events(sessions: &SessionService, watch: Watch) -> Result<()> {
 
 fn show_event(event: Event) -> Result<()> {
     let text = match event.body {
-        EventBody::UserMessage { text, images } => match pictures_line(&text, images.len()) {
+        EventBody::UserMessage { text, media } => match pictures_line(&text, media.len()) {
             Some(pictures) => format!("You ({pictures})\n{text}"),
             None => format!("You\n{text}"),
         },

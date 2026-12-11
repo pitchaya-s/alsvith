@@ -82,9 +82,9 @@ fn history(history: &[Message]) -> Result<Vec<Value>> {
     let mut input = Vec::new();
     for message in history {
         match message {
-            Message::User { text, images } => {
+            Message::User { text, media } => {
                 // Pictures go before the words that ask about them.
-                for image in images {
+                for image in media {
                     add_block(
                         &mut input,
                         "user",
@@ -122,11 +122,11 @@ fn history(history: &[Message]) -> Result<Vec<Value>> {
             }
             Message::Tool { result } => {
                 let text = result_text(result);
-                let content = if result.images.is_empty() {
+                let content = if result.media.is_empty() {
                     json!(text)
                 } else {
                     let mut blocks = vec![json!({"type":"text", "text":text})];
-                    blocks.extend(result.images.iter().map(|image| {
+                    blocks.extend(result.media.iter().map(|image| {
                         json!({"type":"image", "source":{
                             "type":"base64", "media_type":image.media_type, "data":image.data,
                         }})
