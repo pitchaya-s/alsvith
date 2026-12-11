@@ -69,7 +69,7 @@ impl ScheduleWorker {
             expected.profile
         );
         ensure!(
-            self.environment.satisfies(&expected.authority)
+            self.environment.satisfies(&expected.authority)?
                 && self.environment.effort == expected.effort,
             "Worker {:?} settings changed. Restore the saved settings or review the definition with schedules install --replace",
             expected.profile

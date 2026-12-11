@@ -39,12 +39,13 @@ impl Engine {
     }
 
     pub(crate) fn goal_environment(&self) -> Result<GoalEnvironment> {
-        let (authority, local_catalog) = self.goal_grant()?;
+        let (authority, local_catalog, catalog) = self.goal_grant()?;
         Ok(GoalEnvironment {
             scope: self.scope.clone(),
             profile: self.profile.clone(),
             authority,
             local_catalog,
+            catalog: Some(catalog),
             model: self.model.label().into(),
             workspace: self.workspace.clone(),
             effort: self.effort,

@@ -125,7 +125,7 @@ fn advance(
     saved: &mut SavedGoal,
     environment: &GoalEnvironment,
 ) -> Result<GoalWork> {
-    let settings_match = environment.satisfies(&saved.authority);
+    let settings_match = environment.satisfies(&saved.authority)?;
     let goal = &mut saved.view;
     let session = goal.id.to_string();
     if goal.workflow_paused && goal.status != GoalStatus::Cancelled

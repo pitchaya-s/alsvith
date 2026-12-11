@@ -35,6 +35,8 @@ alsvth goals complete GOAL_ID --evidence "The title fits the printed agenda."
 
 Use `goals pause`, `goals resume`, `goals revise`, or `goals cancel` to manage saved work. A goal can depend on other accepted goals through `--after GOAL_ID`. Use `queue serve --worker PROFILE` to run work from an additional profile in the same supervisor. [Goal commands](../commands/automation.md#alsvth-goals) · [Acceptance checks](../configuration/automation.md#verify-a-goal)
 
+Goals and schedules with a saved tool list keep using it as new built-in tools become available. The supervisor checks the saved settings and tool contracts before it continues. Older records that hold only a catalog fingerprint require an exact match. Use `goals assign` or `schedules install --replace` to approve a new binding. [Automation commands](../commands/automation.md)
+
 ## Launch a workflow or schedule
 
 In Lua, define `workflows.NAME.tasks` as named goals with optional prerequisites, worker profiles, typed inputs, and outputs. A task can consume a recorded artifact from a prerequisite. Use `{{name}}` to insert a declared input into a goal objective.

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::session::TurnInput;
 use crate::tools::AdmittedTools;
+use anyhow::Result;
 use rusqlite::Row;
 use serde::{Deserialize, Serialize};
 
@@ -30,13 +31,6 @@ impl GoalAuthority {
         }
     }
 
-    pub(crate) fn accepts(&self, fingerprint: &str, local_catalog: &str) -> bool {
-        match self {
-            Self::Declared(grant) => grant.fingerprint == fingerprint,
-            Self::CatalogDigest(digest) => digest == local_catalog,
-        }
-    }
-
     pub(super) fn restrict_turn(&self, input: &mut TurnInput) {
         match self {
             Self::Declared(grant) => {
@@ -57,7 +51,29 @@ impl GoalAuthority {
 }
 
 impl GoalEnvironment {
-    pub(crate) fn satisfies(&self, expected: &GoalAuthority) -> bool {
-        expected.accepts(self.authority.fingerprint(), &self.local_catalog)
+    pub(crate) fn satisfies(&self, expected: &GoalAuthority) -> Result<bool> {
+        let expected = match expected {
+            GoalAuthority::CatalogDigest(digest) => return Ok(digest == &self.local_catalog),
+            GoalAuthority::Declared(grant) => grant,
+        };
+        let GoalAuthority::Declared(current) = &self.authority else {
+            return Ok(false);
+        };
+        if expected.fingerprint == current.fingerprint {
+            return Ok(true);
+        }
+        let Some(catalog) = &self.catalog else {
+            return Ok(false);
+        };
+        let saved = &expected.tools.builtins;
+        let available = &current.tools.builtins;
+        if saved == available || !saved.is_subset(available) {
+            return Ok(false);
+        }
+
+        // Check the saved tool catalog. The queued turn uses the saved admission to enforce it.
+        let local =
+            catalog.local_fingerprint(|name| !available.contains(name) || saved.contains(name))?;
+        Ok(catalog.fingerprint(&local, &current.mcp_servers)? == expected.fingerprint)
     }
 }

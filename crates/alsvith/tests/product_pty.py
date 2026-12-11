@@ -27,6 +27,7 @@ from terminal.file_monitors import file_monitor_journeys
 from terminal.finish_checks import finish_check_in_terminal
 from terminal.fixture import Fixture
 from terminal.gateway import control_socket
+from terminal.goal_catalog import goal_catalog_upgrade
 from terminal.goal_dependencies import dependent_goals
 from terminal.goal_mcp import goal_mcp
 from terminal.goal_reports import goal_report_journeys
@@ -184,6 +185,7 @@ def main():
             supervisor_mcp(Path(temporary))
             discovery_timeout(Path(temporary))
             goal_mcp(Path(temporary))
+            goal_catalog_upgrade(Path(temporary))
             http_session_expiration(Path(temporary))
             stdio_catalog_refresh(Path(temporary))
             http_catalog_refresh(Path(temporary))

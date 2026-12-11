@@ -1,12 +1,16 @@
 mod advance;
 mod authority;
+mod catalog;
 mod control;
 mod dependencies;
 mod report;
 mod spending;
 mod verification;
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use alsvith_core::{
     Budget, Goal, GoalEvent, GoalSchedule, GoalSpec, GoalStatus, ModelSpend, ReasoningEffort,
@@ -20,6 +24,7 @@ use super::{SessionOwner, SessionPreset, Store, presets};
 
 pub(crate) use advance::GoalWork;
 pub(crate) use authority::{GoalAuthority, GoalGrant};
+pub(crate) use catalog::GoalCatalog;
 pub use control::GoalControl;
 pub(super) use control::cancel;
 pub(super) use dependencies::ensure_deletable;
@@ -47,6 +52,8 @@ pub(crate) struct GoalEnvironment {
     pub authority: GoalAuthority,
     #[serde(skip)]
     pub local_catalog: String,
+    #[serde(skip)]
+    pub catalog: Option<Arc<GoalCatalog>>,
     pub model: String,
     pub workspace: Option<String>,
     pub effort: ReasoningEffort,
