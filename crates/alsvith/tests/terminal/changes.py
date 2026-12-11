@@ -22,6 +22,8 @@ def git(folder, *arguments):
 
 def workspace_changes(root, port):
     journey = Journey(root, "workspace_changes", port)
+    journey.env.pop("NO_COLOR", None)
+    journey.env["COLORTERM"] = "truecolor"
     with journey.attended("Ask a question") as terminal:
         # Outside a repository the reason stays in the transcript.
         turn(terminal, "/diff")
