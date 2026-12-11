@@ -93,6 +93,7 @@ pub(crate) async fn run(
                 Delivery {
                     output: delegate.output,
                     resume: delegate.resume,
+                    continue_latest: false,
                     request_id: Some(request),
                     enqueue: false,
                     background: false,

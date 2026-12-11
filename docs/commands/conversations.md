@@ -4,7 +4,7 @@ Send a turn with `run`, call a Lua command with `invoke`, or control work that h
 
 ## `alsvth run`
 
-Use `alsvth run [PROMPT]` for one turn. Quote prompts with spaces. Omit the prompt or use `-` to read stdin. Use `--resume SESSION_ID` to continue a saved conversation.
+Use `alsvth run [PROMPT]` for one turn. Quote prompts with spaces. Omit the prompt or use `-` to read stdin. Use `--resume SESSION_ID` to continue a saved conversation, or `--continue` to continue the most recent one.
 
 ```sh
 alsvth --no-workspace run "Outline a 70-minute workshop"
@@ -18,6 +18,7 @@ These options apply to `run`, `invoke`, and `skills run`.
 | Option | Use |
 | --- | --- |
 | `--resume SESSION_ID` | Continue a saved session under its recipient and workspace scope. |
+| `--continue` | Continue the most recent conversation, the first one that `/sessions` lists. `workspace.list_scope` decides whether conversations from other workspaces count. |
 | `--attach PATH` | Include a permitted workspace file with the turn: a text source, a PNG, JPEG, GIF or WebP picture of up to 5 MiB, or a PDF document of up to 10 MiB. Repeat to select more files, up to eight. |
 | `--picture PATH` | Send a PNG, JPEG, GIF or WebP picture of up to 5 MiB from any folder, such as a screenshot, named by its file name. It needs no workspace. Repeat for more pictures. A turn takes up to eight files and pictures together. |
 | `--request-id UUID` | Reuse a caller-chosen request ID when retrying the same admission. |

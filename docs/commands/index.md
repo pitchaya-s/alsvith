@@ -11,7 +11,7 @@ Open the interface on a saved conversation with these options. They apply when n
 
 | Option | Effect |
 | --- | --- |
-| `-c`, `--continue` | Reopen the most recent conversation. It is the first entry that `/sessions` lists, so `workspace.list_scope` decides whether other workspaces count. |
+| `-c`, `--continue` | Reopen the most recent conversation in the terminal interface. It is the first entry that `/sessions` lists, so `workspace.list_scope` decides whether other workspaces count. Use `run --continue` to send that conversation one prompt from a script. |
 | `-r`, `--resume` | Open the session list to choose a conversation. |
 | `-r SESSION_ID`, `--resume SESSION_ID` | Reopen that conversation. |
 

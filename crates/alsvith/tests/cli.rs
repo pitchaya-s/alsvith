@@ -30,6 +30,8 @@ mod compaction;
 mod config;
 #[path = "cli/context.rs"]
 mod context;
+#[path = "cli/continuing.rs"]
+mod continuing;
 #[path = "cli/guidance.rs"]
 mod guidance;
 #[path = "cli/pictures.rs"]

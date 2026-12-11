@@ -58,7 +58,7 @@ pub(crate) struct SkillRun {
     selector: String,
     prompt: Option<String>,
     #[command(flatten)]
-    delivery: Delivery,
+    pub(crate) delivery: Delivery,
 }
 
 pub(crate) async fn run(

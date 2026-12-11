@@ -18,10 +18,10 @@ use alsvith_local::{
     },
     engine::{Engine, Invocation, Options, WorkspaceSelection},
     session::{GitReviewTarget, PlanLink},
-    store::Store,
+    store::{Store, WorkspaceFilter},
     tools::sandbox_available,
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand};
 pub use cli::text::{review_text, safe_text};
 use cli::{
@@ -132,6 +132,21 @@ struct Cli {
     resume: Option<Option<Uuid>>,
     #[command(subcommand)]
     command: Option<Command>,
+}
+
+impl Command {
+    /// How a command that sends one turn delivers it.
+    fn delivery_mut(&mut self) -> Option<&mut Delivery> {
+        match self {
+            Self::Run(args) => Some(&mut args.delivery),
+            Self::CodeReview(args) => Some(&mut args.delivery),
+            Self::Invoke(args) => Some(&mut args.delivery),
+            Self::Skills {
+                command: cli::skills::Command::Run(run),
+            } => Some(&mut run.delivery),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -369,6 +384,9 @@ struct Delivery {
     /// Continue a local session.
     #[arg(long)]
     resume: Option<Uuid>,
+    /// Continue the most recent conversation, the first one that `/sessions` lists.
+    #[arg(long = "continue", conflicts_with = "resume")]
+    continue_latest: bool,
     /// Reuse a request ID to inspect or run an already admitted prompt.
     #[arg(long)]
     request_id: Option<Uuid>,
@@ -413,9 +431,18 @@ fn main() -> ExitCode {
 }
 
 #[tokio::main]
-async fn dispatch(cli: Cli) -> Result<u8> {
+async fn dispatch(mut cli: Cli) -> Result<u8> {
+    let continue_latest = cli
+        .command
+        .as_mut()
+        .and_then(Command::delivery_mut)
+        .is_some_and(|delivery| delivery.continue_latest);
     #[cfg(unix)]
     if let Some(path) = cli.socket {
+        ensure!(
+            !continue_latest,
+            "--continue reads the local session list. Use --resume SESSION_ID with --socket"
+        );
         return cli::client::dispatch(&path, cli.command).await;
     }
     let config_file = cli.config.unwrap_or_else(config_path);
@@ -458,7 +485,7 @@ async fn dispatch(cli: Cli) -> Result<u8> {
     };
     ensure!(
         cli.command.is_none() || matches!(launch, tui::Launch::New),
-        "--continue and --resume reopen a conversation in the terminal interface. Use `alsvth run --resume SESSION` to send one prompt to a saved session"
+        "--continue and --resume before a command reopen a conversation in the terminal interface. Use `alsvth run --continue` or `alsvth run --resume SESSION` to send one prompt to a saved session"
     );
     if cli.command.is_none() {
         ensure!(
@@ -484,6 +511,11 @@ async fn dispatch(cli: Cli) -> Result<u8> {
     } else {
         None
     };
+    if continue_latest && let Some(delivery) = cli.command.as_mut().and_then(Command::delivery_mut)
+    {
+        let session = latest_session(&config_file, &data_dir, &options, launch_scope).await?;
+        delivery.resume = Some(session);
+    }
     match cli.command {
         Some(Command::Acp) => cli::acp::serve(config_file, data_dir, options).await?,
         Some(Command::Setup) => setup::run(&config_file, &data_dir).await?,
@@ -696,6 +728,33 @@ async fn dispatch(cli: Cli) -> Result<u8> {
         }
     }
     Ok(0)
+}
+
+/// The conversation that `/sessions` lists first for this workspace and list scope.
+async fn latest_session(
+    config_file: &std::path::Path,
+    data_dir: &std::path::Path,
+    options: &Options,
+    scope: Option<ListScope>,
+) -> Result<Uuid> {
+    let config = LoadedConfig::load(config_file.to_owned())?;
+    let settings = &config.settings.workspace;
+    let filter = match scope.unwrap_or(settings.list_scope) {
+        ListScope::Global => WorkspaceFilter::Global,
+        ListScope::Session | ListScope::Workspace => WorkspaceFilter::Workspace(
+            options
+                .workspace
+                .resolve(settings)?
+                .map(|path| path.display().to_string()),
+        ),
+    };
+    let latest = Store::open(data_dir)?
+        .list_sessions(1, filter.into(), Vec::new())
+        .await?;
+    latest
+        .first()
+        .map(|session| session.id)
+        .context("there is no earlier conversation to continue")
 }
 
 async fn load(
