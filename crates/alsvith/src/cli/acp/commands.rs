@@ -45,6 +45,19 @@ pub(super) fn notification(engine: &Engine, session: Uuid) -> SessionNotificatio
             }
         }
     }
+    for file in engine.prompt_files() {
+        if !matches!(file.name.as_str(), CODE_REVIEW | PLAN) {
+            let hint = file
+                .argument_hint
+                .as_deref()
+                .unwrap_or("Optional arguments");
+            commands.push(entry(
+                &file.name,
+                &safe_text(&file.description),
+                &safe_text(hint),
+            ));
+        }
+    }
     commands.sort_unstable_by(|left, right| left.name.cmp(&right.name));
     SessionNotification::new(
         session.to_string(),
@@ -61,7 +74,7 @@ fn entry(name: &str, description: &str, hint: &str) -> AvailableCommand {
 pub(super) fn split<'a>(engine: &Engine, text: &'a str) -> Option<(&'a str, &'a str)> {
     let slash = text.trim_start().strip_prefix('/')?;
     let (name, argument) = slash.split_once(char::is_whitespace).unwrap_or((slash, ""));
-    (matches!(name, CODE_REVIEW | PLAN) || engine.config.settings.user_command(name).is_some())
+    (matches!(name, CODE_REVIEW | PLAN) || engine.has_command(name))
         .then_some((name, argument.trim_start()))
 }
 

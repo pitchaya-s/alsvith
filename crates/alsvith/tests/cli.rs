@@ -39,6 +39,8 @@ mod plugins;
 #[cfg(target_os = "linux")]
 #[path = "cli/process.rs"]
 mod process;
+#[path = "cli/prompt_files.rs"]
+mod prompt_files;
 #[path = "cli/queue.rs"]
 mod queue;
 #[path = "cli/recovery.rs"]

@@ -35,7 +35,7 @@ impl Controller {
                     .map(String::as_str)
                     .filter(|name| {
                         settings.action_binding(name).map_or_else(
-                            || engine.config.settings.user_command(name).is_some(),
+                            || engine.has_command(name),
                             |binding| !binding.takes_argument || session.editor.text().is_empty(),
                         )
                     })

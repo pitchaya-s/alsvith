@@ -86,6 +86,12 @@ impl Plugin {
     pub fn skills_directory(&self) -> Option<PathBuf> {
         self.skills.then(|| self.root.join("skills"))
     }
+
+    /// The directory of Markdown prompt files that the plugin brings.
+    pub fn commands_directory(&self) -> Option<PathBuf> {
+        let directory = self.root.join("commands");
+        directory.is_dir().then_some(directory)
+    }
 }
 
 /// The plugins and the settings that the enabled ones add, before the user's own file.

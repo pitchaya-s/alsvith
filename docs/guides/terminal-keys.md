@@ -16,6 +16,7 @@ Type `/` at the start of a draft to find enabled commands, or `@` before a word 
 | `/layout [NAME]` | Choose a layout for the open terminal. Select **From configuration** to reset the temporary choice. |
 | `/theme [NAME]` | Choose a color theme until you quit. The highlighted theme shows at once, and Esc keeps the current one. Select **From configuration** to return to `ui.theme`. |
 | `/reload` | Read the configuration again and apply a valid change. |
+| `/NAME [ARGUMENTS]` | Run a [prompt file](../configuration/automation.md#prompt-files) or a [named command](../configuration/automation.md#named-commands). The menu lists them with their descriptions. |
 | `/SERVER:PROMPT [ARGUMENTS]` | Send a connected MCP server's prompt as your turn. [Use a server's prompts](mcp.md#use-a-servers-prompts) |
 
 ## Compose a request

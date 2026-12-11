@@ -32,6 +32,7 @@ mod policy;
 pub mod presentation;
 mod process;
 mod profile;
+mod prompt_files;
 mod providers;
 mod reasoning;
 mod sampling;
@@ -68,6 +69,10 @@ pub(crate) use process::host_path;
 pub use process::{BackgroundSettings, ProcessMode, ProcessSettings};
 pub use profile::{
     AlertKind, Command, Execution, Notifications, PlanningSettings, Profile, UnfocusedAlert,
+};
+pub use prompt_files::{
+    PromptFile, PromptFilePaths, PromptFileSettings, PromptOrigin, PromptRoot,
+    discover as discover_prompt_files, roots as prompt_roots,
 };
 pub use providers::{
     MediaRefusal, ProviderConfig, ProviderKind, StructuredOutputMode, validate_provider,
@@ -130,6 +135,7 @@ pub struct Settings {
     pub workspace: WorkspaceConfig,
     pub skills: skills::Discovery,
     pub plugins: PluginSettings,
+    pub prompt_files: PromptFileSettings,
     pub web_search: WebSearch,
 }
 
@@ -525,6 +531,18 @@ impl LoadedConfig {
             text.push_str(&read_text(file, 32 * 1024).context("read agent instructions")?);
         }
         Ok(text)
+    }
+
+    /// The folder that holds the main configuration file.
+    pub fn directory(&self) -> PathBuf {
+        self.scope
+            .entry
+            .as_deref()
+            .unwrap_or(&self.path)
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or(Path::new("."))
+            .to_owned()
     }
 
     pub fn skills(

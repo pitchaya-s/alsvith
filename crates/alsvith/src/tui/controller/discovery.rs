@@ -57,6 +57,7 @@ impl Controller {
                 Kind::Commands => catalog(
                     &session.engine.config.settings,
                     session.engine.mcp_prompts(),
+                    session.engine.prompt_files(),
                 )
                 .into_iter()
                 .map(|command| Choice {

@@ -40,12 +40,14 @@ A plugin's name is the name of its folder. Two plugins with the same name cannot
 
 ## Write a plugin
 
-A plugin folder holds a `plugin.lua` file and, if it brings skills, a `skills` folder of skill packages.
+A plugin folder holds a `plugin.lua` file. It can also hold a `skills` folder of skill packages and a `commands` folder of [prompt files](../configuration/automation.md#prompt-files).
 
 ```text
 review-kit/
   plugin.lua
   prompts/reviewer.md
+  commands/
+    changelog.md
   skills/
     pr-review/SKILL.md
 ```

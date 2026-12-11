@@ -257,6 +257,8 @@ impl Engine {
             connection_notices: Vec::new(),
             mcp_catalog: None,
             mcp_pool: None,
+            // A delegated task takes its work from the parent rather than from commands.
+            prompt_files: Arc::default(),
             context,
             settings,
             agent,

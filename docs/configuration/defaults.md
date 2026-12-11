@@ -285,6 +285,21 @@ return {
       ["tools"] = alsvith.null,
     },
   },
+  ["prompt_files"] = {
+    ["enabled"] = true,
+    ["paths"] = {
+      ["user"] = {
+        "~/.alsvith/commands",
+        "~/.claude/commands",
+        "~/.config/opencode/commands",
+      },
+      ["workspace"] = {
+        ".alsvith/commands",
+        ".claude/commands",
+        ".opencode/commands",
+      },
+    },
+  },
   ["providers"] = {},
   ["schedules"] = {},
   ["skills"] = {

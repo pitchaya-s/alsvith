@@ -43,7 +43,7 @@ Use one planning operation per invocation. `--apply-plan` uses the saved plan as
 
 ## `alsvth invoke`
 
-Use `alsvth invoke NAME [ARGUMENT]` to call a configured prompt, skill, or sequential workflow command. Pass an optional text argument when the command needs one. Use the [request options](#request-options) for delivery, attachments, resumption, and review. [Named commands](../configuration/automation.md#named-commands)
+Use `alsvth invoke NAME [ARGUMENT]` to call a configured prompt, skill, or sequential workflow command, or a [prompt file](../configuration/automation.md#prompt-files). Pass an optional text argument when the command needs one. Use the [request options](#request-options) for delivery, attachments, resumption, and review. [Named commands](../configuration/automation.md#named-commands)
 
 ## `alsvth compact`
 

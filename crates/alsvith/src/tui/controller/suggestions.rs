@@ -36,6 +36,7 @@ impl Controller {
         session.command_cursor.menu(
             &session.engine.config.settings,
             session.engine.mcp_prompts(),
+            session.engine.prompt_files(),
             query,
         )
     }

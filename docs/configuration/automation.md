@@ -26,6 +26,58 @@ return {
 }
 ```
 
+## Prompt files
+
+A Markdown file in a commands folder runs as `/NAME` and `alsvth invoke NAME`, where `NAME` is the file name without `.md`. Alsvith reads the folders that other coding agents use, so prompt files you already keep for them work here too.
+
+| Folders | Where |
+| --- | --- |
+| `~/.alsvith/commands`, `~/.claude/commands`, `~/.config/opencode/commands` | Your own prompt files. |
+| `commands` in each enabled [plugin](../guides/plugins.md#write-a-plugin) | Prompt files a plugin brings. |
+| `.alsvith/commands`, `.claude/commands`, `.opencode/commands` | Prompt files in the workspace. |
+
+Alsvith reads `.md` files at the top of each folder, up to 64 KiB each. A name uses letters, digits, `-` and `_`, up to 60 characters. The text of the file is the prompt. Optional front matter gives the description in the command menu and a hint for the argument:
+
+```markdown
+---
+description: Explain a file to someone new to the code
+argument-hint: PATH [FOCUS]
+---
+Explain $1 to someone new to this codebase. Pay attention to $2.
+```
+
+Without a `description`, the menu shows the first line of the prompt. Other front matter fields are ignored.
+
+The text after the command fills the placeholders:
+
+| Placeholder | Value |
+| --- | --- |
+| `$ARGUMENTS` | All the text after the command. |
+| `$1` to `$9` | One word of that text. Quotes keep words together, as in `/explain src/lib.rs "error handling"`. The highest-numbered placeholder in the file also takes every word after its own, and a placeholder without a word becomes empty. |
+
+A file without placeholders gets the text after a blank line, like a [named command](#named-commands) of kind `"prompt"`. Alsvith sends the rest of the file as written: it does not run shell commands or read `@path` references inside it.
+
+When two files have the same name, the first folder in the table wins: your own folders, then plugins, then the workspace. A repository you open therefore cannot replace a prompt file of yours. A named command or [terminal action](terminal-actions.md) keeps its name and aliases while it is enabled, so a file such as `init.md` stays hidden until you disable `/init`. Workspace folders follow the workspace's rules: Alsvith leaves out files that the workspace keeps from tools, such as those matched by `workspace.exclude`, and reads no workspace folder when the approval policy denies workspace reads. An open terminal reads new and changed files when you run `/reload`.
+
+Choose the folders or turn prompt files off with the `prompt_files` table:
+
+```lua
+return {
+  prompt_files = {
+    paths = {
+      user = { "~/.alsvith/commands", "~/notes/prompts" },
+      workspace = { ".alsvith/commands", "docs/prompts" },
+    },
+  },
+}
+```
+
+| Field | Value and effect |
+| --- | --- |
+| `enabled` | Boolean, `true` by default. `false` turns every prompt file off. |
+| `paths.user` | Up to 16 folders. A relative path starts at the configuration folder, and `~` at your home folder. |
+| `paths.workspace` | Up to 16 folders inside the workspace, without `..`. |
+
 ## Sequential workflows
 
 Set `workflows.NAME.steps` to an ordered list of 1–16 tables. Each step has a `prompt` string. Stages execute in the same conversation under the selected agent, tool list, and turn budget.

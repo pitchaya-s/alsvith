@@ -414,7 +414,11 @@ impl Workspace {
     }
 
     fn excluded_normal(&self, path: &Path) -> bool {
-        let guarded = path.strip_prefix(".alsvith/skills").unwrap_or(path);
+        // Skills and prompt files in `.alsvith` are project content like any other.
+        let guarded = [".alsvith/skills", ".alsvith/commands"]
+            .iter()
+            .find_map(|prefix| path.strip_prefix(prefix).ok())
+            .unwrap_or(path);
         self.configured_exclusion(path)
             || self.protected.iter().any(|prefix| path.starts_with(prefix))
             || guarded.components().any(|component| {

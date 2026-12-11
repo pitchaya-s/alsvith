@@ -29,6 +29,7 @@ impl Settings {
         self.ui.diff.validate()?;
         self.ui.find.validate()?;
         self.skills.validate()?;
+        self.prompt_files.validate()?;
         super::language_servers::validate(&self.language_servers)?;
         ensure!(
             self.custom_tools.len() <= 32,

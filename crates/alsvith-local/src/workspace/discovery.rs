@@ -40,8 +40,22 @@ pub struct SourceMatches {
 
 impl Workspace {
     pub(crate) fn child_directories(&self, path: &Path, limit: usize) -> Result<Vec<String>> {
+        self.children(path, limit, true)
+    }
+
+    /// The names of the regular files directly inside `path`, without following links.
+    pub(crate) fn child_files(&self, path: &Path, limit: usize) -> Result<Vec<String>> {
+        self.children(path, limit, false)
+    }
+
+    fn children(&self, path: &Path, limit: usize, directories: bool) -> Result<Vec<String>> {
         #[cfg(unix)]
         {
+            let kind = if directories {
+                FileType::Directory
+            } else {
+                FileType::RegularFile
+            };
             let directory = if path.as_os_str().is_empty() {
                 self.validate_scope()?;
                 open_child_directory(&self.root_fd, Path::new("."))?
@@ -66,7 +80,7 @@ impl Workspace {
                 else {
                     continue;
                 };
-                if FileType::from_raw_mode(stat.st_mode) == FileType::Directory {
+                if FileType::from_raw_mode(stat.st_mode) == kind {
                     names.push(name.to_owned());
                 }
             }
@@ -74,7 +88,7 @@ impl Workspace {
         }
         #[cfg(not(unix))]
         {
-            let _ = (path, limit);
+            let _ = (path, limit, directories);
             anyhow::bail!("anchored workspace access is unavailable on this platform")
         }
     }

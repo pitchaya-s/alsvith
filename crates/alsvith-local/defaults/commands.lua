@@ -16,4 +16,19 @@ Read the project first: its README, its build and test configuration, and enough
 Keep the file short and specific to this project, and leave out generic advice. When AGENTS.md already exists, keep what is still accurate and correct the rest.]],
     },
   },
+  prompt_files = {
+    enabled = true,
+    paths = {
+      user = {
+        "~/.alsvith/commands",
+        "~/.claude/commands",
+        "~/.config/opencode/commands",
+      },
+      workspace = {
+        ".alsvith/commands",
+        ".claude/commands",
+        ".opencode/commands",
+      },
+    },
+  },
 }

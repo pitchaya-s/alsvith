@@ -30,7 +30,8 @@ use uuid::Uuid;
 
 use crate::{
     config::{
-        Agent, Command, LoadedConfig, Profile, ProfileExtensions, SessionExtensions, Workflow,
+        Agent, Command, LoadedConfig, Plugin, Profile, ProfileExtensions, PromptFile,
+        SessionExtensions, Workflow, discover_prompt_files, prompt_roots,
         skills::{Discovery, Overrides as SkillOverrides},
     },
     mcp::{ServerConfig, ServerSelection},
@@ -102,6 +103,8 @@ pub struct Engine {
     pub connection_notices: Vec<ConnectionNotice>,
     mcp_catalog: Option<Vec<McpInfo>>,
     mcp_pool: Option<Arc<McpPool>>,
+    /// Markdown prompt files found when the session opened.
+    prompt_files: Arc<Vec<PromptFile>>,
     context: ContextPlan,
     settings: Profile,
     preset: SessionPreset,
@@ -430,9 +433,60 @@ impl Engine {
             connection_notices,
             mcp_catalog: None,
             mcp_pool: None,
+            prompt_files: Arc::default(),
         };
         engine.set_disabled_tools(&options.tool_selection.disabled_tools);
+        engine.prompt_files = Arc::new(engine.discover_prompt_files());
         Ok(engine)
+    }
+
+    /// The prompt files that run as commands, beside the configured ones.
+    pub fn prompt_files(&self) -> &[PromptFile] {
+        &self.prompt_files
+    }
+
+    /// Whether `/name` names a configured command or a prompt file.
+    pub fn has_command(&self, name: &str) -> bool {
+        self.config.settings.user_command(name).is_some()
+            || self.prompt_files.iter().any(|file| file.name == name)
+    }
+
+    fn discover_prompt_files(&self) -> Vec<PromptFile> {
+        let settings = &self.config.settings;
+        let plugins = self
+            .config
+            .plugins
+            .iter()
+            .filter(|plugin| plugin.enabled)
+            .filter_map(Plugin::commands_directory)
+            .collect();
+        let workspace = self
+            .toolbox
+            .workspace()
+            .filter(|_| self.toolbox.policy().workspace_read != Rule::Deny);
+        let roots = prompt_roots(
+            &settings.prompt_files,
+            &self.config.directory(),
+            plugins,
+            workspace,
+        );
+        // Enabled commands and terminal actions keep their names.
+        let taken = settings
+            .commands
+            .iter()
+            .filter(|(_, command)| command.enabled)
+            .flat_map(|(name, command)| std::iter::once(name).chain(&command.aliases))
+            .chain(
+                settings
+                    .ui
+                    .actions
+                    .iter()
+                    .filter(|(_, action)| action.enabled)
+                    .flat_map(|(name, action)| std::iter::once(name).chain(&action.aliases)),
+            )
+            .cloned()
+            .collect();
+        discover_prompt_files(&roots, &taken)
     }
 
     pub fn agent_name(&self) -> &str {
@@ -446,11 +500,18 @@ impl Engine {
     }
 
     pub fn command(&self, name: &str, argument: &str) -> Result<PreparedCommand> {
-        let command = self
-            .config
-            .settings
-            .user_command(name)
-            .with_context(|| format!("unknown or disabled command {name:?}"))?;
+        let Some(command) = self.config.settings.user_command(name) else {
+            let file = self
+                .prompt_files
+                .iter()
+                .find(|file| file.name == name)
+                .with_context(|| format!("unknown or disabled command {name:?}"))?;
+            return Ok(Invocation {
+                prompt: file.render(argument),
+                ..Invocation::default()
+            }
+            .into());
+        };
         match command {
             Command {
                 skill: Some(skill), ..

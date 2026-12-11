@@ -493,6 +493,14 @@ return settings
     fs::write(&file, "Dirty version.\n").unwrap();
     let supporting = workspace.join("supporting.md");
     fs::write(&supporting, "Supporting context.\n").unwrap();
+    let prompts = workspace.join(".claude/commands");
+    fs::create_dir_all(&prompts).unwrap();
+    fs::write(
+        prompts.join("summarize.md"),
+        "---\ndescription: Summarize a file\nargument-hint: PATH\n---\nSummarize $1.\n",
+    )
+    .unwrap();
+    fs::write(prompts.join("plan.md"), "Not the editor's plan command.").unwrap();
     let link = json!({"type":"resource_link", "name":"/code-review base wrong-ref",
         "uri":url::Url::from_file_path(&supporting).unwrap().as_str()});
 
@@ -511,6 +519,14 @@ return settings
         assert!(names.contains(&name), "{names:?}");
     }
     assert!(!names.contains(&"disabled"));
+    // Prompt files join the list, and the editor's own commands keep their names.
+    let summarize = options
+        .iter()
+        .find(|command| command["name"] == "summarize")
+        .unwrap();
+    assert_eq!(summarize["description"], "Summarize a file");
+    assert_eq!(summarize["input"]["hint"], "PATH");
+    assert_eq!(names.iter().filter(|name| **name == "plan").count(), 1);
     assert_eq!(announcement["params"]["sessionId"], session);
 
     editor.request(
