@@ -18,6 +18,8 @@ In Zed, add an entry to `agent_servers` in your settings and choose **Alsvith** 
 
 Prompts support text, resource links, and inline images on connections that accept images. Links to workspace files use the same file attachment rules as `alsvth run --attach`. The editor receives streamed replies, tool status, and one-time approval requests under the selected [policy](../configuration/policies.md). Cancelling a prompt stops the active turn. The conversation stays in the local store and can reopen from the editor with the same session ID, workspace, and model connection.
 
+Editors that support session discovery can list active workspace conversations and open them by ID. The list is paginated and can be filtered by working directory. Launch the agent with `--workspace DIRECTORY` to restrict discovery and reopening to that folder. [ACP session list](https://agentclientprotocol.com/protocol/v1/session-list)
+
 Use `--workspace` to limit the process to one workspace. An editor opens that directory when it creates or loads a session. For worktrees, create the checkout with `alsvth worktrees create NAME` and open its reported directory in the editor. [Worktree commands](worktrees.md)
 
 Configure MCP servers in Alsvith's Lua settings. Stdio server declarations from the editor must match a configured server's name, command, and environment assignments. Alsvith uses the configured connection and applies the active profile's tool and MCP policies. [MCP configuration](../configuration/mcp.md)

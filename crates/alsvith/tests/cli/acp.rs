@@ -15,8 +15,15 @@ const PNG: &str =
 
 impl Editor {
     fn start(fixture: &Fixture) -> Self {
-        let mut child = fixture
-            .app()
+        Self::start_in(fixture, None)
+    }
+
+    fn start_in(fixture: &Fixture, workspace: Option<&Path>) -> Self {
+        let mut command = fixture.app();
+        if let Some(workspace) = workspace {
+            command.arg("--workspace").arg(workspace);
+        }
+        let mut child = command
             .args(["--policy", "ask-for-approval", "acp"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -84,6 +91,10 @@ impl Editor {
         assert_eq!(response["result"]["protocolVersion"], 1);
         assert_eq!(response["result"]["agentInfo"]["name"], "alsvith");
         assert_eq!(response["result"]["agentCapabilities"]["loadSession"], true);
+        assert_eq!(
+            response["result"]["agentCapabilities"]["sessionCapabilities"]["list"],
+            json!({})
+        );
     }
 
     fn new_session(&mut self, id: u64, cwd: &Path) -> String {
@@ -209,6 +220,13 @@ fn editor_streams_a_review_and_resumes_the_saved_transcript() {
     editor.initialize();
     let unrelated = workspace.join("unrelated");
     fs::create_dir(&unrelated).unwrap();
+    editor.request(20, "session/list", json!({"cwd":workspace}));
+    let (listed, _) = editor.response(20);
+    let known = listed["result"]["sessions"].as_array().unwrap();
+    assert_eq!(known.len(), 1);
+    assert_eq!(known[0]["sessionId"], session);
+    assert_eq!(known[0]["title"], "Edit the attached note.");
+    assert!(known[0]["updatedAt"].as_str().unwrap().ends_with('Z'));
     editor.request(
         5,
         "session/load",
@@ -307,6 +325,120 @@ fn editor_streams_a_review_and_resumes_the_saved_transcript() {
             .to_string()
             .contains("Updated in the editor.")
     );
+}
+
+#[test]
+fn editor_paginates_saved_workspace_sessions_and_honors_a_fixed_workspace() {
+    let (fixture, provider) = Fixture::new(vec![chat_text("A scoped child response.")]);
+    let config = fixture.config("openai_compatible");
+    let config_text = fs::read_to_string(&config).unwrap().replace(
+        "return settings",
+        "settings.profiles.reader = { agent = 'general', provider = 'fixture' }\nreturn settings",
+    );
+    fs::write(config, config_text).unwrap();
+    let workspace = fixture.workspace();
+    let other = fixture.root.path().join("other");
+    fs::create_dir(&other).unwrap();
+    let enqueue = |directory: Option<&Path>, title: &str| {
+        let mut command = fixture.app();
+        if let Some(directory) = directory {
+            command.arg("--workspace").arg(directory);
+        } else {
+            command.arg("--no-workspace");
+        }
+        let reply: Value = serde_json::from_str(&successful(
+            command
+                .args(["run", "--enqueue", "--json", title])
+                .output()
+                .unwrap(),
+        ))
+        .unwrap();
+        reply["session_id"].as_str().unwrap().to_owned()
+    };
+    let expected: std::collections::BTreeSet<_> = (0..35)
+        .map(|index| enqueue(Some(&workspace), &format!("Workspace task {index}")))
+        .collect();
+    let other_id = enqueue(Some(&other), "Other workspace");
+    enqueue(None, "Personal conversation");
+    let archived = enqueue(Some(&workspace), "Archived conversation");
+    successful(
+        fixture
+            .app()
+            .args(["sessions", "archive", &archived])
+            .output()
+            .unwrap(),
+    );
+    let parent = expected.first().unwrap();
+    let child = successful(
+        fixture
+            .app()
+            .arg("--workspace")
+            .arg(&workspace)
+            .args([
+                "agents",
+                "delegate",
+                parent,
+                "reader",
+                "Scoped child task",
+                "--json",
+            ])
+            .output()
+            .unwrap(),
+    );
+    let child_events = events(child.as_bytes());
+    let child_id = child_events[0]["session_id"].as_str().unwrap();
+    successful(
+        fixture
+            .app()
+            .args(["sessions", "branch", child_id])
+            .output()
+            .unwrap(),
+    );
+
+    let mut editor = Editor::start(&fixture);
+    editor.initialize();
+    editor.request(2, "session/list", json!({"cwd":workspace}));
+    let (first, _) = editor.response(2);
+    let first = &first["result"];
+    assert_eq!(first["sessions"].as_array().unwrap().len(), 32);
+    let cursor = first["nextCursor"].as_str().unwrap();
+    editor.request(3, "session/list", json!({"cwd":workspace,"cursor":cursor}));
+    let (second, _) = editor.response(3);
+    let second = &second["result"];
+    assert_eq!(second["sessions"].as_array().unwrap().len(), 3);
+    assert!(second.get("nextCursor").is_none());
+    let actual = [first, second]
+        .iter()
+        .flat_map(|page| page["sessions"].as_array().unwrap())
+        .map(|session| {
+            assert_eq!(session["cwd"].as_str(), workspace.to_str());
+            session["sessionId"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    assert_eq!(expected, actual);
+
+    editor.request(4, "session/list", json!({"cwd":other,"cursor":cursor}));
+    let (mismatch, _) = editor.response(4);
+    assert_eq!(mismatch["error"]["code"], -32602);
+    editor.request(5, "session/list", json!({"cwd":other}));
+    let (separate, _) = editor.response(5);
+    let separate = separate["result"]["sessions"].as_array().unwrap();
+    assert_eq!(separate.len(), 1);
+    assert_eq!(separate[0]["sessionId"], other_id);
+    editor.finish();
+
+    let mut fixed = Editor::start_in(&fixture, Some(&other));
+    fixed.initialize();
+    fixed.request(2, "session/list", json!({}));
+    let (listed, _) = fixed.response(2);
+    let sessions = listed["result"]["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0]["sessionId"], other_id);
+    fixed.request(3, "session/list", json!({"cwd":workspace}));
+    let (wrong, _) = fixed.response(3);
+    assert_eq!(wrong["error"]["code"], -32602);
+    fixed.finish();
+    assert_eq!(provider.join().unwrap().len(), 1);
 }
 
 #[test]

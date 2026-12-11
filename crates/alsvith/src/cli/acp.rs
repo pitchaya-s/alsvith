@@ -1,3 +1,4 @@
+mod sessions;
 mod turn;
 
 use std::{
@@ -12,9 +13,10 @@ use std::{
 
 use agent_client_protocol::schema::{
     AgentCapabilities, CancelNotification, CloseSessionRequest, CloseSessionResponse,
-    Implementation, InitializeRequest, InitializeResponse, LoadSessionRequest, LoadSessionResponse,
-    McpServer, NewSessionRequest, NewSessionResponse, PromptCapabilities, PromptRequest,
-    ProtocolVersion, SessionCapabilities, SessionCloseCapabilities, SessionId,
+    Implementation, InitializeRequest, InitializeResponse, ListSessionsRequest, LoadSessionRequest,
+    LoadSessionResponse, McpServer, NewSessionRequest, NewSessionResponse, PromptCapabilities,
+    PromptRequest, ProtocolVersion, SessionCapabilities, SessionCloseCapabilities, SessionId,
+    SessionListCapabilities,
 };
 use agent_client_protocol::{
     Agent, Client, ConnectionTo, Error, ErrorCode, Lines, Result as AcpResult,
@@ -84,6 +86,22 @@ pub(crate) async fn serve(config: PathBuf, data: PathBuf, options: Options) -> R
                 let state = state.clone();
                 async move |_: InitializeRequest, responder, _| {
                     responder.respond_with_result(state.initialize())
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let state = state.clone();
+                async move |request: ListSessionsRequest, responder, _| {
+                    if let Err(error) = state.require_initialized() {
+                        return responder.respond_with_error(error);
+                    }
+                    let state = state.clone();
+                    state.tasks.clone().spawn(async move {
+                        let _ = responder.respond_with_result(state.list_sessions(request).await);
+                    });
+                    Ok(())
                 }
             },
             agent_client_protocol::on_receive_request!(),
@@ -242,18 +260,25 @@ impl State {
                     .load_session(true)
                     .prompt_capabilities(PromptCapabilities::new().image(true))
                     .session_capabilities(
-                        SessionCapabilities::new().close(SessionCloseCapabilities::new()),
+                        SessionCapabilities::new()
+                            .close(SessionCloseCapabilities::new())
+                            .list(SessionListCapabilities::new()),
                     ),
             ))
     }
 
-    fn reserve(&self, id: Uuid) -> AcpResult<()> {
+    fn require_initialized(&self) -> AcpResult<()> {
         if !self.initialized.load(Ordering::Relaxed) {
             return Err(Error::new(
                 ErrorCode::InvalidRequest.into(),
-                "initialize ACP before opening a session",
+                "initialize ACP before accessing sessions",
             ));
         }
+        Ok(())
+    }
+
+    fn reserve(&self, id: Uuid) -> AcpResult<()> {
+        self.require_initialized()?;
         let mut sessions = self.sessions.lock().unwrap();
         if sessions.contains_key(&id) {
             return Err(invalid("this session is already open or busy"));
@@ -271,17 +296,11 @@ impl State {
         mcp: Vec<McpServer>,
         resume: Option<Uuid>,
     ) -> AcpResult<Engine> {
-        if !cwd.is_absolute() {
-            return Err(invalid("session cwd must be an absolute path"));
-        }
-        let cwd = tokio::fs::canonicalize(cwd).await.map_err(invalid)?;
+        let cwd = self
+            .workspace_directory(Some(cwd))
+            .await?
+            .ok_or_else(|| invalid("select a directory for the editor session"))?;
         let mut options = self.options.clone();
-        if let WorkspaceSelection::Directory(fixed) = &options.workspace {
-            let fixed = tokio::fs::canonicalize(fixed).await.map_err(invalid)?;
-            if cwd != fixed {
-                return Err(invalid("session cwd differs from the selected workspace"));
-            }
-        }
         options.workspace = WorkspaceSelection::Directory(cwd);
         let load = async {
             if let Some(id) = resume {
