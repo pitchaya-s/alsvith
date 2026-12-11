@@ -19,7 +19,7 @@ The full catalog shows why a tool is unavailable. Use the tool schema to inspect
 
 Ask the model to read or search files in the selected workspace. Open the review when it proposes an edit and inspect the diff before approval. For related changes, `files_patch` can present a multi-file diff in one review. Captured edits appear under `/edits`. Use a checkpoint when you want a snapshot of eligible files beyond the recorded edits.
 
-`files_search` matches literal text by default. Set `regex` for a regular expression, `ignore_case` to fold case, `glob` to choose the files, and `context` for up to five lines around each match. `files_list` accepts the same `glob`. A glob without `/` matches file names in any directory, and other globs match workspace-relative paths where `**` crosses directories. Patterns use linear-time matching and have no backreferences or lookaround.
+`files_search` matches literal text by default. Set `regex` for a regular expression, `ignore_case` to fold case, `glob` to choose the files, and `context` for up to five lines around each match. `files_list` accepts the same `glob`. A glob without `/` matches file names in any directory, and other globs match workspace-relative paths where `**` crosses directories. Patterns use linear-time matching and have no backreferences or lookaround. Both tools skip paths matched by workspace `.gitignore` files by default. [File discovery settings](../configuration/workspace.md#file-discovery)
 
 ```sh
 alsvth tools check files_search '{"query":"^fn \\w+_total","regex":true,"glob":"src/**/*.rs","context":2}'

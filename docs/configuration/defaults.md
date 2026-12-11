@@ -2419,6 +2419,7 @@ return {
     },
     ["instructions"] = alsvith.array({}),
     ["list_scope"] = "workspace",
+    ["respect_gitignore"] = true,
     ["root"] = ".",
     ["share"] = true,
     ["source_scan_limit"] = 100000,

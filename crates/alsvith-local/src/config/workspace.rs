@@ -20,6 +20,7 @@ pub struct WorkspaceConfig {
     /// Send a subfolder's guide, found by the file names in `guide_names`, with the model's
     /// first read of a file below it.
     pub folder_guides: bool,
+    pub respect_gitignore: bool,
     pub source_scan_limit: usize,
     pub edit_history: EditHistory,
     pub checkpoints: CheckpointLimits,
@@ -37,6 +38,7 @@ impl Default for WorkspaceConfig {
             guide_names: vec!["AGENTS.md".into(), "CLAUDE.md".into()],
             guide_max_bytes: 32 * 1024,
             folder_guides: true,
+            respect_gitignore: true,
             source_scan_limit: 100_000,
             edit_history: EditHistory::default(),
             checkpoints: CheckpointLimits::default(),

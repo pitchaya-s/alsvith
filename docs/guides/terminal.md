@@ -2,7 +2,7 @@
 
 Type a prompt in the composer and press Enter. Press Ctrl+J for a new line. Type `/` at the start of the draft to browse commands and aliases, and press Tab to complete the highlighted one. F1 or `/help` opens the command palette, which lists each command with its description and the key bound to it.
 
-Type `@` and part of a file name to list matching workspace files. Tab or Enter puts the highlighted path in the draft and attaches that file to the turn. The list also holds the resources of connected MCP servers. [Mention a server's resources](mcp.md#mention-a-servers-resources) Esc closes the list and leaves your text as typed.
+Type `@` and part of a file name to list matching workspace files. Tab or Enter puts the highlighted path in the draft and attaches that file to the turn. The list also holds the resources of connected MCP servers. Esc closes the list and leaves your text as typed. File suggestions and the `/attach` picker skip paths matched by workspace `.gitignore` files by default. [File discovery settings](../configuration/workspace.md#file-discovery) · [Mention a server's resources](mcp.md#mention-a-servers-resources)
 
 In a new session, the start screen groups the composer with the active workspace, model, and approval policy. Click `/sessions` to resume a conversation, `/workspace` to select a folder, `/profile` to apply a preset, or `/tools`, `/tasks`, `/skills`, and `/mcps` to inspect what the session can use. You can also type any of those commands. Once the first turn starts, the conversation uses the full terminal width with the composer at the bottom. [Start screen settings](../configuration/presentation.md#start-screen)
 

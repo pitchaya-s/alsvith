@@ -237,9 +237,12 @@ impl FileAction {
                 }
                 excerpt
             }),
-            FileOperation::List(list, filter) => {
-                filter.list(&self.workspace, &list.directory, list.glob.as_deref())
-            }
+            FileOperation::List(list, filter) => filter.list(
+                &self.workspace,
+                &list.directory,
+                list.glob.as_deref(),
+                cancel,
+            ),
             FileOperation::Search(scan) => scan.run(&self.workspace, cancel),
             FileOperation::Edit(batch) => {
                 let scope = self.scope.as_ref().map_or(Ok(()), ConfigScope::validate);

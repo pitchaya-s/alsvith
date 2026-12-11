@@ -32,6 +32,7 @@ pub struct Workspace {
     root: PathBuf,
     root_fd: Arc<File>,
     excluded: GlobSet,
+    respect_gitignore: bool,
     protected: Arc<Vec<PathBuf>>,
     permissions: Arc<Permissions>,
     admitted_project: Option<Option<String>>,
@@ -64,6 +65,7 @@ impl Workspace {
             root,
             root_fd,
             excluded: builder.build()?,
+            respect_gitignore: true,
             protected: Arc::new(Vec::new()),
             permissions: Arc::new(Permissions::default()),
             admitted_project: None,
@@ -72,6 +74,11 @@ impl Workspace {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    pub(crate) fn with_gitignore(mut self, respect_gitignore: bool) -> Self {
+        self.respect_gitignore = respect_gitignore;
+        self
     }
 
     pub fn set_permissions(&mut self, paths: &WorkspacePaths) -> Result<()> {

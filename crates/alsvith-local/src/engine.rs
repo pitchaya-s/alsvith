@@ -313,6 +313,8 @@ impl Engine {
                     &config.settings.workspace.exclude,
                     options.trust_project,
                 )?;
+                let workspace =
+                    workspace.with_gitignore(config.settings.workspace.respect_gitignore);
                 (Some(workspace), instructions, suggestion)
             }
             None => {

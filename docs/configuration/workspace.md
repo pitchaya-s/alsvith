@@ -26,6 +26,7 @@ The user file defaults to `~/.alsvith/config.lua`. Use `--config FILE` for an al
 | `guide_names` | List of up to 8 workspace-relative paths. Default `{ "AGENTS.md", "CLAUDE.md" }` | Paths to try in order. The first one that holds text is the guide. |
 | `guide_max_bytes` | Integer from 256 to 1,048,576, default 32,768 | Include at most this many bytes of the guide. |
 | `folder_guides` | Boolean, `true` | Send a subfolder's guide with the model's first read of a file below it. Needs `discover_instructions`. [Workspace guidance](#workspace-guidance) |
+| `respect_gitignore` | Boolean, `true` | Apply `.gitignore` from the workspace folder and its subfolders when listing, searching, or suggesting files. [File discovery](#file-discovery) |
 | `source_scan_limit` | Integer from 1 to 1,000,000, default 100,000 | Bound filesystem entries visited by the file picker per search. |
 | `edit_history.enabled` | Boolean, `true` | Record recoverable versions for new managed edits. |
 | `edit_history.max_entries` | Integer, 128 | Cap the number of retained edits. |
@@ -36,6 +37,12 @@ The user file defaults to `~/.alsvith/config.lua`. Use `--config FILE` for an al
 | `checkpoints.max_store_bytes` | Integer, 512 MiB | Cap bytes held by the checkpoint store. |
 
 Checkpoint limits must allow at least one path and one byte, and the per-file, checkpoint, and store limits must increase in that order or be equal. Select a folder with `--workspace` or start without it with `--no-workspace`. `--share-workspace` and `--no-share-workspace` override the remote sharing choice. [Recovery](../guides/conversations.md#branch-rewind-and-restore)
+
+## File discovery
+
+`files_list`, `files_search`, `@` file suggestions, and the `/attach` picker apply `.gitignore` patterns within the selected workspace. Patterns apply relative to the folder containing the ignore file, and rules in subfolders can override rules from above. Discovery matches paths on disk, including tracked files. Set `workspace.respect_gitignore = false` in your Lua configuration to include paths that match ignore patterns.
+
+Use `workspace.exclude` and workspace path rules to control access. Explicit file reads and attachments follow those rules. [Workspace path rules](policies.md#workspace-path-rules)
 
 ## Workspace guidance
 

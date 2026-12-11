@@ -14,14 +14,16 @@ def composer_journeys(root, port):
 
 def file_references(root, port):
     journey = Journey(root, "file_references", port)
-    for name in ("src/main.rs", "src/lib.rs", "notes/meeting notes.md"):
+    for name in ("src/main.rs", "src/lib.rs", "src/generated.rs", "notes/meeting notes.md"):
         path = journey.workspace / name
         path.parent.mkdir(exist_ok=True)
         path.write_text(f"Text of {name}.\n")
+    (journey.workspace / ".gitignore").write_text("src/generated.rs\n")
     with journey.attended("Ask a question") as terminal:
         terminal.send("Compare @sr")
         wait_for(terminal, "src/lib.rs")
         wait_for(terminal, "Tab complete")
+        wait_for(terminal, "src/generated.rs", present=False)
         terminal.send("\x1b[B\t")
         wait_for(terminal, "> Compare src/main.rs")
         wait_for(terminal, "Attached (1)  main.rs")

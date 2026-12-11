@@ -93,7 +93,7 @@ impl Scan {
     }
 
     pub(super) fn run(&self, workspace: &Workspace, cancel: &CancellationToken) -> Result<String> {
-        let (paths, limited) = workspace.scan(&self.directory)?;
+        let (paths, limited) = workspace.scan(&self.directory, cancel)?;
         let mut output = String::new();
         let mut remaining = MAX_MATCHES;
         let mut complete = true;
@@ -261,8 +261,9 @@ impl PathFilter {
         workspace: &Workspace,
         directory: &Path,
         glob: Option<&str>,
+        cancel: &CancellationToken,
     ) -> Result<String> {
-        let (paths, limited) = workspace.scan(directory)?;
+        let (paths, limited) = workspace.scan(directory, cancel)?;
         let mut output = String::new();
         let mut complete = true;
         for path in paths.iter().filter(|path| self.selects(path)) {

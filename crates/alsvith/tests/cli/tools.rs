@@ -262,6 +262,8 @@ fn search_and_list_accept_patterns_globs_and_context_within_the_file_policy() {
     )
     .unwrap();
     fs::write(root.join("src/deep/mod.rs"), "fn total_deep() {}\n").unwrap();
+    fs::write(root.join("src/.gitignore"), "/generated.rs\n").unwrap();
+    fs::write(root.join("src/generated.rs"), "fn total_generated() {}\n").unwrap();
     fs::write(root.join("notes.md"), "fn total in prose\n").unwrap();
     fs::write(root.join(".env"), "fn total=secret\n").unwrap();
 

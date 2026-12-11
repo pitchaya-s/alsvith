@@ -1,3 +1,8 @@
+#[cfg(unix)]
+mod gitignore;
+#[cfg(all(test, unix))]
+mod tests;
+
 use std::{
     collections::BinaryHeap,
     path::{Path, PathBuf},
@@ -14,9 +19,18 @@ use rustix::fs::{AtFlags, FileType};
 use super::open_child_directory;
 use super::{MAX_ENTRIES, Workspace};
 use crate::matching::score_lowercase_query;
+#[cfg(unix)]
+use gitignore::IgnoreRules;
 
 const MAX_DEPTH: usize = 18;
 const SOURCE_RESULTS: usize = 200;
+
+#[derive(Clone, Copy)]
+enum ScanMode {
+    Discovery,
+    Projection,
+    Checkpoint,
+}
 
 #[derive(Default)]
 pub struct SourceMatches {
@@ -66,21 +80,28 @@ impl Workspace {
     }
 
     pub fn list(&self, path: &Path) -> Result<Vec<PathBuf>> {
-        Ok(self.scan(path)?.0)
+        Ok(self
+            .collect_files(path, ScanMode::Projection, &CancellationToken::new())?
+            .0)
     }
 
-    /// List readable files and report whether the entry limit ended the scan early.
-    pub(crate) fn scan(&self, path: &Path) -> Result<(Vec<PathBuf>, bool)> {
+    /// Discover readable files and report whether the entry limit ended the scan early.
+    pub(crate) fn scan(
+        &self,
+        path: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<(Vec<PathBuf>, bool)> {
+        self.collect_files(path, ScanMode::Discovery, cancel)
+    }
+
+    fn collect_files(
+        &self,
+        path: &Path,
+        mode: ScanMode,
+        cancel: &CancellationToken,
+    ) -> Result<(Vec<PathBuf>, bool)> {
         let mut paths = Vec::new();
-        let limited = self.visit_files(
-            path,
-            MAX_ENTRIES,
-            &CancellationToken::new(),
-            false,
-            |path| {
-                paths.push(path);
-            },
-        )?;
+        let limited = self.visit_files(path, MAX_ENTRIES, cancel, mode, |path| paths.push(path))?;
         paths.sort();
         Ok((paths, limited))
     }
@@ -93,28 +114,29 @@ impl Workspace {
     ) -> Result<SourceMatches> {
         let query = query.trim().to_lowercase();
         let mut best = BinaryHeap::with_capacity(SOURCE_RESULTS);
-        let scan_limited = self.visit_files(Path::new(""), limit, cancel, false, |path| {
-            let Some(name) = path.to_str() else { return };
-            let exact_filename = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.eq_ignore_ascii_case(&query));
-            let score = if exact_filename || query.is_empty() {
-                Some(0)
-            } else {
-                score_lowercase_query(name, &query).map(|score| score + 1)
-            };
-            if let Some(score) = score {
-                let candidate = (score, path);
-                if best.len() < SOURCE_RESULTS {
-                    best.push(candidate);
-                } else if let Some(mut last) = best.peek_mut()
-                    && candidate < *last
-                {
-                    *last = candidate;
+        let scan_limited =
+            self.visit_files(Path::new(""), limit, cancel, ScanMode::Discovery, |path| {
+                let Some(name) = path.to_str() else { return };
+                let exact_filename = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.eq_ignore_ascii_case(&query));
+                let score = if exact_filename || query.is_empty() {
+                    Some(0)
+                } else {
+                    score_lowercase_query(name, &query).map(|score| score + 1)
+                };
+                if let Some(score) = score {
+                    let candidate = (score, path);
+                    if best.len() < SOURCE_RESULTS {
+                        best.push(candidate);
+                    } else if let Some(mut last) = best.peek_mut()
+                        && candidate < *last
+                    {
+                        *last = candidate;
+                    }
                 }
-            }
-        })?;
+            })?;
         Ok(SourceMatches {
             paths: best
                 .into_sorted_vec()
@@ -132,7 +154,9 @@ impl Workspace {
     ) -> Result<Vec<PathBuf>> {
         let mut files = Vec::new();
         let limited =
-            self.visit_files(Path::new(""), limit, cancel, true, |path| files.push(path))?;
+            self.visit_files(Path::new(""), limit, cancel, ScanMode::Checkpoint, |path| {
+                files.push(path);
+            })?;
         ensure!(
             !limited,
             "workspace checkpoint scan exceeded workspace.source_scan_limit"
@@ -148,11 +172,15 @@ impl Workspace {
         path: &Path,
         limit: usize,
         cancel: &CancellationToken,
-        strict: bool,
+        mode: ScanMode,
         mut visit: impl FnMut(PathBuf),
     ) -> Result<bool> {
         #[cfg(unix)]
         {
+            use std::path::Component;
+
+            let strict = matches!(mode, ScanMode::Checkpoint);
+            let respect_gitignore = self.respect_gitignore && matches!(mode, ScanMode::Discovery);
             if path.as_os_str().is_empty() {
                 ensure!(
                     self.root_matches(),
@@ -161,15 +189,31 @@ impl Workspace {
             } else {
                 self.validate_path(path)?;
             }
-            let first = if path.as_os_str().is_empty() {
-                open_child_directory(&self.root_fd, Path::new("."))?
-            } else {
-                self.directory(path)?
-            };
+            let mut ignores = IgnoreRules::default();
+            let mut first = open_child_directory(&self.root_fd, Path::new("."))?;
+            let mut start = PathBuf::new();
+            for part in path.components() {
+                let Component::Normal(name) = part else {
+                    continue;
+                };
+                ensure!(!cancel.is_cancelled(), "workspace source search cancelled");
+                if respect_gitignore {
+                    ignores.enter(self, &first, &start);
+                }
+                start.push(name);
+                if ignores.is_ignored(&start, true) {
+                    return Ok(false);
+                }
+                first = open_child_directory(&first, Path::new(name))?;
+            }
             let mut pending = Vec::new();
-            let mut current = Some((first, path.to_path_buf(), 0));
+            let mut current = Some((first, start, 0));
             let mut remaining = limit;
             while let Some((directory, path, depth)) = current.take() {
+                ensure!(!cancel.is_cancelled(), "workspace source search cancelled");
+                if respect_gitignore {
+                    ignores.enter(self, &directory, &path);
+                }
                 let mut entries = rustix::fs::Dir::read_from(&directory)?;
                 for entry in &mut entries {
                     ensure!(!cancel.is_cancelled(), "workspace source search cancelled");
@@ -201,11 +245,16 @@ impl Workspace {
                         Err(_) => continue,
                     };
                     match FileType::from_raw_mode(stat.st_mode) {
-                        FileType::Directory if strict || depth < MAX_DEPTH => {
+                        FileType::Directory
+                            if (strict || depth < MAX_DEPTH)
+                                && !ignores.is_ignored(&next, true) =>
+                        {
                             pending.push((next, depth + 1))
                         }
                         FileType::RegularFile
-                            if stat.st_nlink == 1 && self.path_read(&next) == Rule::Allow =>
+                            if stat.st_nlink == 1
+                                && self.path_read(&next) == Rule::Allow
+                                && !ignores.is_ignored(&next, false) =>
                         {
                             visit(next)
                         }
@@ -227,7 +276,7 @@ impl Workspace {
         }
         #[cfg(not(unix))]
         {
-            let _ = (path, limit, cancel, strict, visit);
+            let _ = (path, limit, cancel, mode, visit);
             anyhow::bail!("anchored workspace access is unavailable on this platform")
         }
     }
