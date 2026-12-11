@@ -1,9 +1,6 @@
-use agent_client_protocol::{
-    Result as AcpResult,
-    schema::{
-        AvailableCommand, AvailableCommandInput, AvailableCommandsUpdate, SessionNotification,
-        SessionUpdate, UnstructuredCommandInput,
-    },
+use agent_client_protocol::schema::{
+    AvailableCommand, AvailableCommandInput, AvailableCommandsUpdate, SessionNotification,
+    SessionUpdate, UnstructuredCommandInput,
 };
 use alsvith_core::Planning;
 use alsvith_local::{
@@ -13,13 +10,12 @@ use alsvith_local::{
 use anyhow::Result;
 use uuid::Uuid;
 
-use super::Connection;
 use crate::safe_text;
 
 const CODE_REVIEW: &str = "code-review";
 const PLAN: &str = "plan";
 
-pub(super) fn announce(engine: &Engine, session: Uuid, connection: &Connection) -> AcpResult<()> {
+pub(super) fn notification(engine: &Engine, session: Uuid) -> SessionNotification {
     let settings = &engine.config.settings;
     let mut commands = vec![entry(PLAN, "Draft a read-only plan", "Task to plan")];
     if engine.can_review_git() {
@@ -50,10 +46,10 @@ pub(super) fn announce(engine: &Engine, session: Uuid, connection: &Connection) 
         }
     }
     commands.sort_unstable_by(|left, right| left.name.cmp(&right.name));
-    connection.send_notification(SessionNotification::new(
+    SessionNotification::new(
         session.to_string(),
         SessionUpdate::AvailableCommandsUpdate(AvailableCommandsUpdate::new(commands)),
-    ))
+    )
 }
 
 fn entry(name: &str, description: &str, hint: &str) -> AvailableCommand {

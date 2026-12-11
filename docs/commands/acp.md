@@ -20,6 +20,8 @@ Prompts support text, resource links, and inline images on connections that acce
 
 Editors that support session discovery can list active workspace conversations and open them by ID. The list is paginated and can be filtered by working directory. Launch the agent with `--workspace DIRECTORY` to restrict discovery and reopening to that folder. [ACP session list](https://agentclientprotocol.com/protocol/v1/session-list)
 
+Editors with a local transcript can use `session/resume` to reconnect without a history replay. Both `session/load` and `session/resume` require the conversation's original workspace. [ACP session setup](https://agentclientprotocol.com/protocol/v1/session-setup#resuming-sessions)
+
 Editors with slash-command support can discover and run `/code-review`, `/plan`, and configured prompt, skill, and conversation workflow commands. Use `/code-review base main` or `/code-review commit HEAD` for committed changes. Each command uses the session's workspace and approval rules. The editor also receives the model's to-do list as native progress entries. [ACP slash commands](https://agentclientprotocol.com/protocol/v1/slash-commands) · [Git review options](conversations.md#alsvth-code-review)
 
 When the model exposes reasoning effort choices, the editor can select **Reasoning effort**. Changes apply from the next prompt and carry over when reopening a saved session. [ACP session configuration](https://agentclientprotocol.com/protocol/v1/session-config-options)

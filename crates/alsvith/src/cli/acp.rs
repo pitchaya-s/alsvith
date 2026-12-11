@@ -17,8 +17,9 @@ use agent_client_protocol::schema::{
     AgentCapabilities, CancelNotification, CloseSessionRequest, CloseSessionResponse,
     Implementation, InitializeRequest, InitializeResponse, ListSessionsRequest, LoadSessionRequest,
     LoadSessionResponse, McpServer, NewSessionRequest, NewSessionResponse, PromptCapabilities,
-    PromptRequest, ProtocolVersion, SessionCapabilities, SessionCloseCapabilities, SessionId,
-    SessionListCapabilities, SetSessionConfigOptionRequest,
+    PromptRequest, ProtocolVersion, ResumeSessionRequest, ResumeSessionResponse,
+    SessionCapabilities, SessionCloseCapabilities, SessionConfigOption, SessionId,
+    SessionListCapabilities, SessionResumeCapabilities, SetSessionConfigOptionRequest,
 };
 use agent_client_protocol::{
     Agent, Client, ConnectionTo, Error, ErrorCode, Lines, Result as AcpResult,
@@ -118,24 +119,19 @@ pub(crate) async fn serve(config: PathBuf, data: PathBuf, options: Options) -> R
                     }
                     let state = state.clone();
                     state.tasks.clone().spawn(async move {
-                        let loaded = state.open(&request.cwd, request.mcp_servers, None).await;
-                        let session = match state.finish_open(id, loaded) {
-                            Ok(session) => session,
-                            Err(error) => {
-                                let _ = responder.respond_with_error(error);
-                                return;
-                            }
-                        };
-                        let engine = session.engine.lock().await;
-                        let options = options::available(&engine).map(|option| vec![option]);
-                        if responder
-                            .respond(
-                                NewSessionResponse::new(id.to_string()).config_options(options),
+                        let loaded = state
+                            .open(
+                                &request.cwd,
+                                &request.additional_directories,
+                                request.mcp_servers,
+                                None,
                             )
-                            .is_ok()
-                        {
-                            let _ = commands::announce(&engine, id, &connection);
-                        }
+                            .await;
+                        state.finish_open(id, loaded, &connection, |opened| {
+                            responder.respond_with_result(opened.map(|options| {
+                                NewSessionResponse::new(id.to_string()).config_options(options)
+                            }))
+                        });
                     });
                     Ok(())
                 }
@@ -146,31 +142,49 @@ pub(crate) async fn serve(config: PathBuf, data: PathBuf, options: Options) -> R
             {
                 let state = state.clone();
                 async move |request: LoadSessionRequest, responder, connection: Connection| {
-                    let id = match session_id(&request.session_id).and_then(|id| {
-                        state.reserve(id)?;
-                        Ok(id)
-                    }) {
+                    let id = match state.reserve_existing(&request.session_id) {
                         Ok(id) => id,
                         Err(error) => return responder.respond_with_error(error),
                     };
                     let state = state.clone();
                     state.tasks.clone().spawn(async move {
                         let loaded = state.load(request, id, connection.clone()).await;
-                        let session = match state.finish_open(id, loaded) {
-                            Ok(session) => session,
-                            Err(error) => {
-                                let _ = responder.respond_with_error(error);
-                                return;
-                            }
-                        };
-                        let engine = session.engine.lock().await;
-                        let options = options::available(&engine).map(|option| vec![option]);
-                        if responder
-                            .respond(LoadSessionResponse::new().config_options(options))
-                            .is_ok()
-                        {
-                            let _ = commands::announce(&engine, id, &connection);
-                        }
+                        state.finish_open(id, loaded, &connection, |opened| {
+                            responder.respond_with_result(
+                                opened.map(|options| {
+                                    LoadSessionResponse::new().config_options(options)
+                                }),
+                            )
+                        });
+                    });
+                    Ok(())
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let state = state.clone();
+                async move |request: ResumeSessionRequest, responder, connection: Connection| {
+                    let id = match state.reserve_existing(&request.session_id) {
+                        Ok(id) => id,
+                        Err(error) => return responder.respond_with_error(error),
+                    };
+                    let state = state.clone();
+                    state.tasks.clone().spawn(async move {
+                        let loaded = state
+                            .open(
+                                &request.cwd,
+                                &request.additional_directories,
+                                request.mcp_servers,
+                                Some(id),
+                            )
+                            .await;
+                        state.finish_open(id, loaded, &connection, |opened| {
+                            responder.respond_with_result(opened.map(|options| {
+                                ResumeSessionResponse::new().config_options(options)
+                            }))
+                        });
                     });
                     Ok(())
                 }
@@ -303,7 +317,8 @@ impl State {
                     .session_capabilities(
                         SessionCapabilities::new()
                             .close(SessionCloseCapabilities::new())
-                            .list(SessionListCapabilities::new()),
+                            .list(SessionListCapabilities::new())
+                            .resume(SessionResumeCapabilities::new()),
                     ),
             ))
     }
@@ -331,32 +346,59 @@ impl State {
         Ok(())
     }
 
+    fn reserve_existing(&self, id: &SessionId) -> AcpResult<Uuid> {
+        let id = session_id(id)?;
+        self.reserve(id)?;
+        Ok(id)
+    }
+
     async fn open(
         &self,
         cwd: &Path,
+        additional_directories: &[PathBuf],
         mcp: Vec<McpServer>,
         resume: Option<Uuid>,
     ) -> AcpResult<Engine> {
+        if !additional_directories.is_empty() {
+            return Err(invalid(
+                "Alsvith supports one workspace directory per editor session",
+            ));
+        }
         let cwd = self
             .workspace_directory(Some(cwd))
             .await?
             .ok_or_else(|| invalid("select a directory for the editor session"))?;
         let mut options = self.options.clone();
-        options.workspace = WorkspaceSelection::Directory(cwd);
+        options.workspace = WorkspaceSelection::Directory(cwd.clone());
         let load = async {
-            if let Some(id) = resume {
+            let engine = if let Some(id) = resume {
+                let workspace = cwd
+                    .into_os_string()
+                    .into_string()
+                    .map_err(|_| invalid("session cwd must be UTF-8"))?;
+                if !self
+                    .store
+                    .editor_session_at(id, workspace)
+                    .await
+                    .map_err(operation)?
+                {
+                    return Err(invalid(
+                        "select a saved conversation in its original editor workspace",
+                    ));
+                }
                 Engine::load_for_resume(self.config.clone(), self.store.clone(), &options, None, id)
                     .await
             } else {
                 Engine::load(self.config.clone(), self.store.clone(), &options, None).await
             }
+            .map_err(operation)?;
+            check_mcp(&engine, mcp)?;
+            Ok(engine)
         };
-        let engine = tokio::select! {
-            _ = self.shutdown.cancelled() => return Err(Error::new(-32800, "Request cancelled")),
-            result = load => result.map_err(operation)?,
-        };
-        check_mcp(&engine, mcp)?;
-        Ok(engine)
+        tokio::select! {
+            _ = self.shutdown.cancelled() => Err(Error::new(-32800, "Request cancelled")),
+            result = load => result,
+        }
     }
 
     async fn load(
@@ -366,26 +408,41 @@ impl State {
         connection: Connection,
     ) -> AcpResult<Engine> {
         let engine = self
-            .open(&request.cwd, request.mcp_servers, Some(id))
+            .open(
+                &request.cwd,
+                &request.additional_directories,
+                request.mcp_servers,
+                Some(id),
+            )
             .await?;
         turn::replay(&engine, id, connection, self.shutdown.clone()).await?;
         Ok(engine)
     }
 
-    fn finish_open(&self, id: Uuid, result: AcpResult<Engine>) -> AcpResult<Arc<Session>> {
+    fn finish_open(
+        &self,
+        id: Uuid,
+        result: AcpResult<Engine>,
+        connection: &Connection,
+        respond: impl FnOnce(AcpResult<Option<Vec<SessionConfigOption>>>) -> AcpResult<()>,
+    ) {
         let mut sessions = self.sessions.lock().unwrap();
         match result {
             Ok(engine) => {
+                let options = options::available(&engine).map(|option| vec![option]);
+                let commands = commands::notification(&engine, id);
                 let session = Arc::new(Session {
                     engine: AsyncMutex::new(engine),
                     active: Mutex::default(),
                 });
-                sessions.insert(id, Some(session.clone()));
-                Ok(session)
+                sessions.insert(id, Some(session));
+                if respond(Ok(options)).is_ok() {
+                    let _ = connection.send_notification(commands);
+                }
             }
             Err(error) => {
                 sessions.remove(&id);
-                Err(error)
+                let _ = respond(Err(error));
             }
         }
     }

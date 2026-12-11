@@ -95,6 +95,10 @@ impl Editor {
             response["result"]["agentCapabilities"]["sessionCapabilities"]["list"],
             json!({})
         );
+        assert_eq!(
+            response["result"]["agentCapabilities"]["sessionCapabilities"]["resume"],
+            json!({})
+        );
     }
 
     fn new_session(&mut self, id: u64, cwd: &Path) -> String {
@@ -676,6 +680,179 @@ fn editor_streams_a_review_and_resumes_the_saved_transcript() {
             .to_string()
             .contains("Updated in the editor.")
     );
+}
+
+#[test]
+fn editor_resumes_with_saved_context_without_replaying_the_transcript() {
+    let (fixture, provider) = Fixture::new(vec![
+        chat_text("The saved answer is Cedar Hall."),
+        chat_text("Cedar Hall is still the venue."),
+    ]);
+    fixture.config("openai_compatible");
+    let workspace = fixture.workspace();
+    let other = fixture.root.path().join("other");
+    fs::create_dir(&other).unwrap();
+
+    let mut editor = Editor::start(&fixture);
+    editor.initialize();
+    let session = editor.new_session(2, &workspace);
+    editor.request(
+        3,
+        "session/prompt",
+        json!({"sessionId":session,"prompt":[
+            {"type":"text","text":"Remember the workshop venue."}
+        ]}),
+    );
+    let (first, updates) = editor.response(3);
+    assert_eq!(first["result"]["stopReason"], "end_turn", "{first}");
+    assert_eq!(agent_text(&updates), "The saved answer is Cedar Hall.");
+    editor.finish();
+
+    let mut editor = Editor::start(&fixture);
+    editor.initialize();
+    editor.request(
+        2,
+        "session/resume",
+        json!({
+            "sessionId":session,"cwd":other,"mcpServers":[]
+        }),
+    );
+    let (wrong_workspace, updates) = editor.response(2);
+    assert_eq!(wrong_workspace["error"]["code"], -32602);
+    assert!(updates.is_empty());
+    editor.request(
+        3,
+        "session/resume",
+        json!({
+            "sessionId":session,"cwd":workspace,"additionalDirectories":[other],"mcpServers":[]
+        }),
+    );
+    let (extra_root, updates) = editor.response(3);
+    assert_eq!(extra_root["error"]["code"], -32602);
+    assert!(updates.is_empty());
+    editor.request(
+        4,
+        "session/resume",
+        json!({
+            "sessionId":session,"cwd":workspace,"mcpServers":[]
+        }),
+    );
+    let (resumed, updates) = editor.response(4);
+    assert!(resumed["result"].is_object(), "{resumed}");
+    assert!(updates.is_empty(), "{updates:?}");
+    let (commands, updates) =
+        editor.wait_for(|message| update(message, "available_commands_update"));
+    assert_eq!(commands["params"]["sessionId"], session);
+    assert!(updates.is_empty(), "{updates:?}");
+
+    editor.request(
+        5,
+        "session/prompt",
+        json!({"sessionId":session,"prompt":[
+            {"type":"text","text":"Which venue did we choose?"}
+        ]}),
+    );
+    let (second, updates) = editor.response(5);
+    assert_eq!(second["result"]["stopReason"], "end_turn", "{second}");
+    assert_eq!(agent_text(&updates), "Cedar Hall is still the venue.");
+    editor.finish();
+    let requests = provider.join().unwrap();
+    assert!(
+        requests[1]
+            .body
+            .to_string()
+            .contains("The saved answer is Cedar Hall.")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn editor_rejects_a_delegated_session_outside_its_checkout() {
+    use super::worktrees::git;
+
+    let (fixture, provider) = Fixture::new(vec![chat_text("Isolated child answer.")]);
+    let config = fixture.config("openai_compatible");
+    let settings = fs::read_to_string(&config).unwrap().replace(
+        "return settings",
+        r#"
+settings.agents.general.delegation = {
+  profiles = {'writer'}, isolation = 'worktree',
+  max_children = 1, child_budget = {steps = 2, tool_calls = 1, output_tokens = 128},
+}
+settings.agents.writer = {instructions = 'Prepare an isolated draft.'}
+settings.profiles.writer = {agent = 'writer', provider = 'fixture'}
+return settings
+"#,
+    );
+    fs::write(config, settings).unwrap();
+    let workspace = fixture.workspace();
+    git(&workspace, &["init", "--quiet"]);
+    git(
+        &workspace,
+        &[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "Fixture",
+        ],
+    );
+    let app = || {
+        let mut command = fixture.app();
+        command.arg("--workspace").arg(&workspace);
+        command
+    };
+    let receipt: Value = serde_json::from_str(&successful(
+        app()
+            .args(["run", "--enqueue", "--json", "Parent task"])
+            .output()
+            .unwrap(),
+    ))
+    .unwrap();
+    let parent = receipt["session_id"].as_str().unwrap();
+    let child_log = successful(
+        app()
+            .args([
+                "agents",
+                "delegate",
+                parent,
+                "writer",
+                "--json",
+                "Prepare the draft.",
+            ])
+            .output()
+            .unwrap(),
+    );
+    let child_events = events(child_log.as_bytes());
+    let child = child_events[0]["session_id"].as_str().unwrap();
+    let children: Value = serde_json::from_str(&successful(
+        app()
+            .args(["agents", "list", parent, "--json"])
+            .output()
+            .unwrap(),
+    ))
+    .unwrap();
+    assert!(children[0]["worktree"]["path"].is_string(), "{children}");
+
+    let mut editor = Editor::start_in(&fixture, Some(&workspace));
+    editor.initialize();
+    for (id, method) in [(2, "session/load"), (3, "session/resume")] {
+        editor.request(
+            id,
+            method,
+            json!({"sessionId":child,"cwd":workspace,"mcpServers":[]}),
+        );
+        let (rejected, updates) = editor.response(id);
+        assert_eq!(rejected["error"]["code"], -32602, "{rejected}");
+        assert!(updates.is_empty());
+    }
+    editor.finish();
+    assert_eq!(provider.join().unwrap().len(), 1);
 }
 
 #[test]

@@ -14,6 +14,19 @@ pub struct EditorSession {
 }
 
 impl Store {
+    /// Checks whether a saved session can be opened directly in this editor workspace.
+    pub async fn editor_session_at(&self, session: Uuid, workspace: String) -> Result<bool> {
+        self.read(move |db| {
+            Ok(db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sessions
+                 WHERE id = ?1 AND workspace = ?2 AND scope NOT LIKE '[%')",
+                params![session.to_string(), workspace],
+                |row| row.get(0),
+            )?)
+        })
+        .await
+    }
+
     /// Active workspace conversations that the editor can open with a working directory.
     pub async fn editor_sessions(
         &self,
