@@ -101,6 +101,7 @@ from terminal.agent_selection import profile_agent_selection
 from terminal.view_bindings import scoped_view_bindings
 from terminal.skill_presets import skill_presets
 from terminal.mcp_presets import mcp_presets
+from terminal.mcp_search import deferred_mcp_tools
 from terminal.mcp_session import http_session_expiration
 from terminal.session_targets import session_targets
 from terminal.session_restorations import inherited_restorations
@@ -182,6 +183,7 @@ def main():
             queued_approvals(Path(temporary))
             queued_local_tools(Path(temporary))
             queued_mcp_tools(Path(temporary))
+            deferred_mcp_tools(Path(temporary))
             queue_connections(Path(temporary))
             supervisor_mcp(Path(temporary))
             discovery_timeout(Path(temporary))

@@ -1,6 +1,7 @@
 mod answer;
 mod compaction;
 mod context;
+mod discovery;
 mod dispatch;
 mod inference;
 mod limits;
@@ -31,6 +32,7 @@ pub use meter::RunAllowance;
 pub use recovery::{Recovery, RecoveryCheckpoint};
 
 use context::turn::TurnContext;
+use discovery::ToolCatalog;
 use inference::TurnInference;
 use limits::{ExecutionLimits, wall_remaining};
 use recovery::ActiveTurn;
@@ -284,11 +286,12 @@ impl Run<'_> {
             tools.retain(|tool| !tool.needs_operator);
         }
         let schema = output.map(OutputContract::schema);
-        let mut inference = TurnInference::new(self, id, &tools, schema, deadline)?;
+        let catalog = ToolCatalog::new(self.tools, &tools)?;
+        let mut inference = TurnInference::new(self, id, schema, deadline)?;
         let mut history = TurnContext::new(
             history,
             active.prompt,
-            inference.history_budget_bytes(),
+            inference.history_budget_bytes(0),
             self.tool_result_context,
             compaction,
         );
@@ -328,11 +331,12 @@ impl Run<'_> {
             }
             let steering = self.steering(id).await?;
             self.apply_steering(id, steering, &mut history, &mut repetition)?;
+            let offered = catalog.offer(&history, inference.history_budget_bytes(0));
             let ModelReply {
                 completion,
                 mut reasoning_summary,
             } = match inference
-                .step(&mut history, step, &mut allowance.meter)
+                .step(&mut history, &offered.specs, step, &mut allowance.meter)
                 .await?
             {
                 Ok(response) => response,
@@ -454,7 +458,13 @@ impl Run<'_> {
                 }
             };
             match self
-                .dispatch_group(id, &completion.calls, deadline, allowance.operator_input)
+                .dispatch_group(
+                    id,
+                    &completion.calls,
+                    &offered,
+                    deadline,
+                    allowance.operator_input,
+                )
                 .await?
             {
                 Ok(results) => {

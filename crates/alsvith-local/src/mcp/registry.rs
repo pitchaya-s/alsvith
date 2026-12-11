@@ -231,11 +231,11 @@ impl RemoteServer {
     }
 
     pub fn specifications(&self) -> Vec<ToolSpec> {
-        self.catalog
-            .tools
-            .values()
-            .map(|tool| tool.spec.clone())
-            .collect()
+        self.tool_specs().cloned().collect()
+    }
+
+    pub(crate) fn tool_specs(&self) -> impl Iterator<Item = &ToolSpec> {
+        self.catalog.tools.values().map(|tool| &tool.spec)
     }
 
     pub(crate) fn output_schema(&self, name: &str) -> Option<Arc<Value>> {

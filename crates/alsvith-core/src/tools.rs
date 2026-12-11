@@ -10,6 +10,7 @@ use crate::{ApprovalOffer, ApprovalSubject, Rule, question::QuestionForm};
 
 const MAX_TOOL_BYTES: usize = 64 * 1024;
 pub(crate) const MAX_TOOL_CALLS: u32 = 128;
+pub const TOOL_SEARCH: &str = "tool_search";
 pub(crate) const RESTORED_EDIT: &str =
     "The operator restored the original workspace files for this edit.";
 
@@ -36,6 +37,12 @@ pub struct ToolSpec {
     pub schema: Value,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub needs_operator: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct ToolSearchMatch {
+    pub name: String,
+    pub description: String,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -70,6 +77,10 @@ pub struct Plan {
 #[async_trait]
 pub trait Tools: Send + Sync {
     fn specifications(&self) -> Vec<ToolSpec>;
+    /// A tool whose contract can be loaded through `tool_search` when it is offered.
+    fn can_defer(&self, _tool_name: &str) -> bool {
+        false
+    }
     fn rule(&self, tool_name: &str) -> Rule;
     fn rule_for_call(&self, call: &Call) -> Rule {
         self.rule(&call.name)

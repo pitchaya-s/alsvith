@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use alsvith_core::{Effect, Model};
+use alsvith_core::{Effect, Model, TOOL_SEARCH};
 use anyhow::Result;
 
 use crate::{
@@ -34,7 +34,10 @@ impl Engine {
         let tools = self
             .tool_catalog(false)
             .into_iter()
-            .filter(|tool| tool.effect != Effect::Integration)
+            // A worker can bind a goal before it connects to the admitted MCP servers.
+            .filter(|tool| {
+                tool.effect != Effect::Integration && tool.specification.name != TOOL_SEARCH
+            })
             .map(|tool| (tool.specification, tool.permission));
         let children = self.delegation_profiles(self.delegation_policy())?;
         GoalCatalog::new(

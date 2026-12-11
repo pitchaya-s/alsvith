@@ -158,6 +158,10 @@ impl Tools for DelegatingTools<'_> {
         tools
     }
 
+    fn can_defer(&self, name: &str) -> bool {
+        self.toolbox.can_defer(name)
+    }
+
     fn rule(&self, name: &str) -> Rule {
         if name == DELEGATE_TOOL {
             self.toolbox.delegation_permission()

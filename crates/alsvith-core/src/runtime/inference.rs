@@ -20,7 +20,6 @@ use super::{
 pub(super) struct TurnInference<'a, 'run> {
     run: &'a Run<'run>,
     run_id: Uuid,
-    tools: &'a [ToolSpec],
     schema: Option<&'a Value>,
     deadline: Instant,
     overhead_bytes: usize,
@@ -43,17 +42,14 @@ impl<'a, 'run> TurnInference<'a, 'run> {
     pub(super) fn new(
         run: &'a Run<'run>,
         run_id: Uuid,
-        tools: &'a [ToolSpec],
         schema: Option<&'a Value>,
         deadline: Instant,
     ) -> Result<Self> {
         let overhead_bytes = encoded_bytes(run.instructions)?
-            + encoded_bytes(tools)?
             + schema.map(encoded_bytes).transpose()?.unwrap_or_default();
         Ok(Self {
             run,
             run_id,
-            tools,
             schema,
             deadline,
             overhead_bytes,
@@ -61,10 +57,10 @@ impl<'a, 'run> TurnInference<'a, 'run> {
         })
     }
 
-    pub(super) fn history_budget_bytes(&self) -> usize {
+    pub(super) fn history_budget_bytes(&self, tool_bytes: usize) -> usize {
         (self.run.context_window - self.run.budget.output_tokens as usize)
             .saturating_mul(3)
-            .saturating_sub(self.overhead_bytes)
+            .saturating_sub(self.overhead_bytes + tool_bytes)
     }
 
     pub(super) fn restore_retries(&mut self, used: u32) {
@@ -74,9 +70,12 @@ impl<'a, 'run> TurnInference<'a, 'run> {
     pub(super) async fn step(
         &mut self,
         history: &mut TurnContext<'_>,
+        tools: &[ToolSpec],
         step: u32,
         meter: &mut Meter,
     ) -> Result<Result<ModelReply, RunOutcome>> {
+        let tool_bytes = encoded_bytes(tools)?;
+        history.update_input_budget(self.history_budget_bytes(tool_bytes));
         loop {
             let context = match history
                 .project(self.run, self.run_id, self.deadline, meter)
@@ -85,7 +84,7 @@ impl<'a, 'run> TurnInference<'a, 'run> {
                 Ok(context) => context,
                 Err(outcome) => return Ok(Err(outcome)),
             };
-            let input_bytes = self.overhead_bytes + context.encoded_bytes;
+            let input_bytes = self.overhead_bytes + tool_bytes + context.encoded_bytes;
             let estimate = input_bytes.div_ceil(3);
             self.run
                 .commit(
@@ -105,7 +104,7 @@ impl<'a, 'run> TurnInference<'a, 'run> {
             let request = Inference {
                 instructions: self.run.instructions,
                 history: history.messages(&context),
-                tools: self.tools,
+                tools,
                 max_output_tokens: self.run.budget.output_tokens,
                 effort: self.run.effort,
                 output_schema: self.schema,
@@ -152,6 +151,7 @@ impl<'a, 'run> TurnInference<'a, 'run> {
         let deadline = self.deadline;
         let run_id = self.run_id;
         let dispatch = self.run.model_dispatch(run_id, deadline);
+        let tools = inference.tools;
         loop {
             self.run
                 .wait_for_resume(run_id, deadline)
@@ -190,8 +190,7 @@ impl<'a, 'run> TurnInference<'a, 'run> {
                                 } => EventBody::ToolCallProgress {
                                     step,
                                     index,
-                                    name: self
-                                        .tools
+                                    name: tools
                                         .iter()
                                         .find(|tool| tool.name == name)
                                         .map(|tool| tool.name.clone()),

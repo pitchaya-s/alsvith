@@ -5,6 +5,7 @@ mod checks;
 mod code;
 mod filesystem;
 mod lua;
+mod mcp_search;
 pub(crate) mod process;
 mod question;
 mod search;
@@ -18,7 +19,7 @@ use std::{
 
 use alsvith_core::{
     Action, ApprovalOffer, Call, Effect, FinishObjection, Planning, PreparedTool, Rule,
-    ToolConcurrency, ToolSpec, Tools, question::QUESTION_TOOL,
+    TOOL_SEARCH, ToolConcurrency, ToolSpec, Tools, question::QUESTION_TOOL,
 };
 use anyhow::{Context, Result, ensure};
 use async_trait::async_trait;
@@ -105,6 +106,7 @@ pub struct Toolbox {
     share_workspace: bool,
     config_scope: Option<ConfigScope>,
     remote: Vec<RemoteServer>,
+    mcp_search_threshold: usize,
     prompt_commands: Arc<[crate::mcp::PromptCommand]>,
     resource_mentions: Arc<[crate::mcp::ResourceMention]>,
     lua_tools: BTreeMap<String, LuaTool>,
@@ -143,6 +145,7 @@ impl Toolbox {
             share_workspace,
             config_scope: None,
             remote: Vec::new(),
+            mcp_search_threshold: usize::MAX,
             prompt_commands: Arc::from([]),
             resource_mentions: Arc::from([]),
             lua_tools: BTreeMap::new(),
@@ -162,6 +165,11 @@ impl Toolbox {
             .provider
             .is_some()
             .then(|| Arc::new(settings.clone()));
+        self
+    }
+
+    pub(crate) fn with_mcp_tool_search(mut self, context_window: usize) -> Self {
+        self.mcp_search_threshold = context_window.saturating_mul(3) / 10;
         self
     }
 
@@ -351,8 +359,18 @@ impl Toolbox {
     }
 
     fn catalog(&self, include_disabled: bool, remote: &[RemoteServer]) -> Vec<ToolInfo> {
+        let search_needed = mcp_search::reaches_threshold(
+            self.admitted_mcp_specs(remote),
+            self.mcp_search_threshold,
+        );
         let builtins = BUILTIN_TOOLS.into_iter().filter_map(|(name, effect)| {
-            let access = self.access(name, effect, None);
+            let access = self.access(name, effect, None).and_then(|rule| {
+                if name == TOOL_SEARCH && !search_needed {
+                    Err(ToolBlock::McpCatalogSmall)
+                } else {
+                    Ok(rule)
+                }
+            });
             (include_disabled || access.is_ok()).then(|| ToolInfo {
                 specification: match self.policy.command_mode() {
                     crate::config::ProcessMode::Workspace if name == "process_run" => {
@@ -422,6 +440,17 @@ impl Toolbox {
         });
         builtins.chain(remote).chain(scripted).collect()
     }
+
+    fn admitted_mcp_specs<'a>(
+        &'a self,
+        remote: &'a [RemoteServer],
+    ) -> impl Iterator<Item = &'a ToolSpec> {
+        remote.iter().flat_map(|server| {
+            server
+                .tool_specs()
+                .filter(|tool| self.mcp_access(server, &tool.name).is_ok())
+        })
+    }
 }
 
 #[async_trait]
@@ -452,7 +481,20 @@ impl Tools for Toolbox {
             .collect()
     }
 
+    fn can_defer(&self, tool_name: &str) -> bool {
+        crate::mcp::scoped_parts(tool_name).is_some()
+    }
+
     fn rule(&self, tool_name: &str) -> Rule {
+        if tool_name == TOOL_SEARCH
+            && self.access(tool_name, Effect::LocalCompute, None).is_ok()
+            && !mcp_search::reaches_threshold(
+                self.admitted_mcp_specs(&self.remote),
+                self.mcp_search_threshold,
+            )
+        {
+            return Rule::Deny;
+        }
         let decision = match self.remote.iter().find(|server| server.contains(tool_name)) {
             Some(server) => self.mcp_access(server, tool_name).ok(),
             None => effect(tool_name)
@@ -531,6 +573,13 @@ impl Tools for Toolbox {
                 .clone()
                 .context("web search is not configured")?;
             let action = search::prepare(call.arguments.clone(), settings)?;
+            return Ok(self.attend(call, action));
+        }
+        if call.name == TOOL_SEARCH {
+            let action = mcp_search::prepare(
+                call.arguments.clone(),
+                self.admitted_mcp_specs(&self.remote),
+            )?;
             return Ok(self.attend(call, action));
         }
         if let Some(tool) = self.lua_tools.get(&call.name) {

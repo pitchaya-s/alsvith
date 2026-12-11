@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::{Call, PreparedTool, Rule, Status, ToolConcurrency, ToolResult};
 
-use super::{Run, RunOutcome};
+use super::{Run, RunOutcome, discovery::ToolOffer};
 
 use approval::Authorization;
 use journal::steered_result;
@@ -45,6 +45,7 @@ impl Run<'_> {
         &self,
         run: Uuid,
         calls: &[Call],
+        offered: &ToolOffer<'_>,
         deadline: Instant,
         operator_input: bool,
     ) -> Result<Result<Vec<ToolResult>, RunOutcome>> {
@@ -59,7 +60,18 @@ impl Run<'_> {
                 results.extend(self.skip_for_steering(run, remaining).await?);
                 break;
             }
-            let (stop, unstarted) = if let Some(window) = self.parallel_window(remaining) {
+            if offered.withheld(&call.name) {
+                let result = ToolResult::for_call(
+                    call,
+                    Status::Denied,
+                    "This tool is absent from the current model request. Use an offered tool or search for an MCP tool with tool_search.".into(),
+                    None,
+                );
+                results.push(self.record_result(run, None, result).await?);
+                remaining = &remaining[1..];
+                continue;
+            }
+            let (stop, unstarted) = if let Some(window) = self.parallel_window(remaining, offered) {
                 match self.dispatch_window(run, window, deadline).await? {
                     WindowOutcome::Continue(observed) => {
                         remaining = &remaining[observed.len()..];
@@ -98,7 +110,11 @@ impl Run<'_> {
         Ok(Ok(results))
     }
 
-    fn parallel_window<'a>(&self, calls: &'a [Call]) -> Option<ParallelWindow<'a>> {
+    fn parallel_window<'a>(
+        &self,
+        calls: &'a [Call],
+        offered: &ToolOffer<'_>,
+    ) -> Option<ParallelWindow<'a>> {
         let first = calls.first()?;
         match self.tools.concurrency(&first.name) {
             ToolConcurrency::WorkspaceReads => {
@@ -108,6 +124,7 @@ impl Run<'_> {
                     .take_while(|call| {
                         self.tools.concurrency(&call.name) == ToolConcurrency::WorkspaceReads
                             && self.tools.rule_for_call(call) == Rule::Allow
+                            && !offered.withheld(&call.name)
                     })
                     .count();
                 (count > 1).then_some(ParallelWindow::Reads(&calls[..count]))

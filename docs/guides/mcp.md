@@ -6,6 +6,12 @@ Model Context Protocol servers can make additional tools, prompts and resources 
 
 Declare a server under `mcp` in your Lua configuration. Review the executable or endpoint and use `alsvth config check` before reloading. [Server configuration](../configuration/mcp.md#connect-an-mcp-server)
 
+## Find tools in a large catalog
+
+When the available MCP schemas take up about a tenth of the model's context window, Alsvith offers `tool_search` and loads MCP contracts on demand. The model can search names and descriptions to make matching tools available on the following step. A search returns up to five matches. Recent matches stay available while they fit the tool budget, and recovered turns reuse their recorded search results.
+
+Review `/tools` or `alsvth tools list --all` to see the full catalog. `tool_search` follows the local computation and tool selection policies, and discovered tools still use their usual MCP approvals. Disable `tool_search` for a profile or session to send the admitted schemas upfront. [Tool commands](../commands/tools.md) · [MCP permissions](../configuration/policies.md#mcp-and-reusable-approvals)
+
 ## Use a server's prompts
 
 A server's prompts appear among the slash commands as `/SERVER:PROMPT`. Type the prompt's arguments after it, and Alsvith sends the text the server returns as your turn.

@@ -19,6 +19,7 @@ pub(in crate::runtime) struct TurnContext<'a> {
     reported_omissions: usize,
     attempted_compaction: bool,
     input_bytes: usize,
+    overflow_budget: Option<usize>,
     tool_results: ToolResultContext,
     policy: &'a CompactionPolicy,
 }
@@ -46,6 +47,7 @@ impl<'a> TurnContext<'a> {
             reported_omissions: 0,
             attempted_compaction: !summarize,
             input_bytes,
+            overflow_budget: None,
             tool_results,
             policy,
         }
@@ -133,6 +135,22 @@ impl<'a> TurnContext<'a> {
         self.input_bytes
     }
 
+    pub(in crate::runtime) fn update_input_budget(&mut self, budget: usize) {
+        self.input_bytes = budget.min(self.overflow_budget.unwrap_or(usize::MAX));
+    }
+
+    pub(in crate::runtime) fn tool_results<'s>(
+        &'s self,
+        name: &'s str,
+    ) -> impl Iterator<Item = &'s ToolResult> {
+        self.messages.iter().rev().filter_map(move |message| {
+            let Message::Tool { result } = message else {
+                return None;
+            };
+            (result.name == name).then_some(result)
+        })
+    }
+
     pub(in crate::runtime) fn restore_projection(
         &mut self,
         input_budget: Option<usize>,
@@ -140,6 +158,7 @@ impl<'a> TurnContext<'a> {
     ) {
         if let Some(budget) = input_budget {
             self.input_bytes = self.input_bytes.min(budget);
+            self.overflow_budget = Some(budget);
         }
         self.attempted_compaction |= attempted_compaction;
     }
@@ -161,6 +180,7 @@ impl<'a> TurnContext<'a> {
             .is_some()
             {
                 self.input_bytes = limit;
+                self.overflow_budget = Some(limit);
                 return Ok(true);
             }
         }

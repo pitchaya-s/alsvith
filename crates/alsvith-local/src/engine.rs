@@ -356,6 +356,7 @@ impl Engine {
         .with_process_settings(&config.settings.execution.process)
         .with_language_servers(&config.settings.language_servers)
         .with_web_search(&config.settings.web_search)
+        .with_mcp_tool_search(context_window)
         .with_folder_guides(
             &config.settings.workspace,
             agent

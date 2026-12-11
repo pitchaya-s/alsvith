@@ -1,4 +1,4 @@
-use alsvith_core::{Effect, ToolSpec, question::QUESTION_TOOL};
+use alsvith_core::{Effect, TOOL_SEARCH, ToolSpec, question::QUESTION_TOOL};
 use serde_json::json;
 
 use super::{
@@ -11,7 +11,7 @@ use super::{
     todo::TODO_TOOL,
 };
 
-pub(super) const BUILTIN_TOOLS: [(&str, Effect); 17] = [
+pub(super) const BUILTIN_TOOLS: [(&str, Effect); 18] = [
     ("files_read", Effect::WorkspaceRead),
     ("files_list", Effect::WorkspaceRead),
     ("files_search", Effect::WorkspaceRead),
@@ -27,6 +27,7 @@ pub(super) const BUILTIN_TOOLS: [(&str, Effect); 17] = [
     (STOP_TOOL, Effect::LocalCompute),
     ("web_fetch", Effect::PublicFetch),
     (SEARCH_TOOL, Effect::PublicFetch),
+    (TOOL_SEARCH, Effect::LocalCompute),
     (QUESTION_TOOL, Effect::OperatorInput),
     (TODO_TOOL, Effect::LocalCompute),
 ];
@@ -87,6 +88,9 @@ pub(super) fn specification(name: &str) -> ToolSpec {
     }
     if name == SEARCH_TOOL {
         return super::search::specification();
+    }
+    if name == TOOL_SEARCH {
+        return super::mcp_search::specification();
     }
     if name == CODE_TOOL {
         return super::code::specification(&[]);

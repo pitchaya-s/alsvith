@@ -64,6 +64,7 @@ pub enum ToolBlock {
     Unconfigured,
     BackgroundOff,
     NoLanguageServer,
+    McpCatalogSmall,
 }
 
 impl ToolBlock {
@@ -84,6 +85,9 @@ impl ToolBlock {
             Self::Admission => "outside this request's admitted tool selection",
             Self::Unconfigured => "set web_search.provider to choose a search service",
             Self::NoLanguageServer => "add a server under language_servers to look up code",
+            Self::McpCatalogSmall => {
+                "the available MCP tool contracts fit within the eager loading limit"
+            }
             Self::BackgroundOff => {
                 "set execution.process.background.max_processes to start background processes"
             }

@@ -32,5 +32,5 @@ pub use runtime::{
 pub use spending::{ModelSpend, SpendingHistory, SpendingSummary, TokenPrices, Usd};
 pub use tools::{
     Action, ActionContext, ActionResult, Call, Effect, FinishObjection, Plan, PreparedTool, Status,
-    ToolConcurrency, ToolResult, ToolSpec, Tools,
+    TOOL_SEARCH, ToolConcurrency, ToolResult, ToolSearchMatch, ToolSpec, Tools,
 };

@@ -470,6 +470,34 @@ Effect `local_compute`.
 }
 ```
 
+## `tool_search`
+
+Find available MCP tools by exact name or keywords in their names and descriptions. Search before calling a tool whose contract is absent. Matching contracts can become available on the next step. Use an exact tool name or a short query for the most relevant results.
+
+Effect `local_compute`.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "limit": {
+      "maximum": 5,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "query": {
+      "maxLength": 160,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "query"
+  ],
+  "type": "object"
+}
+```
+
 ## `user_ask`
 
 Ask the operator for decisions needed to continue. Use stable IDs and concise choices. Answers are returned as JSON. Never request passwords, keys, or secrets.
