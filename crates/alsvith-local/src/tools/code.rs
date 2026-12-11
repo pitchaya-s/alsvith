@@ -118,6 +118,7 @@ impl Action for LookupAction {
             Ok(content) => ActionResult::Completed {
                 content,
                 source: "language server".into(),
+                images: Vec::new(),
             },
             Err(error) => ActionResult::Rejected(format!("{error:#}")),
         }

@@ -175,6 +175,7 @@ impl Action for TodoAction {
         ActionResult::Completed {
             content: self.plan.preview,
             source: self.list.progress(),
+            images: Vec::new(),
         }
     }
 }
@@ -212,6 +213,7 @@ mod tests {
             status: Status::Completed,
             content,
             source: None,
+            images: Vec::new(),
         };
         assert_eq!(TodoList::from_result(&result), Some(parsed));
         result.status = Status::Failed;

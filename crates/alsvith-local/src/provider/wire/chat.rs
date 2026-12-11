@@ -1,4 +1,4 @@
-use alsvith_core::{Inference, Message, ModelDelta};
+use alsvith_core::{Image, Inference, Message, ModelDelta};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
@@ -29,23 +29,62 @@ pub(super) fn request(model: &str, inference: Inference<'_>) -> Value {
     body
 }
 
+/// Chat Completions takes pictures only in user messages, so the pictures that tool results
+/// carry follow the last result of their group in a user message of their own.
 fn history(history: &[Message]) -> Vec<Value> {
-    history.iter().map(|message| match message {
-        Message::User { text, images } if images.is_empty() => json!({"role":"user","content":text}),
+    let mut messages = Vec::with_capacity(history.len());
+    let mut pictures = Vec::new();
+    for (index, message) in history.iter().enumerate() {
+        messages.push(message_json(message));
+        if let Message::Tool { result } = message
+            && !result.images.is_empty()
+        {
+            pictures.push(json!({"type":"text","text":format!(
+                "The {} call {} returned {}:",
+                result.name,
+                result.call_id,
+                match result.images.len() {
+                    1 => "this picture".to_owned(),
+                    count => format!("these {count} pictures"),
+                }
+            )}));
+            pictures.extend(result.images.iter().map(image_url));
+        }
+        let group_ends = !matches!(history.get(index + 1), Some(Message::Tool { .. }));
+        if group_ends && !pictures.is_empty() {
+            messages.push(json!({"role":"user","content":std::mem::take(&mut pictures)}));
+        }
+    }
+    messages
+}
+
+fn image_url(image: &Image) -> Value {
+    json!({"type":"image_url","image_url":{"url":image.data_url()}})
+}
+
+fn message_json(message: &Message) -> Value {
+    match message {
+        Message::User { text, images } if images.is_empty() => {
+            json!({"role":"user","content":text})
+        }
         Message::User { text, images } => {
             let mut content = vec![json!({"type":"text","text":text})];
-            content.extend(images.iter().map(|image| json!({"type":"image_url","image_url":{"url":image.data_url()}})));
+            content.extend(images.iter().map(image_url));
             json!({"role":"user","content":content})
         }
-        Message::Assistant { response } if response.calls.is_empty() => json!({"role":"assistant","content":response.text}),
+        Message::Assistant { response } if response.calls.is_empty() => {
+            json!({"role":"assistant","content":response.text})
+        }
         Message::Assistant { response } => json!({
             "role":"assistant", "content":(!response.text.is_empty()).then_some(&response.text),
             "tool_calls":response.calls.iter().map(|call| json!({
                 "id":call.id, "type":"function","function":{"name":call.name,"arguments":call.arguments.to_string()},
             })).collect::<Vec<_>>(),
         }),
-        Message::Tool { result } => json!({"role":"tool","tool_call_id":result.call_id,"content":result_text(result)}),
-    }).collect()
+        Message::Tool { result } => {
+            json!({"role":"tool","tool_call_id":result.call_id,"content":result_text(result)})
+        }
+    }
 }
 
 impl Decoder {

@@ -216,10 +216,12 @@ impl Message {
         }
     }
 
+    /// The pictures the message carries, from the user or from a tool.
     pub fn images(&self) -> &[Image] {
         match self {
             Message::User { images, .. } => images,
-            _ => &[],
+            Message::Tool { result } => &result.images,
+            Message::Assistant { .. } => &[],
         }
     }
 }

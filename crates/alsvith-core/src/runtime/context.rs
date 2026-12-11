@@ -162,6 +162,7 @@ fn fit_active_turn(
                     status: result.status,
                     source: result.source.clone(),
                     content,
+                    images: result.images.clone(),
                 },
             });
             bytes -= saved;
@@ -246,6 +247,7 @@ mod tests {
                 status: Status::Completed,
                 content: format!("{id} 雪 \"quoted\" \\ details\n").repeat(40),
                 source: Some(format!("{id}.txt")),
+                images: Vec::new(),
             },
         };
         let history = vec![

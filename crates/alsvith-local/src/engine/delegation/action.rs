@@ -116,6 +116,7 @@ impl Action for DelegateAction {
                 Ok(answer) => ActionResult::Completed {
                     source: answer.source(),
                     content: answer.text,
+                    images: Vec::new(),
                 },
                 Err(error) => ActionResult::Uncertain(format!("read child {session}: {error:#}")),
             },

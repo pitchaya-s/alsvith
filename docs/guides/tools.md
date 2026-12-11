@@ -19,6 +19,8 @@ The full catalog shows why a tool is unavailable. Use the tool schema to inspect
 
 Ask the model to read or search files in the selected workspace. Open the review when it proposes an edit and inspect the diff before approval. For related changes, `files_patch` can present a multi-file diff in one review. Captured edits appear under `/edits`. Use a checkpoint when you want a snapshot of eligible files beyond the recorded edits.
 
+`files_read` also opens a PNG, JPEG, GIF or WebP picture of up to 5 MiB, so the model can look at a screenshot or a diagram in the workspace. Alsvith knows a picture by its first bytes, not its name, and sends the picture itself with the result. Pictures from MCP tools arrive the same way. A result carries up to four pictures. Each request carries the eight newest pictures from tool results, and an older one gives way to a note, so the model can call the tool again to see it. When the connection sets `images = false`, the model reads a note in place of each picture. [Connection settings](../configuration/models.md#providers)
+
 `files_search` matches literal text by default. Set `regex` for a regular expression, `ignore_case` to fold case, `glob` to choose the files, and `context` for up to five lines around each match. `files_list` accepts the same `glob`. A glob without `/` matches file names in any directory, and other globs match workspace-relative paths where `**` crosses directories. Patterns use linear-time matching and have no backreferences or lookaround. Both tools skip paths matched by workspace `.gitignore` files by default. [File discovery settings](../configuration/workspace.md#file-discovery)
 
 ```sh

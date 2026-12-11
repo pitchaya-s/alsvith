@@ -101,7 +101,7 @@ pub(super) fn specification(name: &str) -> ToolSpec {
     let path = json!({"type":"string","description":"workspace-relative path"});
     let (description, properties, required) = match name {
         "files_read" => (
-            "Read a bounded UTF-8 excerpt with source line numbers",
+            "Read a bounded UTF-8 excerpt with source line numbers, or a whole PNG, JPEG, GIF or WebP picture",
             json!({
                 "path":path,"start_line":{"type":"integer","minimum":1},"lines":{"type":"integer","minimum":1,"maximum":300}
             }),

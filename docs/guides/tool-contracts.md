@@ -202,7 +202,7 @@ Effect `workspace_edit`.
 
 ## `files_read`
 
-Read a bounded UTF-8 excerpt with source line numbers
+Read a bounded UTF-8 excerpt with source line numbers, or a whole PNG, JPEG, GIF or WebP picture
 
 Effect `workspace_read`.
 

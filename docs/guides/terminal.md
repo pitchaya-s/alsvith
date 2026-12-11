@@ -60,6 +60,8 @@ Each picture can be up to 5 MiB, and a turn takes up to eight attachments of eit
 
 Set `ui.paste.attach_extensions` to the file types a paste attaches, or to `{}` to keep every pasted path as text. [Terminal options](../configuration/terminal.md#terminal-options)
 
+The model can also open pictures in the workspace itself with `files_read`. [Pictures from tools](tools.md#work-with-files-and-commands)
+
 ## Run a command of your own
 
 Start a draft with `!` to run the rest of it in your shell, as in `!git status`. `/shell COMMAND` does the same. Alsvith steps aside while the command runs, so the command has the terminal to itself and shows its output, colors and prompts as it would in your shell. Press Enter when it ends to return to the conversation. The status line then says how the command ended.

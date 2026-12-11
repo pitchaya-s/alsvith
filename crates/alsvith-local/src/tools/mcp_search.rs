@@ -138,6 +138,7 @@ impl Action for SearchAction {
         ActionResult::Completed {
             content: self.content,
             source: "MCP tool catalog".into(),
+            images: Vec::new(),
         }
     }
 }

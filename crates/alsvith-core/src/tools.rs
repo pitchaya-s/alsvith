@@ -6,9 +6,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use crate::{ApprovalOffer, ApprovalSubject, Rule, question::QuestionForm};
+use crate::{ApprovalOffer, ApprovalSubject, Image, Rule, question::QuestionForm};
 
 const MAX_TOOL_BYTES: usize = 64 * 1024;
+/// The most pictures one tool result carries to the model.
+const MAX_TOOL_IMAGES: usize = 4;
 pub(crate) const MAX_TOOL_CALLS: u32 = 128;
 pub const TOOL_SEARCH: &str = "tool_search";
 pub(crate) const RESTORED_EDIT: &str =
@@ -170,7 +172,12 @@ pub trait Action: Send {
 }
 
 pub enum ActionResult {
-    Completed { content: String, source: String },
+    Completed {
+        content: String,
+        source: String,
+        /// Pictures the model sees with the content, such as a screenshot.
+        images: Vec<Image>,
+    },
     Rejected(String),
     Uncertain(String),
 }
@@ -192,6 +199,8 @@ pub struct ToolResult {
     pub status: Status,
     pub content: String,
     pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<Image>,
 }
 
 impl ToolResult {
@@ -200,15 +209,38 @@ impl ToolResult {
         self.status = Status::Failed;
         self.content = RESTORED_EDIT.into();
         self.source = None;
+        self.images.clear();
     }
 
     pub(crate) fn from_action(call: &Call, action: ActionResult) -> Self {
         match action {
-            ActionResult::Completed { content, source } => {
-                Self::for_call(call, Status::Completed, content, Some(source))
+            ActionResult::Completed {
+                content,
+                source,
+                images,
+            } => {
+                let mut result = Self::for_call(call, Status::Completed, content, Some(source));
+                result.attach(images);
+                result
             }
             ActionResult::Rejected(error) => Self::for_call(call, Status::Failed, error, None),
             ActionResult::Uncertain(error) => Self::for_call(call, Status::Uncertain, error, None),
+        }
+    }
+
+    /// Keep the pictures the model can take, and say which were left out.
+    fn attach(&mut self, images: Vec<Image>) {
+        let offered = images.len();
+        self.images = images
+            .into_iter()
+            .filter(|image| image.validate().is_ok())
+            .take(MAX_TOOL_IMAGES)
+            .collect();
+        let left_out = offered - self.images.len();
+        if left_out > 0 {
+            self.content.push_str(&format!(
+                "\n[{left_out} of {offered} pictures were left out. A result carries up to {MAX_TOOL_IMAGES} PNG, JPEG, GIF or WebP pictures of up to 5 MiB each.]"
+            ));
         }
     }
 
@@ -228,6 +260,56 @@ impl ToolResult {
             status,
             content,
             source,
+            images: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_result_keeps_up_to_four_valid_pictures_and_says_which_were_left_out() {
+        let call = Call {
+            id: "call".into(),
+            name: "screenshot".into(),
+            arguments: json!({}),
+            continuation: None,
+        };
+        let picture = |data: &str| Image {
+            media_type: "image/png".into(),
+            data: data.into(),
+        };
+        let mut images: Vec<_> = ["AAAA", "BBBB", "CCCC", "DDDD", "EEEE"].map(picture).into();
+        images.insert(
+            1,
+            Image {
+                media_type: "image/svg+xml".into(),
+                data: "PHN2Zz4=".into(),
+            },
+        );
+        let completed = |images| ActionResult::Completed {
+            content: "Captured.".into(),
+            source: "screen".into(),
+            images,
+        };
+
+        let result = ToolResult::from_action(&call, completed(images));
+        assert_eq!(result.images, ["AAAA", "BBBB", "CCCC", "DDDD"].map(picture));
+        assert_eq!(
+            result.content,
+            "Captured.\n[2 of 6 pictures were left out. A result carries up to 4 PNG, JPEG, GIF or WebP pictures of up to 5 MiB each.]"
+        );
+
+        let result = ToolResult::from_action(&call, completed(vec![picture("AAAA")]));
+        assert_eq!(result.content, "Captured.");
+        assert_eq!(result.images.len(), 1);
+
+        let mut restored = result;
+        restored.mark_restored();
+        assert!(restored.images.is_empty());
     }
 }

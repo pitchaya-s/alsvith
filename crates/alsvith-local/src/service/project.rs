@@ -1,5 +1,5 @@
 use crate::session::{RequestStatus, Scheduling, TurnReceipt};
-use alsvith_core::{Event, EventBody};
+use alsvith_core::{Event, EventBody, Image};
 use alsvith_protocol::{Effect, Observation, Plan, ProposedReview, Receipt, Review, Status};
 use anyhow::{Context, Result};
 use serde_json::{Map, Value};
@@ -72,8 +72,28 @@ pub(super) fn receipt(receipt: TurnReceipt) -> Receipt {
     }
 }
 
+/// What watchers learn about a picture: its type and size, not its data, so replies stay small.
+fn picture_summaries(images: &[Image]) -> Value {
+    images
+        .iter()
+        .map(|image| {
+            serde_json::json!({
+                "media_type": image.media_type,
+                "bytes": image.file_bytes(),
+            })
+        })
+        .collect()
+}
+
 pub fn observation(event: Event, include_content: bool) -> Result<Observation> {
-    let (event_name, content) = match event.body {
+    let mut tool_pictures = None;
+    let mut body = event.body;
+    if let EventBody::ToolFinished { result, .. } = &mut body
+        && !result.images.is_empty()
+    {
+        tool_pictures = Some(picture_summaries(&std::mem::take(&mut result.images)));
+    }
+    let (event_name, content) = match body {
         EventBody::ApprovalRequired { review } => {
             let mut content = Map::new();
             if include_content {
@@ -84,16 +104,9 @@ pub fn observation(event: Event, include_content: bool) -> Result<Observation> {
         EventBody::UserMessage { text, images } => {
             let mut content = Map::new();
             if include_content {
-                // Watchers learn what was sent, not the picture data, so replies stay small.
                 content.insert("text".into(), Value::String(text));
                 if !images.is_empty() {
-                    let pictures = images.iter().map(|image| {
-                        serde_json::json!({
-                            "media_type": image.media_type,
-                            "bytes": image.file_bytes(),
-                        })
-                    });
-                    content.insert("images".into(), Value::Array(pictures.collect()));
+                    content.insert("images".into(), picture_summaries(&images));
                 }
             }
             ("user_message".into(), content)
@@ -106,6 +119,11 @@ pub fn observation(event: Event, include_content: bool) -> Result<Observation> {
                 Some(Value::String(name)) => name,
                 _ => anyhow::bail!("event name must be a string"),
             };
+            if let (Some(pictures), Some(Value::Object(result))) =
+                (tool_pictures, content.get_mut("result"))
+            {
+                result.insert("images".into(), pictures);
+            }
             (
                 event_name,
                 if include_content { content } else { Map::new() },

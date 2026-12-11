@@ -158,7 +158,11 @@ impl EditBatch {
                     })
                     .collect::<Vec<_>>()
                     .join("\n");
-                ActionResult::Completed { content, source }
+                ActionResult::Completed {
+                    content,
+                    source,
+                    images: Vec::new(),
+                }
             }
             Err(error) if published.is_empty() => ActionResult::Rejected(format!("{error:#}")),
             Err(error) => ActionResult::Uncertain(format!(

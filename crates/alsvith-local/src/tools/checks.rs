@@ -333,6 +333,7 @@ impl Action for Attended {
         let ActionResult::Completed {
             mut content,
             source,
+            images,
         } = result
         else {
             return result;
@@ -354,6 +355,10 @@ impl Action for Attended {
             };
             content.push_str(note.trim_end());
         }
-        ActionResult::Completed { content, source }
+        ActionResult::Completed {
+            content,
+            source,
+            images,
+        }
     }
 }

@@ -156,6 +156,7 @@ fn chatgpt_uses_the_hosted_tool_namespace_and_no_output_cap_field() -> Result<()
                 status: Status::Completed,
                 content: "fixture text".into(),
                 source: Some("fixture.md".into()),
+                images: Vec::new(),
             },
         },
     ];
@@ -493,6 +494,7 @@ fn anthropic_requests_mark_the_stable_prefix_and_the_newest_block_for_caching() 
                 status: Status::Completed,
                 content: "Buy oat milk.".into(),
                 source: None,
+                images: Vec::new(),
             },
         },
     ];
@@ -653,4 +655,164 @@ fn pictures_use_each_protocol_content_shape_and_stay_out_when_the_model_lacks_th
     );
     assert!(!declined.to_string().contains("iVBOR"));
     Ok(())
+}
+
+#[test]
+fn tool_pictures_reach_each_protocol_after_the_whole_group_of_results() -> Result<()> {
+    use alsvith_core::{Call, Completion, Image, ReasoningEffort};
+
+    let image = Image {
+        media_type: "image/png".into(),
+        data: "iVBORw0KGgo=".into(),
+    };
+    let call = |id: &str| Call {
+        id: id.into(),
+        name: "files_read".into(),
+        arguments: json!({"path": format!("{id}.png")}),
+        continuation: None,
+    };
+    let result = |id: &str, images: Vec<Image>| Message::Tool {
+        result: ToolResult {
+            call_id: id.into(),
+            name: "files_read".into(),
+            status: Status::Completed,
+            content: format!("Picture {id}.png"),
+            source: Some(format!("{id}.png")),
+            images,
+        },
+    };
+    let history = [
+        Message::user("Compare the screenshots."),
+        Message::Assistant {
+            response: Completion {
+                calls: vec![call("before"), call("after")],
+                ..Completion::default()
+            },
+        },
+        result("before", vec![image.clone()]),
+        result("after", vec![image.clone(), image.clone()]),
+    ];
+    let body = |kind, images: Option<bool>| {
+        let provider = ProviderConfig {
+            images,
+            tool_mode: Some("compatible".into()),
+            ..ProviderConfig::new(kind, "fixture-model")
+        };
+        request(
+            &provider,
+            Inference {
+                instructions: "synthetic",
+                history: &history,
+                tools: &[],
+                max_output_tokens: 256,
+                effort: ReasoningEffort::default(),
+                output_schema: None,
+            },
+        )
+        .map(|(_, body)| body)
+    };
+    let url = json!({"type":"image_url", "image_url":{"url":"data:image/png;base64,iVBORw0KGgo="}});
+
+    // Both tool messages answer the calls before the pictures arrive in a user message.
+    let chat = body(ProviderKind::OpenaiCompatible, None)?;
+    let messages = chat["messages"].as_array().unwrap();
+    let roles: Vec<_> = messages
+        .iter()
+        .map(|message| message["role"].clone())
+        .collect();
+    assert_eq!(
+        roles,
+        ["system", "user", "assistant", "tool", "tool", "user"].map(|role| json!(role))
+    );
+    assert_eq!(
+        messages[5]["content"],
+        json!([
+            {"type":"text", "text":"The files_read call before returned this picture:"},
+            url,
+            {"type":"text", "text":"The files_read call after returned these 2 pictures:"},
+            url,
+            url,
+        ])
+    );
+
+    let responses = body(ProviderKind::OpenaiResponses, None)?;
+    let output = &responses["input"][3]["output"];
+    assert_eq!(output[0]["type"], "input_text");
+    assert!(
+        output[0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Picture before.png")
+    );
+    assert_eq!(
+        output[1],
+        json!({"type":"input_image", "image_url":"data:image/png;base64,iVBORw0KGgo="})
+    );
+
+    let anthropic = body(ProviderKind::Anthropic, None)?;
+    let results = &anthropic["messages"][2]["content"];
+    assert_eq!(results[0]["type"], "tool_result");
+    assert_eq!(results[0]["content"][0]["type"], "text");
+    assert_eq!(
+        results[1]["content"][2],
+        json!({"type":"image", "source":{
+            "type":"base64", "media_type":"image/png", "data":"iVBORw0KGgo=",
+        }})
+    );
+
+    let gemini = body(ProviderKind::Gemini, None)?;
+    let response = &gemini["contents"][2]["parts"][0]["functionResponse"];
+    assert_eq!(response["response"]["output"], "Picture before.png");
+    assert_eq!(
+        response["parts"],
+        json!([{"inlineData":{"mimeType":"image/png", "data":"iVBORw0KGgo="}}])
+    );
+
+    // A model without pictures reads a note in each result instead.
+    let declined = body(ProviderKind::OpenaiCompatible, Some(false))?;
+    let messages = declined["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 5);
+    assert!(!declined.to_string().contains("iVBOR"));
+    assert!(
+        messages[4]["content"]
+            .as_str()
+            .unwrap()
+            .contains("2 pictures were left out of this request")
+    );
+    Ok(())
+}
+
+#[test]
+fn only_the_newest_tool_pictures_reach_a_request() {
+    use alsvith_core::Image;
+
+    let image = |data: &str| Image {
+        media_type: "image/png".into(),
+        data: data.into(),
+    };
+    let result = |id: &str, count: usize| Message::Tool {
+        result: ToolResult {
+            call_id: id.into(),
+            name: "files_read".into(),
+            status: Status::Completed,
+            content: id.into(),
+            source: None,
+            images: (0..count).map(|n| image(&format!("{id}{n}AA="))).collect(),
+        },
+    };
+    let fits = [result("a", 4), result("b", 4)];
+    assert!(retire_tool_pictures(&fits).is_none());
+
+    let history = [result("a", 4), result("b", 4), result("c", 2)];
+    let retired = retire_tool_pictures(&history).unwrap();
+    let Message::Tool { result: first } = &retired[0] else {
+        panic!("expected a tool result");
+    };
+    assert_eq!(first.images, [image("a2AA="), image("a3AA=")]);
+    assert_eq!(
+        first.content,
+        "a\n\n[2 pictures from this result are no longer sent to the model. Call the tool again to see them.]"
+    );
+    assert_eq!(json!(retired[1..]), json!(history[1..]));
+    assert_eq!(retired.iter().map(|m| m.images().len()).sum::<usize>(), 8);
 }

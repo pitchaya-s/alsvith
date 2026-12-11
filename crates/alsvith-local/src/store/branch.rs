@@ -300,6 +300,7 @@ mod tests {
                 status,
                 content: "recorded output".into(),
                 source: None,
+                images: Vec::new(),
             },
         }
     }

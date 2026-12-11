@@ -193,3 +193,71 @@ fn a_picture_from_any_folder_goes_with_a_turn_without_a_workspace() {
         format!("data:image/png;base64,{}", STANDARD.encode(PNG))
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_picture_the_model_reads_reaches_its_next_request_and_stays_out_of_exports() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    let (fixture, server) = picture_fixture(
+        vec![
+            chat_call("files_read", json!({"path": "chart.png"}), true),
+            chat_text("The chart is a single pixel."),
+        ],
+        "",
+    );
+    let workspace = fixture.workspace();
+    let output = fixture
+        .app()
+        .arg("--workspace")
+        .arg(&workspace)
+        .args(["run", "--json", "Look at chart.png."])
+        .output()
+        .unwrap();
+    let stdout = successful(output);
+    let id = events(stdout.as_bytes())[0]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let encoded = STANDARD.encode(PNG);
+    let exported = successful(
+        fixture
+            .app()
+            .args(["sessions", "export", &id, "--include-content"])
+            .output()
+            .unwrap(),
+    );
+    assert!(!exported.contains(&encoded), "{exported}");
+    let finished = events(exported.as_bytes())
+        .into_iter()
+        .find(|event| event["event"] == "tool_finished")
+        .unwrap();
+    assert_eq!(
+        finished["result"]["images"],
+        json!([{"media_type":"image/png", "bytes": PNG.len()}])
+    );
+
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    let messages = requests[1].body["messages"].as_array().unwrap();
+    let tool = &messages[messages.len() - 2];
+    assert_eq!(tool["role"], "tool");
+    let output = tool["content"].as_str().unwrap();
+    assert!(
+        output.contains(&format!(
+            "chart.png is a picture (image/png, {} bytes), attached to this result.",
+            PNG.len()
+        )),
+        "{output}"
+    );
+    let picture = messages.last().unwrap();
+    assert_eq!(picture["role"], "user");
+    assert_eq!(
+        picture["content"][0]["text"],
+        "The files_read call call_demo returned this picture:"
+    );
+    assert_eq!(
+        picture["content"][1]["image_url"]["url"],
+        format!("data:image/png;base64,{encoded}")
+    );
+}

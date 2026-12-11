@@ -120,15 +120,29 @@ fn history(history: &[Message]) -> Result<Vec<Value>> {
                     add_block(&mut input, "assistant", "content", content::tool_use(call));
                 }
             }
-            Message::Tool { result } => add_block(
-                &mut input,
-                "user",
-                "content",
-                json!({
-                    "type":"tool_result", "tool_use_id":result.call_id, "content":result_text(result),
-                    "is_error":result.status != alsvith_core::Status::Completed,
-                }),
-            ),
+            Message::Tool { result } => {
+                let text = result_text(result);
+                let content = if result.images.is_empty() {
+                    json!(text)
+                } else {
+                    let mut blocks = vec![json!({"type":"text", "text":text})];
+                    blocks.extend(result.images.iter().map(|image| {
+                        json!({"type":"image", "source":{
+                            "type":"base64", "media_type":image.media_type, "data":image.data,
+                        }})
+                    }));
+                    json!(blocks)
+                };
+                add_block(
+                    &mut input,
+                    "user",
+                    "content",
+                    json!({
+                        "type":"tool_result", "tool_use_id":result.call_id, "content":content,
+                        "is_error":result.status != alsvith_core::Status::Completed,
+                    }),
+                );
+            }
         }
     }
     Ok(input)

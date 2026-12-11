@@ -1,6 +1,6 @@
 use std::{fmt::Write as _, sync::Arc, time::Duration};
 
-use alsvith_core::{Action, ActionContext, ActionResult, Effect, Plan};
+use alsvith_core::{Action, ActionContext, ActionResult, Effect, Image, Plan};
 use anyhow::{Context, Result, bail, ensure};
 use async_trait::async_trait;
 use jsonschema::Validator;
@@ -86,16 +86,17 @@ impl RemoteAction {
             self.connection.is_current(),
             self.descriptor.output_validator.as_ref(),
         ) {
-            Ok((content, true)) => {
-                ActionResult::Rejected(format!("MCP tool reported an error. {content}"))
+            Ok(output) if output.is_error => {
+                ActionResult::Rejected(format!("MCP tool reported an error. {}", output.content))
             }
-            Ok((content, false)) => ActionResult::Completed {
-                content,
+            Ok(output) => ActionResult::Completed {
+                content: output.content,
                 source: format!(
                     "MCP {} at {}",
                     self.descriptor.remote_name,
                     self.connection.destination()
                 ),
+                images: output.images,
             },
             Err(error) => uncertain(error),
         }
@@ -140,11 +141,13 @@ fn uncertain(detail: impl std::fmt::Display) -> ActionResult {
     ActionResult::Uncertain(format!("{detail}. The remote outcome is unknown."))
 }
 
-fn tool_output(
-    result: &Value,
-    current: bool,
-    validator: Option<&Validator>,
-) -> Result<(String, bool)> {
+struct ToolOutput {
+    content: String,
+    is_error: bool,
+    images: Vec<Image>,
+}
+
+fn tool_output(result: &Value, current: bool, validator: Option<&Validator>) -> Result<ToolOutput> {
     require_complete(result, current)?;
     let is_error = match result.get("isError") {
         Some(value) => value.as_bool().context("invalid MCP tool error flag")?,
@@ -163,27 +166,37 @@ fn tool_output(
         .and_then(Value::as_array)
         .context("invalid MCP tool result content")?;
     let mut text = Vec::new();
+    let mut images = Vec::new();
     let mut omitted = 0;
     for block in content {
-        match block.get("type").and_then(Value::as_str) {
-            Some("text") => text.push(
-                block
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .context("invalid MCP text content")?,
-            ),
-            Some("image" | "audio" | "resource" | "resource_link") => omitted += 1,
+        let field = |name| block.get(name).and_then(Value::as_str);
+        match field("type") {
+            Some("text") => text.push(field("text").context("invalid MCP text content")?),
+            Some("image") => images.push(Image {
+                media_type: field("mimeType")
+                    .context("invalid MCP image content")?
+                    .into(),
+                data: field("data").context("invalid MCP image content")?.into(),
+            }),
+            Some("audio" | "resource" | "resource_link") => omitted += 1,
             _ => bail!("invalid MCP tool result block"),
         }
     }
     let mut output = json!({"text": text});
+    if !images.is_empty() {
+        output["pictures"] = json!(images.len());
+    }
     if omitted != 0 {
         output["omittedNonTextBlocks"] = json!(omitted);
     }
     if let Some(structured) = structured {
         output["structuredContent"] = structured.clone();
     }
-    Ok((output.to_string(), is_error))
+    Ok(ToolOutput {
+        content: output.to_string(),
+        is_error,
+        images,
+    })
 }
 
 fn review_json(params: &Value) -> Result<String> {
@@ -201,4 +214,36 @@ fn review_json(params: &Value) -> Result<String> {
         }
     }
     Ok(preview)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_in_a_tool_result_reach_the_model_and_other_media_are_counted() {
+        let result = json!({"content": [
+            {"type": "text", "text": "Rendered the chart."},
+            {"type": "image", "mimeType": "image/png", "data": "iVBORw0KGgo="},
+            {"type": "audio", "mimeType": "audio/wav", "data": "UklGRg=="},
+            {"type": "resource_link", "uri": "file:///chart.svg", "name": "chart"},
+        ]});
+        let output = tool_output(&result, false, None).unwrap();
+        assert!(!output.is_error);
+        assert_eq!(
+            output.images,
+            [Image {
+                media_type: "image/png".into(),
+                data: "iVBORw0KGgo=".into(),
+            }]
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&output.content).unwrap(),
+            json!({"text": ["Rendered the chart."], "pictures": 1, "omittedNonTextBlocks": 2})
+        );
+
+        let broken = json!({"content": [{"type": "image", "mimeType": "image/png"}]});
+        let error = tool_output(&broken, false, None).err().unwrap();
+        assert_eq!(error.to_string(), "invalid MCP image content");
+    }
 }

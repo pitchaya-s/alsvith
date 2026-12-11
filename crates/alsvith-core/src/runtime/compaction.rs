@@ -351,15 +351,26 @@ fn historical_record(message: &Message) -> Result<String> {
             "calls": calls,
         }))?);
     }
-    if let Message::User { text, images } = message
-        && !images.is_empty()
-    {
-        // A summary is text, so it records that pictures were sent and not their data.
-        return Ok(serde_json::to_string(&serde_json::json!({
-            "role": "user",
-            "text": text,
-            "pictures": images.len(),
-        }))?);
+    // A summary is text, so it records that pictures were sent and not their data.
+    match message {
+        Message::User { text, images } if !images.is_empty() => {
+            return Ok(serde_json::to_string(&serde_json::json!({
+                "role": "user",
+                "text": text,
+                "pictures": images.len(),
+            }))?);
+        }
+        Message::Tool { result } if !result.images.is_empty() => {
+            return Ok(serde_json::to_string(&serde_json::json!({
+                "role": "tool",
+                "result": crate::ToolResult {
+                    images: Vec::new(),
+                    ..result.clone()
+                },
+                "pictures": result.images.len(),
+            }))?);
+        }
+        _ => {}
     }
     Ok(serde_json::to_string(message)?)
 }
@@ -373,4 +384,42 @@ fn push_excerpt(destination: &mut String, text: &str, limit: usize) {
     destination.push_str(&text[..text.floor_char_boundary(edge)]);
     destination.push_str("\n[Earlier content excerpted]\n");
     destination.push_str(&text[text.ceil_char_boundary(text.len() - edge)..]);
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::{Image, Status, ToolResult};
+
+    #[test]
+    fn a_summary_record_counts_pictures_without_their_data() {
+        let image = Image {
+            media_type: "image/png".into(),
+            data: "iVBORw0KGgo=".into(),
+        };
+        let tool = Message::Tool {
+            result: ToolResult {
+                call_id: "call".into(),
+                name: "files_read".into(),
+                status: Status::Completed,
+                content: "chart.png is a picture.".into(),
+                source: Some("chart.png".into()),
+                images: vec![image.clone(), image.clone()],
+            },
+        };
+        let user = Message::User {
+            text: "What changed?".into(),
+            images: vec![image],
+        };
+        for (message, pictures) in [(&tool, 2), (&user, 1)] {
+            let record = historical_record(message).unwrap();
+            assert!(!record.contains("iVBOR"), "{record}");
+            let record: Value = serde_json::from_str(&record).unwrap();
+            assert_eq!(record["pictures"], json!(pictures));
+        }
+        let record: Value = serde_json::from_str(&historical_record(&tool).unwrap()).unwrap();
+        assert_eq!(record["result"]["content"], "chart.png is a picture.");
+    }
 }

@@ -208,6 +208,7 @@ impl Action for LuaAction {
             Ok(Ok(content)) => ActionResult::Completed {
                 content,
                 source: plan.target,
+                images: Vec::new(),
             },
             Ok(Err(error)) => ActionResult::Rejected(format!("{error:#}")),
             Err(error) => ActionResult::Rejected(format!("Lua tool worker stopped · {error}")),

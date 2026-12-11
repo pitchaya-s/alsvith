@@ -159,6 +159,7 @@ impl Action for Edit {
         ActionResult::Completed {
             content: "test completed".into(),
             source: "note.txt".into(),
+            images: Vec::new(),
         }
     }
 }
@@ -706,6 +707,7 @@ fn historical_result(id: &str, name: &str, status: Status) -> Message {
             status,
             content: "previous observation".into(),
             source: None,
+            images: Vec::new(),
         },
     }
 }

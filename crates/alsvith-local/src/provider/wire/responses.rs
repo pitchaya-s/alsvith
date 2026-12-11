@@ -1,4 +1,4 @@
-use alsvith_core::{Call, Completion, Inference, Message, ModelDelta, ModelReply, Usage};
+use alsvith_core::{Call, Completion, Image, Inference, Message, ModelDelta, ModelReply, Usage};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
@@ -46,31 +46,51 @@ fn history(history: &[Message]) -> Vec<Value> {
     let mut input = Vec::new();
     for message in history {
         match message {
-            Message::User { text, images } if images.is_empty() => input.push(json!({"role":"user", "content":text})),
+            Message::User { text, images } if images.is_empty() => {
+                input.push(json!({"role":"user", "content":text}))
+            }
             Message::User { text, images } => {
                 let mut content = vec![json!({"type":"input_text", "text":text})];
-                content.extend(images.iter().map(|image| json!({"type":"input_image", "image_url":image.data_url()})));
+                content.extend(images.iter().map(input_image));
                 input.push(json!({"role":"user", "content":content}));
             }
             Message::Assistant { response } => {
-                if !response.text.is_empty() { input.push(json!({"role":"assistant", "content":response.text})); }
+                if !response.text.is_empty() {
+                    input.push(json!({"role":"assistant", "content":response.text}));
+                }
                 input.extend(response.calls.iter().map(|call| {
                     let mut item = json!({
                         "type":"function_call", "call_id":call.id, "name":call.name,
                         "arguments":call.arguments.to_string(),
                     });
-                    if let Some(namespace) = call.continuation.as_ref().and_then(|data| data["namespace"].as_str()) {
+                    if let Some(namespace) = call
+                        .continuation
+                        .as_ref()
+                        .and_then(|data| data["namespace"].as_str())
+                    {
                         item["namespace"] = json!(namespace);
                     }
                     item
                 }));
             }
-            Message::Tool { result } => input.push(json!({
-                "type":"function_call_output", "call_id":result.call_id, "output": result_text(result),
-            })),
+            Message::Tool { result } => {
+                let mut output = json!(result_text(result));
+                if !result.images.is_empty() {
+                    let mut content = vec![json!({"type":"input_text", "text":output})];
+                    content.extend(result.images.iter().map(input_image));
+                    output = json!(content);
+                }
+                input.push(json!({
+                    "type":"function_call_output", "call_id":result.call_id, "output":output,
+                }));
+            }
         }
     }
     input
+}
+
+fn input_image(image: &Image) -> Value {
+    json!({"type":"input_image", "image_url":image.data_url()})
 }
 
 impl Decoder {

@@ -7,17 +7,22 @@ mod search;
 
 use std::path::{Path, PathBuf};
 
-use alsvith_core::{Action, ActionContext, ActionResult, ApprovalSubject, Call, Effect, Plan};
+use alsvith_core::{
+    Action, ActionContext, ActionResult, ApprovalSubject, Call, Effect, Image,
+    MAX_IMAGE_FILE_BYTES, Plan,
+};
 use anyhow::{Context, Result, bail, ensure};
 use async_trait::async_trait;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     config::ConfigScope,
     lsp::LanguageServers,
+    session::picture_type,
     store::edits::EditRecorder,
-    workspace::{EditBatch, FileChange, Workspace},
+    workspace::{EditBatch, FileChange, MAX_FILE_BYTES, Workspace},
 };
 
 use super::{arguments, catalog::effect};
@@ -243,11 +248,19 @@ impl Action for FileAction {
             Err(_) => ActionResult::Rejected("read worker stopped".into()),
         };
         match (result, review) {
-            (ActionResult::Completed { content, source }, Some((servers, workspace, paths))) => {
+            (
+                ActionResult::Completed {
+                    content,
+                    source,
+                    images,
+                },
+                Some((servers, workspace, paths)),
+            ) => {
                 let report = servers.after_edit(&workspace, &paths).await;
                 ActionResult::Completed {
                     content: content + &report,
                     source,
+                    images,
                 }
             }
             (result, _) => result,
@@ -277,13 +290,17 @@ impl FileAction {
             return ActionResult::Rejected("action cancelled".into());
         }
         let source = self.plan.target;
+        let mut images = Vec::new();
         let result = match self.operation {
-            FileOperation::Read(read) => read_excerpt(&self.workspace, &read).map(|mut excerpt| {
-                if let Some(guides) = &self.guides {
-                    excerpt.push_str(&guides.for_read(&self.workspace, &read.path));
-                }
-                excerpt
-            }),
+            FileOperation::Read(read) => {
+                read_file(&self.workspace, &read).map(|(mut text, image)| {
+                    images.extend(image);
+                    if let Some(guides) = &self.guides {
+                        text.push_str(&guides.for_read(&self.workspace, &read.path));
+                    }
+                    text
+                })
+            }
             FileOperation::List(list, filter) => filter.list(
                 &self.workspace,
                 &list.directory,
@@ -301,7 +318,11 @@ impl FileAction {
             FileOperation::Git => self.workspace.git_head(),
         };
         match result {
-            Ok(content) => ActionResult::Completed { content, source },
+            Ok(content) => ActionResult::Completed {
+                content,
+                source,
+                images,
+            },
             Err(error) => ActionResult::Rejected(error.to_string()),
         }
     }
@@ -315,8 +336,29 @@ fn path_target(path: &Path) -> String {
     }
 }
 
-fn read_excerpt(workspace: &Workspace, request: &Read) -> Result<String> {
-    let file = workspace.read_selected(&request.path)?;
+/// A numbered excerpt of a text file, or the whole picture when the file holds one.
+fn read_file(workspace: &Workspace, request: &Read) -> Result<(String, Option<Image>)> {
+    let data = workspace.read_selected_bytes(&request.path, MAX_IMAGE_FILE_BYTES)?;
+    if let Some(media_type) = picture_type(&data) {
+        let note = format!(
+            "{} is a picture ({media_type}, {} bytes), attached to this result.\n",
+            request.path.display(),
+            data.len()
+        );
+        let image = Image {
+            media_type: media_type.into(),
+            data: STANDARD.encode(&data),
+        };
+        return Ok((note, Some(image)));
+    }
+    ensure!(
+        data.len() <= MAX_FILE_BYTES,
+        "{} has {} bytes; a text file can be read when it has up to {MAX_FILE_BYTES}",
+        request.path.display(),
+        data.len()
+    );
+    let file = String::from_utf8(data)
+        .context("only UTF-8 text files and PNG, JPEG, GIF or WebP pictures can be read")?;
     let start = request.start_line.unwrap_or(1) - 1;
     let end = request.lines.unwrap_or(200);
     let mut content = String::new();
@@ -325,7 +367,7 @@ fn read_excerpt(workspace: &Workspace, request: &Read) -> Result<String> {
             break;
         }
     }
-    Ok(content)
+    Ok((content, None))
 }
 
 fn append(output: &mut String, text: &str) -> bool {

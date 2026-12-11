@@ -68,6 +68,11 @@ fn history(history: &[Message]) -> Vec<Value> {
                 if let Some(id) = call_ids.get(result.call_id.as_str()) {
                     part["functionResponse"]["id"] = json!(id);
                 }
+                if !result.images.is_empty() {
+                    part["functionResponse"]["parts"] = json!(result.images.iter().map(|image| {
+                        json!({"inlineData":{"mimeType":image.media_type, "data":image.data}})
+                    }).collect::<Vec<_>>());
+                }
                 add_block(&mut input, "user", "parts", part);
             }
         }

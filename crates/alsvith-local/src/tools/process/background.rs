@@ -457,6 +457,7 @@ impl Action for StartAction {
                     "Started process {number}. Read its output with process_output and stop it with process_stop.\n{report}"
                 ),
                 source: "background process".into(),
+                images: Vec::new(),
             },
             Err(error) => ActionResult::Uncertain(format!("{error:#}")),
         }
@@ -545,6 +546,7 @@ impl Action for FollowAction {
             Ok(content) => ActionResult::Completed {
                 content,
                 source: "background process".into(),
+                images: Vec::new(),
             },
             Err(error) => ActionResult::Rejected(format!("{error:#}")),
         }

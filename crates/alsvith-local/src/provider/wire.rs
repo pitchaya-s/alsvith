@@ -47,11 +47,14 @@ pub(super) fn request(
     inference: Inference<'_>,
 ) -> Result<(String, Value)> {
     config.validate_effort(inference.effort)?;
-    let without_pictures;
+    let history;
     let mut inference = inference;
     if config.images == Some(false) && inference.history.iter().any(|m| !m.images().is_empty()) {
-        without_pictures = leave_out_pictures(inference.history);
-        inference.history = &without_pictures;
+        history = leave_out_pictures(inference.history);
+        inference.history = &history;
+    } else if let Some(retired) = retire_tool_pictures(inference.history) {
+        history = retired;
+        inference.history = &history;
     }
     let protocol = Protocol::from(config.kind);
     let model = &config.model;
@@ -122,18 +125,69 @@ pub(super) fn request(
     Ok((route, body))
 }
 
+/// The most pictures that tool results bring to one request. Older ones give way to a note, so
+/// that a session of screenshots stays within request size limits.
+const MAX_REQUEST_TOOL_PICTURES: usize = 8;
+
+/// History with only the newest `MAX_REQUEST_TOOL_PICTURES` tool pictures, or `None` when every
+/// one of them fits.
+fn retire_tool_pictures(history: &[Message]) -> Option<Vec<Message>> {
+    let tool_pictures = |message: &Message| match message {
+        Message::Tool { result } => result.images.len(),
+        _ => 0,
+    };
+    let total: usize = history.iter().map(tool_pictures).sum();
+    let mut excess = total
+        .checked_sub(MAX_REQUEST_TOOL_PICTURES)
+        .filter(|&n| n > 0)?;
+    Some(
+        history
+            .iter()
+            .map(|message| match message {
+                Message::Tool { result } if excess > 0 && !result.images.is_empty() => {
+                    let retired = excess.min(result.images.len());
+                    excess -= retired;
+                    let mut result = result.clone();
+                    result.images.drain(..retired);
+                    result.content.push_str(&format!(
+                        "\n\n[{} no longer sent to the model. Call the tool again to see {}.]",
+                        match retired {
+                            1 => "1 picture from this result is".to_owned(),
+                            count => format!("{count} pictures from this result are"),
+                        },
+                        if retired == 1 { "it" } else { "them" },
+                    ));
+                    Message::Tool { result }
+                }
+                message => message.clone(),
+            })
+            .collect(),
+    )
+}
+
 /// Earlier pictures, for a model that does not take them, with a note in their place.
 fn leave_out_pictures(history: &[Message]) -> Vec<Message> {
+    let note = |count: usize| {
+        format!(
+            "\n\n[{} left out of this request because this model does not take pictures.]",
+            match count {
+                1 => "1 picture was".to_owned(),
+                count => format!("{count} pictures were"),
+            }
+        )
+    };
     history
         .iter()
         .map(|message| match message {
-            Message::User { text, images } if !images.is_empty() => Message::user(format!(
-                "{text}\n\n[{} left out of this request because this model does not take pictures.]",
-                match images.len() {
-                    1 => "1 picture was".to_owned(),
-                    count => format!("{count} pictures were"),
-                }
-            )),
+            Message::User { text, images } if !images.is_empty() => {
+                Message::user(format!("{text}{}", note(images.len())))
+            }
+            Message::Tool { result } if !result.images.is_empty() => {
+                let mut result = result.clone();
+                result.content.push_str(&note(result.images.len()));
+                result.images.clear();
+                Message::Tool { result }
+            }
             message => message.clone(),
         })
         .collect()

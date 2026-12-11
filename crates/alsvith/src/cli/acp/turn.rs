@@ -384,14 +384,11 @@ impl Updates {
                 } else {
                     ToolCallStatus::Failed
                 };
-                self.tool(
-                    &mut progress,
-                    id,
-                    &result.name,
-                    None,
-                    status,
-                    vec![text_content(result.content)],
-                )?;
+                let mut content = vec![text_content(result.content)];
+                content.extend(result.images.into_iter().map(|image| {
+                    ContentBlock::Image(ImageContent::new(image.data, image.media_type)).into()
+                }));
+                self.tool(&mut progress, id, &result.name, None, status, content)?;
                 if let Some(list) = todo {
                     let entries = list
                         .items

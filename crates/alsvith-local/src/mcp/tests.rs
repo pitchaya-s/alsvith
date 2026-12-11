@@ -382,7 +382,9 @@ async fn modern_paginated_discovery_and_finite_sse_use_reviewed_payload() {
     assert!(action.plan().preview.contains(" approved "));
     requested.arguments = json!({"text":"changed after review"});
     match action.execute(test_action(CancellationToken::new())).await {
-        ActionResult::Completed { content, source } => {
+        ActionResult::Completed {
+            content, source, ..
+        } => {
             assert!(content.contains("answer"));
             assert!(content.contains("count"));
             assert!(source.contains(config.url.as_deref().unwrap()));
