@@ -403,6 +403,11 @@ return {
         action = "diff.open",
         label = "Show the workspace's uncommitted changes",
       },
+      ["code-review"] = {
+        action = "session.code_review",
+        label = "Review Git changes with the model",
+        takes_argument = true,
+      },
       find = {
         action = "transcript.find",
         label = "Find messages in this conversation",

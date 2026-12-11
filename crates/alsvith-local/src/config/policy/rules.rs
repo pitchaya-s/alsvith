@@ -68,6 +68,16 @@ impl Default for Policy {
 }
 
 impl Policy {
+    pub(crate) fn restrict_to_code_review(&mut self) {
+        self.local_compute = Rule::Deny;
+        self.operator_input = Rule::Deny;
+        self.workspace_edit = Rule::Deny;
+        self.public_fetch = Rule::Deny;
+        self.process = Rule::Deny;
+        self.integration = Rule::Deny;
+        self.mcp.clear();
+    }
+
     pub fn display_name<'a>(&'a self, id: &'a str) -> &'a str {
         self.label.as_deref().unwrap_or(id)
     }

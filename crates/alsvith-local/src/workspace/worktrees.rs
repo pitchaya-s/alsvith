@@ -1,5 +1,3 @@
-mod process;
-
 use std::{
     ffi::OsStr,
     fs::File,
@@ -12,7 +10,7 @@ use sha2::{Digest, Sha256};
 
 use crate::store::{private_directory, private_file};
 
-use process::{checkout_git, git};
+use super::git::{checkout_git, git};
 
 const BRANCH_PREFIX: &str = "alsvith/";
 

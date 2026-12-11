@@ -597,6 +597,7 @@ pub const UI_ACTIONS: &[&str] = &[
     "context.open",
     "context.compact",
     "diff.open",
+    "session.code_review",
     "picture.paste",
     "processes.open",
     "processes.stop",

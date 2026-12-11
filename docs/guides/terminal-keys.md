@@ -31,6 +31,7 @@ Type `/` at the start of a draft to find enabled commands, or `@` before a word 
 | `/clear-attachments` | Remove selected sources from the draft. |
 | `/context` | Inspect model, reasoning, workspace scope, context usage, and sources. |
 | `/diff` | Show the workspace's uncommitted changes, new files included. |
+| `/code-review [working [FOCUS] \| base REVISION [FOCUS] \| commit REVISION [FOCUS]]` | Ask the model to review a Git change set with read-only tools. |
 | `/find [WORDS]` | Find your messages and the model's answers in this conversation that contain each word. |
 | `/picture` | Attach the picture on the clipboard to the next message. |
 | `/processes` | Show the commands the model left running, with their latest output. |

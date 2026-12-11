@@ -47,14 +47,20 @@ impl Engine {
             .as_deref()
             .filter(|policy| !self.toolbox.policy().same_rules(policy));
         let tool_limits = !input.disabled_tools.is_subset(&self.preset.disabled_tools);
-        let mcp_limits = match &input.mcp_servers {
-            Some(admitted) => self.restrict_mcp(admitted)?,
-            None => None,
+        let code_review = input.code_review.is_some();
+        let mcp_limits = match (&input.mcp_servers, code_review) {
+            (Some(admitted), false) => self.restrict_mcp(admitted)?,
+            _ => None,
         };
-        let connect = mcp_limits
-            .as_ref()
-            .or_else(|| self.mcp_discovery_pending().then_some(&self.preset.mcp));
-        if approval_limit.is_none()
+        let connect = if code_review {
+            None
+        } else {
+            mcp_limits
+                .as_ref()
+                .or_else(|| self.mcp_discovery_pending().then_some(&self.preset.mcp))
+        };
+        if !code_review
+            && approval_limit.is_none()
             && !tool_limits
             && connect.is_none()
             && input.tool_admission.is_none()
@@ -69,6 +75,9 @@ impl Engine {
         if let Some(limit) = approval_limit {
             engine.toolbox.restrict_approvals(limit)?;
             engine.retain_permitted_mcp_connections();
+        }
+        if code_review {
+            engine.toolbox.restrict_to_code_review();
         }
         if tool_limits {
             let disabled = input

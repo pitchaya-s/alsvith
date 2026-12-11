@@ -34,6 +34,8 @@ Start a parallel session from a Git checkout with `alsvth --worktree NAME`. Reus
 
 Open `/diff` to read the workspace's uncommitted changes, including files Git does not track yet, with added and removed lines colored. It compares the workspace folder with the last commit, or shows what your own command prints when `ui.diff.command` is set. [Diff options](../configuration/terminal.md#terminal-options)
 
+Use `/code-review` for a read-only model review of staged, unstaged, and untracked files. Use `/code-review base main` to compare committed branch changes or `/code-review commit HEAD` to review one commit. Add a focus after the selector and revision, or enter `/code-review working FOCUS` for working changes. [Code review options](../commands/conversations.md#alsvth-code-review)
+
 Open `/tasks` for running tasks and `/queue` for saved requests. Open `/processes` for the commands the model left running in the background, with their latest output, and stop one with `/stop-process NUMBER`. [Keep a command running](../configuration/execution.md#keep-a-command-running) Open `/review` or press F2 for pending approvals. Read the proposed effect and destination before deciding. Ctrl+Y approves a review and Ctrl+N declines. Open `/questions` to answer a question from a running turn.
 
 Use `/pause` to hold a turn at its next safe boundary and `/continue` to resume it. Use `/plan MESSAGE` to draft a plan and `/plans` to inspect the saved plan or approve execution. [Plans and background work](automation.md)

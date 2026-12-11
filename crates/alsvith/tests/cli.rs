@@ -21,6 +21,9 @@ mod checks;
 #[cfg(unix)]
 #[path = "cli/code.rs"]
 mod code;
+#[cfg(unix)]
+#[path = "cli/code_review.rs"]
+mod code_review;
 #[path = "cli/compaction.rs"]
 mod compaction;
 #[path = "cli/config.rs"]

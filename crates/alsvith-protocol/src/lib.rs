@@ -15,7 +15,7 @@ pub use events::{Observation, Watch};
 pub use grants::{ApprovalGrant, ApprovalOffer, GrantScope, GrantState, RememberApproval};
 pub use plans::{PlanDraft, PlanPhase, PlanSummary};
 pub use questions::{QuestionRecord, QuestionSummary, QuestionTarget};
-pub use requests::{Receipt, Recipient, Status, Submission, TaskTarget};
+pub use requests::{GitReviewTarget, Receipt, Recipient, Status, Submission, TaskTarget};
 pub use reviews::{Effect, Plan, ProposedReview, Review, ReviewTarget};
 
 pub const MAX_COMMAND_BYTES: usize = 2 * 1024 * 1024;

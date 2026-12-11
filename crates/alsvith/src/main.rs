@@ -17,7 +17,7 @@ use alsvith_local::{
         ListScope, LoadedConfig, config_path, data_path, skills::Overrides as SkillOverrides,
     },
     engine::{Engine, Invocation, Options, WorkspaceSelection},
-    session::PlanLink,
+    session::{GitReviewTarget, PlanLink},
     store::Store,
     tools::sandbox_available,
 };
@@ -140,6 +140,8 @@ enum Command {
     Acp,
     /// Submit one turn from a prompt or stdin.
     Run(RunArgs),
+    /// Review Git changes with a read-only model turn.
+    CodeReview(CodeReviewArgs),
     /// Invoke a configured named command.
     Invoke(InvokeArgs),
     /// Summarize earlier context for an existing conversation.
@@ -305,6 +307,43 @@ impl RunArgs {
             },
             self.delivery,
         ))
+    }
+}
+
+#[derive(Args)]
+struct CodeReviewArgs {
+    /// Review committed changes since the merge base with this revision.
+    #[arg(long, value_name = "REVISION", conflicts_with = "commit")]
+    base: Option<String>,
+    /// Review this commit against its first parent.
+    #[arg(long, value_name = "REVISION")]
+    commit: Option<String>,
+    /// Focus the review on this question or area.
+    #[arg(long)]
+    focus: Option<String>,
+    /// Validate the final review against a JSON Schema file.
+    #[arg(long, value_name = "PATH")]
+    output_schema: Option<PathBuf>,
+    #[command(flatten)]
+    delivery: Delivery,
+}
+
+impl CodeReviewArgs {
+    fn invocation(self) -> Result<(Invocation, Delivery)> {
+        let target = if let Some(base) = self.base {
+            GitReviewTarget::Base(base)
+        } else if let Some(commit) = self.commit {
+            GitReviewTarget::Commit(commit)
+        } else {
+            GitReviewTarget::WorkingTree
+        };
+        let mut invocation = Invocation::for_code_review(target, self.focus.as_deref());
+        invocation.output_schema = self
+            .output_schema
+            .as_deref()
+            .map(alsvith_local::output::read_output_schema)
+            .transpose()?;
+        Ok((invocation, self.delivery))
     }
 }
 
@@ -611,6 +650,18 @@ async fn dispatch(cli: Cli) -> Result<u8> {
                 data_dir,
                 &options,
                 cli.ask_key,
+                delivery.resume,
+            )
+            .await?;
+            return one_turn(engine, invocation, delivery).await;
+        }
+        Some(Command::CodeReview(args)) => {
+            let (invocation, delivery) = args.invocation()?;
+            let engine = Engine::load_for_code_review(
+                Arc::new(LoadedConfig::load(config_file)?),
+                Store::open(&data_dir)?,
+                &options,
+                ephemeral_key(cli.ask_key)?,
                 delivery.resume,
             )
             .await?;

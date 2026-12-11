@@ -295,6 +295,13 @@ impl Toolbox {
         tools
     }
 
+    pub(crate) fn restrict_to_code_review(&mut self) {
+        self.policy.restrict_to_code_review();
+        self.language_servers = None;
+        self.checks = Default::default();
+        self.set_remote(Vec::new());
+    }
+
     pub(crate) fn set_remote(&mut self, remote: Vec<RemoteServer>) {
         self.prompt_commands = remote
             .iter()

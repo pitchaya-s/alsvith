@@ -235,7 +235,11 @@ impl ActionArgs {
         ensure!(
             matches!(
                 action,
-                "editor.submit" | "session.plan" | "plan.apply" | "plan.submit_revision"
+                "editor.submit"
+                    | "session.plan"
+                    | "session.code_review"
+                    | "plan.apply"
+                    | "plan.submit_revision"
             ) || self.delivery.is_none(),
             "{action} does not accept delivery"
         );

@@ -520,6 +520,13 @@ return {
         ["label"] = "Clear selected attachments",
         ["takes_argument"] = false,
       },
+      ["code-review"] = {
+        ["action"] = "session.code_review",
+        ["args"] = alsvith.null,
+        ["enabled"] = true,
+        ["label"] = "Review Git changes with the model",
+        ["takes_argument"] = true,
+      },
       ["commands"] = {
         ["action"] = "commands.open",
         ["aliases"] = {

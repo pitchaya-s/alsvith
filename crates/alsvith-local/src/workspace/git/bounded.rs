@@ -12,14 +12,14 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 const OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 const ERROR_BYTES: usize = 16 * 1024;
 
-pub(super) struct GitOutput {
+pub(in crate::workspace) struct GitOutput {
     status: ExitStatus,
     stdout: Vec<u8>,
     stderr: Vec<u8>,
 }
 
 impl GitOutput {
-    pub(super) fn success(self) -> Result<Vec<u8>> {
+    pub(in crate::workspace) fn success(self) -> Result<Vec<u8>> {
         if self.status.success() {
             return Ok(self.stdout);
         }
@@ -27,7 +27,7 @@ impl GitOutput {
         bail!("Git exited with {} · {}", self.status, error.trim());
     }
 
-    pub(super) fn exists(self) -> Result<bool> {
+    pub(in crate::workspace) fn exists(self) -> Result<bool> {
         if self.status.code() == Some(1) {
             Ok(false)
         } else {
@@ -36,11 +36,11 @@ impl GitOutput {
     }
 }
 
-pub(super) async fn checkout_git<S: AsRef<OsStr>>(
+/// Disable configured filter programs before a command reads or populates working files.
+pub(in crate::workspace) async fn checkout_git<S: AsRef<OsStr>>(
     root: &Path,
     args: impl IntoIterator<Item = S>,
 ) -> Result<GitOutput> {
-    // A worktree should start from committed files without running repository filter programs.
     let keys = git(
         root,
         [
@@ -79,11 +79,11 @@ pub(super) async fn checkout_git<S: AsRef<OsStr>>(
     git(root, overrides).await
 }
 
-pub(super) async fn git(
+pub(in crate::workspace) async fn git(
     root: &Path,
     args: impl IntoIterator<Item = impl AsRef<OsStr>>,
 ) -> Result<GitOutput> {
-    let mut child = super::super::git::command(root)
+    let mut child = super::command(root)
         .env("GIT_ALLOW_PROTOCOL", "")
         .env("GIT_NO_LAZY_FETCH", "1")
         .args(["-c", "submodule.recurse=false"])
@@ -103,7 +103,7 @@ pub(super) async fn git(
         )
     })
     .await
-    .context("Git worktree operation timed out")??;
+    .context("Git operation timed out")??;
     Ok(GitOutput {
         status,
         stdout,

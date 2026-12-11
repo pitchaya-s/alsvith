@@ -20,6 +20,7 @@ Open the interface on a saved conversation with these options. They apply when n
 | To do this | Start here |
 | --- | --- |
 | Send a prompt, resume a session, or inspect its files and history | [Conversations and requests](conversations.md) |
+| Ask the model to review Git changes | [Code review](conversations.md#alsvth-code-review) |
 | Use Alsvith from an ACP editor | [Connect an editor](acp.md) |
 | Connect an account, validate Lua, or inspect a setting | [Setup and configuration](configuration.md) |
 | Inspect a tool, its input contract, or a proposed call | [Tool commands](tools.md) |
@@ -57,7 +58,7 @@ Place a global option before or after the subcommand. Use the same configuration
 | `--socket PATH` | Use a running supervisor's private Unix control socket and its configured scope. |
 | `-h`, `--help` | Show the current command's help and accepted arguments. |
 
-The socket supports `doctor`, `run --background`, `queue show`, `queue cancel`, `queue pause`, `queue resume`, `sessions watch`, `review`, `question`, `plans`, and `agents activity`. Keep provider, workspace, and store options on the supervisor invocation when using the socket. [Script the CLI](../guides/scripting.md)
+The socket supports `doctor`, `run --background`, `code-review --background`, `queue show`, `queue cancel`, `queue pause`, `queue resume`, `sessions watch`, `review`, `question`, `plans`, and `agents activity`. Keep provider, workspace, and store options on the supervisor invocation when using the socket. [Script the CLI](../guides/scripting.md)
 
 ## Read results in a script
 

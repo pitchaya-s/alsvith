@@ -111,6 +111,7 @@ impl ControlService {
                             PlanLink::Apply(id)
                         }
                     }),
+                    code_review: submission.code_review.map(|target| *target),
                     scheduling: Scheduling::Background,
                     ..Invocation::default()
                 },

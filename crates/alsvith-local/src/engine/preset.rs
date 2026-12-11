@@ -92,6 +92,22 @@ impl Engine {
         Ok(engine)
     }
 
+    /// Resolve the review's recipient without starting its configured MCP connections.
+    pub async fn load_for_code_review(
+        config: Arc<LoadedConfig>,
+        store: Store,
+        options: &Options,
+        ephemeral: Option<String>,
+        resume: Option<Uuid>,
+    ) -> Result<Self> {
+        match resume {
+            Some(session) => {
+                Self::load_saved(config, store, options, ephemeral, session, true).await
+            }
+            None => Self::build(config, store, options, ephemeral, None).await,
+        }
+    }
+
     /// Resolve a queued request's recipient while using the worker's current settings.
     pub async fn load_for_queued_session(
         config: Arc<LoadedConfig>,

@@ -5,12 +5,12 @@ use std::{
     path::Path,
 };
 
-use alsvith_local::session::PlanLink;
+use alsvith_local::{engine::Invocation, session::PlanLink};
 use alsvith_protocol::{Command, Receipt, Recipient, Reply, Status, Submission, Watch};
 use anyhow::{Result, bail, ensure};
 use uuid::Uuid;
 
-use crate::{Command as CliCommand, safe_text};
+use crate::{Command as CliCommand, Delivery, safe_text};
 
 use super::{queue::QueueCommand, sessions::SessionCommand};
 
@@ -22,35 +22,15 @@ pub(crate) async fn dispatch(path: &Path, command: Option<CliCommand>) -> Result
                 "use run --background to submit to the queue supervisor"
             );
             let (invocation, delivery) = args.invocation()?;
+            submit_background(path, invocation, delivery).await
+        }
+        Some(CliCommand::CodeReview(args)) => {
             ensure!(
-                delivery.picture.is_empty(),
-                "the queue supervisor does not take --picture. Run the turn without --background"
+                args.delivery.background,
+                "use code-review --background to submit to the queue supervisor"
             );
-            let recipient = describe(path).await?;
-            if !delivery.output.json {
-                report_recipient(&recipient)?;
-            }
-            let command = Command::Submit {
-                submission: Submission {
-                    request: delivery.request_id.unwrap_or_else(Uuid::new_v4),
-                    resume: delivery.resume,
-                    recipient,
-                    prompt: invocation.prompt,
-                    attachments: delivery.attach,
-                    output_schema: invocation.output_schema,
-                    steer_run: invocation.steer_run,
-                    planning: invocation.planning.is_some(),
-                    source_plan: invocation.plan.map(PlanLink::draft),
-                },
-            };
-            let receipt = request_receipt(path, command).await?;
-            report_receipt(&receipt, delivery.output.json)?;
-            Ok(match receipt.status {
-                Status::Queued | Status::Running | Status::Completed => 0,
-                Status::Blocked => 3,
-                Status::Cancelled => 130,
-                Status::Failed | Status::NeedsReconciliation | Status::Interrupted => 4,
-            })
+            let (invocation, delivery) = args.invocation()?;
+            submit_background(path, invocation, delivery).await
         }
         Some(CliCommand::Doctor) => {
             report_recipient(&describe(path).await?)?;
@@ -157,9 +137,42 @@ pub(crate) async fn dispatch(path: &Path, command: Option<CliCommand>) -> Result
             Ok(0)
         }
         _ => bail!(
-            "the control socket supports doctor, run --background, queue controls, agents activity, review, question, plans and sessions watch"
+            "the control socket supports doctor, run and code-review with --background, queue controls, agents activity, review, question, plans and sessions watch"
         ),
     }
+}
+
+async fn submit_background(path: &Path, invocation: Invocation, delivery: Delivery) -> Result<u8> {
+    ensure!(
+        delivery.picture.is_empty(),
+        "the queue supervisor does not take --picture. Run the turn without --background"
+    );
+    let recipient = describe(path).await?;
+    if !delivery.output.json {
+        report_recipient(&recipient)?;
+    }
+    let command = Command::Submit {
+        submission: Submission {
+            request: delivery.request_id.unwrap_or_else(Uuid::new_v4),
+            resume: delivery.resume,
+            recipient,
+            prompt: invocation.prompt,
+            attachments: delivery.attach,
+            output_schema: invocation.output_schema,
+            steer_run: invocation.steer_run,
+            planning: invocation.planning.is_some(),
+            source_plan: invocation.plan.map(PlanLink::draft),
+            code_review: invocation.code_review.map(Box::new),
+        },
+    };
+    let receipt = request_receipt(path, command).await?;
+    report_receipt(&receipt, delivery.output.json)?;
+    Ok(match receipt.status {
+        Status::Queued | Status::Running | Status::Completed => 0,
+        Status::Blocked => 3,
+        Status::Cancelled => 130,
+        Status::Failed | Status::NeedsReconciliation | Status::Interrupted => 4,
+    })
 }
 
 async fn describe(path: &Path) -> Result<Recipient> {

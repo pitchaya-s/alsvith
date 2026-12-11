@@ -12,7 +12,7 @@ use crate::{
     store::{goals::GoalTurn, queue::OwnedQueue},
 };
 
-use super::{Engine, Invocation, RunSignals, TurnStart};
+use super::{Engine, Invocation, RunSignals, TurnStart, review::REVIEW_INSTRUCTIONS};
 
 impl Engine {
     pub(super) async fn execute_queued(
@@ -75,7 +75,7 @@ impl Engine {
         };
         let Invocation {
             mut prompt,
-            extra_instructions,
+            mut extra_instructions,
             workspace_skill_sources,
             subsequent,
             attachments,
@@ -83,6 +83,7 @@ impl Engine {
             output_schema,
             effort,
             planning,
+            code_review,
             ..
         } = turn.input;
         if !workspace_skill_sources.is_empty() {
@@ -106,6 +107,18 @@ impl Engine {
         let memory = self.relevant_memory(&prompt).await?;
         let artifact_inputs = goal.as_ref().is_some_and(|goal| goal.artifact_inputs);
         let mut images = Vec::new();
+        if let Some(target) = &code_review {
+            self.code_review_workspace(self.toolbox.policy())?;
+            if recovered.is_none() {
+                let patch = tokio::select! {
+                    _ = signals.cancel.cancelled() => return Ok(RunOutcome::Cancelled),
+                    patch = self.code_review_context(target, turn_budget) => patch?,
+                };
+                prompt.push_str(&patch);
+            }
+            extra_instructions.push_str("\n\n");
+            extra_instructions.push_str(REVIEW_INSTRUCTIONS);
+        }
         if recovered.is_none() {
             let context = self
                 .toolbox
@@ -134,10 +147,11 @@ impl Engine {
         );
         toolbox.begin_turn();
         toolbox.set_edit_recorder(owner.edit_recorder(self.config.settings.workspace.edit_history));
-        let (budget, delegation) = match self
-            .delegation_policy()
-            .filter(|_| planning.is_none() && self.toolbox.delegation_permission() != Rule::Deny)
-        {
+        let (budget, delegation) = match self.delegation_policy().filter(|_| {
+            code_review.is_none()
+                && planning.is_none()
+                && self.toolbox.delegation_permission() != Rule::Deny
+        }) {
             Some(policy) => {
                 let (budget, child) = policy.reserve(turn_budget)?;
                 (
@@ -177,7 +191,7 @@ impl Engine {
             tool_result_context: self.agent.context.tool_results,
             recovery_key: None,
         };
-        run.recovery_key = Some(self.recovery_key(&run)?);
+        run.recovery_key = Some(self.recovery_key(&run, code_review.is_some())?);
         let output = output.as_ref().map(|schema| schema as &dyn OutputContract);
         let compaction = &self.agent.context.compaction;
         if let Some(checkpoint) = &recovered {

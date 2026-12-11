@@ -2,6 +2,7 @@ pub mod checkpoints;
 mod discovery;
 mod git;
 mod permissions;
+pub(crate) mod review;
 mod worktrees;
 
 pub use discovery::SourceMatches;
@@ -181,6 +182,10 @@ impl Workspace {
             );
         }
         Ok(())
+    }
+
+    pub(crate) fn project_revision(&self) -> Option<Option<&str>> {
+        self.admitted_project.as_ref().map(Option::as_deref)
     }
 
     fn project_config(&self) -> Result<Option<Version>> {

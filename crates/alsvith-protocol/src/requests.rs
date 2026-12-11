@@ -31,6 +31,16 @@ pub struct Submission {
     /// An existing draft to revise in planning mode or apply in execution mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_plan: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_review: Option<Box<GitReviewTarget>>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitReviewTarget {
+    WorkingTree,
+    Base(String),
+    Commit(String),
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

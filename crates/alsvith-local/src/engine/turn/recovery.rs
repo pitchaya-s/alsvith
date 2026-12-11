@@ -46,7 +46,7 @@ impl Engine {
         queue.settle(request, &outcome).await
     }
 
-    pub(super) fn recovery_key(&self, run: &Run<'_>) -> Result<String> {
+    pub(super) fn recovery_key(&self, run: &Run<'_>, code_review: bool) -> Result<String> {
         let mut tools = run.tools.specifications();
         tools.sort_unstable_by(|left, right| left.name.cmp(&right.name));
         for tool in &mut tools {
@@ -84,6 +84,9 @@ impl Engine {
         let workspace_paths = &self.toolbox.policy().workspace_paths;
         if !workspace_paths.is_empty() {
             serde_json::to_writer(&mut digest, &("workspace path rules", workspace_paths))?;
+        }
+        if code_review && let Some(workspace) = self.toolbox.workspace() {
+            serde_json::to_writer(&mut digest, &("Git review", workspace.project_revision()))?;
         }
         let tool_rules = &self.toolbox.policy().tool_rules;
         if !tool_rules.is_empty() {

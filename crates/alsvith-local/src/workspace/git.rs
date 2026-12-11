@@ -1,6 +1,10 @@
+mod bounded;
+
 use std::{path::Path, process::Stdio};
 
 use tokio::process::Command;
+
+pub(super) use bounded::{GitOutput, checkout_git, git};
 
 pub(super) fn command(root: &Path) -> Command {
     let mut git = Command::new("git");

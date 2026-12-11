@@ -174,6 +174,9 @@ impl Controller {
             "session.steer" => self.steer_run(argument),
             "session.plan" if argument.trim().is_empty() => self.open_plans("", args),
             "session.plan" => self.plan_turn(argument, args.delivery.unwrap_or_default()),
+            "session.code_review" => {
+                self.code_review_turn(argument, args.delivery.unwrap_or_default())
+            }
             "session.pause" => self.pause_request(true),
             "session.continue" => self.pause_request(false),
             "memory.open" => self.memory_notes(),

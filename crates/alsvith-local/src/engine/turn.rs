@@ -1,6 +1,7 @@
 mod authority;
 mod execute;
 mod recovery;
+mod review;
 mod sources;
 
 use std::{future::Future, sync::Arc};
@@ -124,7 +125,12 @@ impl Engine {
         if let Some(saved) = &saved {
             policy = policy.restricted_by(&self.policy_for_session(saved)?);
         }
-        let servers = if input.planning.is_some() {
+        let code_review = input.code_review.is_some();
+        if code_review {
+            self.code_review_workspace(&policy)?;
+            policy.restrict_to_code_review();
+        }
+        let servers = if input.planning.is_some() || code_review {
             Default::default()
         } else {
             self.admitted_mcp(&policy, saved.as_ref())?
@@ -161,11 +167,14 @@ impl Engine {
                 .prompt
                 .clone_from(&self.config.settings.execution.planning.apply_prompt);
         }
-        input.tool_admission = Some(Box::new(self.admit_tools(
-            &policy,
-            &servers,
-            input.planning,
-        )?));
+        let admission = if code_review {
+            let mut toolbox = self.toolbox.clone();
+            toolbox.restrict_to_code_review();
+            toolbox.declared_tool_admission(&policy, None)
+        } else {
+            self.admit_tools(&policy, &servers, input.planning)?
+        };
+        input.tool_admission = Some(Box::new(admission));
         input.mcp_servers = Some(servers);
         input.approval_policy = Some(Box::new(policy));
         let effort = *input.effort.get_or_insert(self.effort);

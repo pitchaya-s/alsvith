@@ -186,6 +186,20 @@ Use `--request-only` with `--remember` to constrain a grant to the originating r
 
 All three accept `--json`. Draft with `run --plan`, revise with `run --revise-plan`, and approve execution with `run --apply-plan`. [Plan options](#plan-steer-or-require-structured-output)
 
+## `alsvth code-review`
+
+Ask the model for prioritized findings with file and line references. Select a shared Git workspace with automatic reads allowed. A review has read-only workspace tools and uses the path limits of the selected session. Use `--share-workspace` when a remote provider needs permission to receive eligible workspace content.
+
+```sh
+alsvth code-review
+alsvth code-review --base main --focus 'Check behavior at the retry boundary.'
+alsvth code-review --commit HEAD
+```
+
+The default includes staged changes, unstaged changes, and untracked files that Git allows. `--base` compares committed `HEAD` with its merge base with the selected revision. `--commit` compares the selected commit with its first parent and includes the initial files for a root commit. When the workspace is a subdirectory, the review includes changes under that folder. The review reports partial coverage when path rules or size limits withhold entries or reduce them to summaries.
+
+Use `--json` for events or `--output-schema PATH` for a final response validated against your schema. Use `--enqueue` to save a review for later, or `--background` to run it on a queue supervisor. The patch is collected when the review starts. Recovery uses the recorded patch once inference has started. [Queue commands](#alsvth-queue)
+
 ## `alsvth agents`
 
 | Command | Use |

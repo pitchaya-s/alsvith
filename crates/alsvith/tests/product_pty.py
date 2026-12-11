@@ -38,7 +38,7 @@ from terminal.launch import launch_journeys
 from terminal.layouts import responsive_layouts, welcome_layout
 from terminal.mcp_prompts import mcp_prompt_journeys
 from terminal.status_line import status_line_journeys
-from terminal.changes import change_journeys
+from terminal.changes import change_journeys, code_review_recovery
 from terminal.processes import process_journeys
 from terminal.find import find_journeys
 from terminal.mcp import managed_connections, profile_connections
@@ -244,6 +244,7 @@ def main():
             mcp_prompt_journeys(Path(temporary), server.server_port)
             status_line_journeys(Path(temporary), server.server_port)
             change_journeys(Path(temporary), server.server_port)
+            code_review_recovery(Path(temporary))
             process_journeys(Path(temporary), server.server_port)
             find_journeys(Path(temporary), server.server_port)
             managed_connections(Path(temporary), server.server_port)
