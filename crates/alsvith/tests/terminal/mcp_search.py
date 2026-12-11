@@ -35,6 +35,9 @@ def deferred_mcp_tools(root):
 
     class Directory(Fixture):
         requests = []
+        mcp_methods = []
+        mcp_requests = []
+        approved_calls = []
         calls = []
         before_search = []
         after_search = []
