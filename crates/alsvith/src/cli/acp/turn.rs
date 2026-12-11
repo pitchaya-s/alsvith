@@ -8,15 +8,17 @@ use agent_client_protocol::{
     Result as AcpResult,
     schema::{
         ContentBlock, ContentChunk, ImageContent, PermissionOption, PermissionOptionKind,
-        PromptResponse, RequestPermissionOutcome, RequestPermissionRequest, SessionId,
-        SessionNotification, SessionUpdate, StopReason, ToolCall, ToolCallContent, ToolCallId,
-        ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
+        Plan as EditorPlan, PlanEntry, PlanEntryPriority, PlanEntryStatus, PromptResponse,
+        RequestPermissionOutcome, RequestPermissionRequest, SessionId, SessionNotification,
+        SessionUpdate, StopReason, ToolCall, ToolCallContent, ToolCallId, ToolCallStatus,
+        ToolCallUpdate, ToolCallUpdateFields, ToolKind,
     },
 };
 use alsvith_core::{Decision, Effect, Event, EventBody, Plan, Review, Reviewer, Status};
 use alsvith_local::{
-    engine::{Engine, Invocation, RunSignals},
+    engine::{Engine, Invocation, PreparedCommand, RunSignals},
     session::{Picture, RequestStatus, user_prompt},
+    tools::{TodoList, TodoStatus},
 };
 use anyhow::{Result, bail, ensure};
 use async_trait::async_trait;
@@ -26,19 +28,35 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 use uuid::Uuid;
 
-use super::{Connection, operation};
+use super::{Connection, commands, invalid, operation};
 use crate::{review_text, safe_text};
 
 const ALLOW: &str = "allow-once";
 const DENY: &str = "reject-once";
 
-pub(super) fn invocation(prompt: Vec<ContentBlock>, workspace: Option<&str>) -> Result<Invocation> {
+fn invocation(prompt: Vec<ContentBlock>, engine: &Engine) -> Result<PreparedCommand> {
     let mut invocation = Invocation::default();
+    let mut saw_text = false;
+    let mut command: Option<(String, String)> = None;
     for block in prompt {
         match block {
-            ContentBlock::Text(content) => append(&mut invocation.prompt, &content.text),
+            ContentBlock::Text(content) => {
+                // Resource names are context. Only the first explicit text can invoke a command.
+                if !saw_text && !content.text.trim().is_empty() {
+                    saw_text = true;
+                    if let Some((name, argument)) = commands::split(engine, &content.text) {
+                        command = Some((name.to_owned(), argument.to_owned()));
+                        continue;
+                    }
+                }
+                if let Some((_, arguments)) = &mut command {
+                    append(arguments, &content.text);
+                } else {
+                    append(&mut invocation.prompt, &content.text);
+                }
+            }
             ContentBlock::ResourceLink(link) => {
-                if let Some(workspace) = workspace
+                if let Some(workspace) = engine.workspace.as_deref()
                     && let Ok(url) = Url::parse(&link.uri)
                     && let Ok(path) = url.to_file_path()
                     && let Ok(relative) = path.strip_prefix(Path::new(workspace))
@@ -67,11 +85,25 @@ pub(super) fn invocation(prompt: Vec<ContentBlock>, workspace: Option<&str>) -> 
             _ => bail!("prompt supports text, resource links, and inline images"),
         }
     }
+    if let Some((name, arguments)) = command {
+        let mut prepared = commands::prepare(engine, &name, &arguments)?;
+        // Keep resource captions out of the command arguments, especially Git revisions.
+        if !invocation.prompt.trim().is_empty() {
+            append(&mut prepared.invocation.prompt, invocation.prompt.trim());
+        }
+        prepared
+            .invocation
+            .attachments
+            .extend(invocation.attachments);
+        prepared.invocation.pictures.extend(invocation.pictures);
+        prepared.invocation.validate()?;
+        return Ok(prepared);
+    }
     if invocation.prompt.trim().is_empty() && !invocation.pictures.is_empty() {
         invocation.prompt = "Consider the attached image content.".into();
     }
     invocation.validate()?;
-    Ok(invocation)
+    Ok(invocation.into())
 }
 
 fn append(prompt: &mut String, text: &str) {
@@ -84,7 +116,7 @@ fn append(prompt: &mut String, text: &str) {
 pub(super) async fn prompt(
     engine: &Engine,
     session: Uuid,
-    invocation: Invocation,
+    blocks: Vec<ContentBlock>,
     connection: Connection,
     cancel: CancellationToken,
     reviews: Arc<Semaphore>,
@@ -92,6 +124,15 @@ pub(super) async fn prompt(
     if cancel.is_cancelled() {
         return Ok(PromptResponse::new(StopReason::Cancelled));
     }
+    let scope = engine.clone();
+    let preparing = tokio::task::spawn_blocking(move || invocation(blocks, &scope));
+    let PreparedCommand {
+        invocation,
+        warnings,
+    } = tokio::select! {
+        _ = cancel.cancelled() => return Ok(PromptResponse::new(StopReason::Cancelled)),
+        result = preparing => result.map_err(|error| operation(error.into()))?.map_err(invalid)?,
+    };
     let updates = Arc::new(Updates::new(session, connection));
     let send_updates = updates.clone();
     let emit_cancel = cancel.clone();
@@ -154,7 +195,15 @@ pub(super) async fn prompt(
             )));
         }
     };
-    Ok(PromptResponse::new(reason))
+    let mut response = PromptResponse::new(reason);
+    if !warnings.is_empty() {
+        let warnings: Vec<_> = warnings.iter().map(|warning| safe_text(warning)).collect();
+        response = response.meta(serde_json::Map::from_iter([(
+            "alsvith".into(),
+            serde_json::json!({"warnings": warnings}),
+        )]));
+    }
+    Ok(response)
 }
 
 pub(super) async fn replay(
@@ -292,6 +341,7 @@ impl Updates {
                 )?;
             }
             EventBody::ToolFinished { id, result } => {
+                let todo = TodoList::from_result(&result);
                 let id = id
                     .or_else(|| progress.reviews.remove(&result.call_id))
                     .map_or_else(
@@ -317,6 +367,21 @@ impl Updates {
                     status,
                     vec![text_content(result.content)],
                 )?;
+                if let Some(list) = todo {
+                    let entries = list
+                        .items
+                        .into_iter()
+                        .map(|item| {
+                            let status = match item.status {
+                                TodoStatus::Pending => PlanEntryStatus::Pending,
+                                TodoStatus::InProgress => PlanEntryStatus::InProgress,
+                                TodoStatus::Done => PlanEntryStatus::Completed,
+                            };
+                            PlanEntry::new(item.text, PlanEntryPriority::Medium, status)
+                        })
+                        .collect();
+                    self.send(SessionUpdate::Plan(EditorPlan::new(entries)))?;
+                }
             }
             _ => {}
         }

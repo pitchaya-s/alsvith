@@ -138,6 +138,242 @@ fn update(message: &Value, kind: &str) -> bool {
     message["method"] == "session/update" && message["params"]["update"]["sessionUpdate"] == kind
 }
 
+#[cfg(unix)]
+#[test]
+fn editor_discovers_and_runs_scoped_commands_with_attachments() {
+    use super::worktrees::git;
+
+    let (fixture, provider) = Fixture::new(vec![
+        chat_text("Read the linked context."),
+        chat_text("Configured prompt completed."),
+        chat_call(
+            "files_replace",
+            json!({"path":"fixture.md","old":"Dirty version.","new":"Unexpected rewrite."}),
+            true,
+        ),
+        chat_text("Review findings."),
+        chat_text("A saved implementation plan."),
+    ]);
+    let config = fixture.config("openai_compatible");
+    let settings = fs::read_to_string(&config).unwrap().replace("return settings", r#"
+settings.commands = {
+  inspect = { kind = 'prompt', prompt = 'Inspect the supplied evidence.', description = 'Inspect evidence', aliases = {'evidence'} },
+  disabled = { kind = 'prompt', prompt = 'This command is disabled.', enabled = false },
+}
+return settings
+"#);
+    fs::write(config, settings).unwrap();
+    let workspace = fixture.workspace();
+    let file = workspace.join("fixture.md");
+    fs::write(&file, "Committed version.\n").unwrap();
+    git(&workspace, &["init", "--quiet"]);
+    git(&workspace, &["add", "fixture.md"]);
+    git(
+        &workspace,
+        &[
+            "-c",
+            "user.name=Alsvith",
+            "-c",
+            "user.email=alsvith@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "Commit fixture",
+        ],
+    );
+    fs::write(&file, "Dirty version.\n").unwrap();
+    let supporting = workspace.join("supporting.md");
+    fs::write(&supporting, "Supporting context.\n").unwrap();
+    let link = json!({"type":"resource_link", "name":"/code-review base wrong-ref",
+        "uri":url::Url::from_file_path(&supporting).unwrap().as_str()});
+
+    let mut editor = Editor::start(&fixture);
+    editor.initialize();
+    let session = editor.new_session(2, &workspace);
+    let (announcement, _) = editor.wait_for(|message| update(message, "available_commands_update"));
+    let options = announcement["params"]["update"]["availableCommands"]
+        .as_array()
+        .unwrap();
+    let names: Vec<_> = options
+        .iter()
+        .map(|command| command["name"].as_str().unwrap())
+        .collect();
+    for name in ["inspect", "evidence", "code-review", "plan"] {
+        assert!(names.contains(&name), "{names:?}");
+    }
+    assert!(!names.contains(&"disabled"));
+    assert_eq!(announcement["params"]["sessionId"], session);
+
+    editor.request(
+        3,
+        "session/prompt",
+        json!({"sessionId":session,"prompt":[link.clone()]}),
+    );
+    let (ordinary, _) = editor.response(3);
+    assert_eq!(ordinary["result"]["stopReason"], "end_turn", "{ordinary}");
+
+    editor.request(4, "session/prompt", json!({"sessionId":session,"prompt":[
+        link.clone(), {"type":"text","text":"/evidence"}, {"type":"text","text":"Check the second paragraph."}
+    ]}));
+    let (named, _) = editor.response(4);
+    assert_eq!(named["result"]["stopReason"], "end_turn", "{named}");
+
+    editor.request(5, "session/prompt", json!({"sessionId":session,"prompt":[
+        link, {"type":"text","text":"/code-review commit"}, {"type":"text","text":"HEAD Focus on the committed behavior."}
+    ]}));
+    let (reviewed, review_updates) = editor.response(5);
+    assert_eq!(reviewed["result"]["stopReason"], "end_turn", "{reviewed}");
+    assert!(
+        review_updates
+            .iter()
+            .any(|message| update(message, "tool_call")
+                && message["params"]["update"]["status"] == "failed")
+    );
+    assert!(
+        review_updates
+            .iter()
+            .all(|message| message["method"] != "session/request_permission")
+    );
+    assert_eq!(agent_text(&review_updates), "Review findings.");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "Dirty version.\n");
+
+    editor.request(
+        6,
+        "session/prompt",
+        json!({"sessionId":session,"prompt":[
+            {"type":"text","text":"/plan Validate the changes."}
+        ]}),
+    );
+    let (planned, _) = editor.response(6);
+    assert_eq!(planned["result"]["stopReason"], "end_turn", "{planned}");
+    editor.finish();
+
+    let reply = successful(
+        fixture
+            .app()
+            .args(["plans", "list", &session, "--json"])
+            .output()
+            .unwrap(),
+    );
+    let plans: Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(plans.as_array().unwrap().len(), 1);
+    let requests = provider.join().unwrap();
+    let last_prompt = |index: usize| {
+        requests[index].body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|item| item["role"] == "user")
+            .unwrap()["content"]
+            .as_str()
+            .unwrap()
+    };
+    assert!(last_prompt(0).starts_with("/code-review base wrong-ref ("));
+    assert!(
+        last_prompt(1).starts_with("Inspect the supplied evidence.\n\nCheck the second paragraph.")
+    );
+    assert!(last_prompt(1).contains("Supporting context."));
+    let snapshot = last_prompt(2);
+    assert!(
+        snapshot.contains("Focus on the committed behavior.")
+            && snapshot.contains("+Committed version."),
+        "{snapshot}"
+    );
+    assert!(snapshot.contains("Supporting context.") && !snapshot.contains("Dirty version."));
+    assert_eq!(last_prompt(4), "Validate the changes.");
+    let tools = |index: usize| {
+        requests[index].body["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["function"]["name"].as_str().unwrap())
+            .collect::<Vec<_>>()
+    };
+    for index in [2, 4] {
+        assert!(tools(index).contains(&"files_read"));
+        assert!(!tools(index).contains(&"files_replace"));
+    }
+
+    let mut reopened = Editor::start(&fixture);
+    reopened.initialize();
+    reopened.request(
+        2,
+        "session/load",
+        json!({"sessionId":session,"cwd":workspace,"mcpServers":[]}),
+    );
+    let (loaded, replay) = reopened.response(2);
+    assert!(loaded["result"].is_object(), "{loaded}");
+    assert!(agent_text(&replay).contains("Review findings."));
+    let (commands, _) = reopened.wait_for(|message| update(message, "available_commands_update"));
+    assert_eq!(
+        commands["params"]["update"]["availableCommands"],
+        announcement["params"]["update"]["availableCommands"]
+    );
+    reopened.finish();
+}
+
+#[test]
+fn editor_renders_and_replays_model_todos_as_native_plan_updates() {
+    let (fixture, provider) = Fixture::new(vec![
+        chat_call("todo_update", json!({"items":[{"text":"Check the fixture", "status":"in_progress"}, {"text":"Report findings", "status":"pending"}]}), true),
+        chat_call("todo_update", json!({"items":[{"text":"Check the fixture", "status":"done"}, {"text":"Report findings", "status":"done"}]}), true).replace("call_demo", "todo_finished"),
+        chat_text("The task is complete."),
+    ]);
+    fixture.config("openai_compatible");
+    let workspace = fixture.workspace();
+    let mut editor = Editor::start(&fixture);
+    editor.initialize();
+    let session = editor.new_session(2, &workspace);
+    editor.request(
+        3,
+        "session/prompt",
+        json!({"sessionId":session,"prompt":[{"type":"text","text":"Check the fixture."}]}),
+    );
+    let (finished, updates) = editor.response(3);
+    assert_eq!(finished["result"]["stopReason"], "end_turn", "{finished}");
+    let progress: Vec<_> = updates
+        .iter()
+        .filter(|message| update(message, "plan"))
+        .collect();
+    assert_eq!(progress.len(), 2);
+    assert_eq!(
+        progress[0]["params"]["update"]["entries"][0]["status"],
+        "in_progress"
+    );
+    assert_eq!(
+        progress[0]["params"]["update"]["entries"][1]["status"],
+        "pending"
+    );
+    assert_eq!(
+        progress[1]["params"]["update"]["entries"][0]["status"],
+        "completed"
+    );
+    assert_eq!(
+        progress[1]["params"]["update"]["entries"][1]["content"],
+        "Report findings"
+    );
+    editor.finish();
+
+    let mut reopened = Editor::start(&fixture);
+    reopened.initialize();
+    reopened.request(
+        2,
+        "session/load",
+        json!({"sessionId":session,"cwd":workspace,"mcpServers":[]}),
+    );
+    let (loaded, replay) = reopened.response(2);
+    assert!(loaded["result"].is_object(), "{loaded}");
+    let last = replay
+        .iter()
+        .rfind(|message| update(message, "plan"))
+        .unwrap();
+    assert_eq!(last["params"]["update"], progress[1]["params"]["update"]);
+    assert_eq!(provider.join().unwrap().len(), 3);
+    reopened.finish();
+}
+
 #[test]
 fn editor_streams_a_review_and_resumes_the_saved_transcript() {
     let (fixture, provider) = Fixture::new(vec![

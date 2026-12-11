@@ -1,8 +1,6 @@
 use std::{sync::Arc, time::Instant};
 
-use alsvith_local::session::{
-    GitReviewTarget, RequestStatus, Scheduling, SessionPresetChanged, TurnReceipt,
-};
+use alsvith_local::session::{RequestStatus, Scheduling, SessionPresetChanged, TurnReceipt};
 use alsvith_local::{
     config::hooks::Lifecycle,
     engine::{Invocation, RunSignals},
@@ -80,34 +78,9 @@ impl Controller {
     }
 
     pub(super) fn code_review_turn(&mut self, argument: &str, scheduling: Scheduling) {
-        let argument = argument.trim();
-        let (kind, supplied) = argument
-            .split_once(char::is_whitespace)
-            .unwrap_or((argument, ""));
-        let (target, focus) = match kind {
-            "base" | "commit" => {
-                let revision_and_focus = supplied.trim_start();
-                let (revision, focus) = revision_and_focus
-                    .split_once(char::is_whitespace)
-                    .unwrap_or((revision_and_focus, ""));
-                if revision.is_empty() {
-                    self.set_notice(format!("Use /code-review {kind} REVISION"));
-                    return;
-                }
-                let target = if kind == "base" {
-                    GitReviewTarget::Base(revision.into())
-                } else {
-                    GitReviewTarget::Commit(revision.into())
-                };
-                (target, focus)
-            }
-            "working" => (GitReviewTarget::WorkingTree, supplied),
-            _ => (GitReviewTarget::WorkingTree, argument),
-        };
-        let mut turn = Invocation::for_code_review(target, Some(focus));
-        turn.scheduling = scheduling;
-        match turn.validate() {
-            Ok(()) => {
+        match Invocation::code_review_command(argument) {
+            Ok(mut turn) => {
+                turn.scheduling = scheduling;
                 self.queue_or_start(turn);
             }
             Err(error) => self.set_notice(safe_text(&error.to_string())),

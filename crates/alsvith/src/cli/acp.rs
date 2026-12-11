@@ -1,3 +1,4 @@
+mod commands;
 mod sessions;
 mod turn;
 
@@ -109,7 +110,7 @@ pub(crate) async fn serve(config: PathBuf, data: PathBuf, options: Options) -> R
         .on_receive_request(
             {
                 let state = state.clone();
-                async move |request: NewSessionRequest, responder, _| {
+                async move |request: NewSessionRequest, responder, connection: Connection| {
                     let id = Uuid::new_v4();
                     if let Err(error) = state.reserve(id) {
                         return responder.respond_with_error(error);
@@ -117,10 +118,17 @@ pub(crate) async fn serve(config: PathBuf, data: PathBuf, options: Options) -> R
                     let state = state.clone();
                     state.tasks.clone().spawn(async move {
                         let loaded = state.open(&request.cwd, request.mcp_servers, None).await;
-                        let result = state
-                            .finish_open(id, loaded)
-                            .map(|()| NewSessionResponse::new(id.to_string()));
-                        let _ = responder.respond_with_result(result);
+                        let opened = state.finish_open(id, loaded);
+                        let session = opened.as_ref().ok().cloned();
+                        if responder
+                            .respond_with_result(
+                                opened.map(|_| NewSessionResponse::new(id.to_string())),
+                            )
+                            .is_ok()
+                            && let Some(session) = session
+                        {
+                            let _ = commands::announce(&session.engine, id, &connection);
+                        }
                     });
                     Ok(())
                 }
@@ -140,11 +148,16 @@ pub(crate) async fn serve(config: PathBuf, data: PathBuf, options: Options) -> R
                     };
                     let state = state.clone();
                     state.tasks.clone().spawn(async move {
-                        let loaded = state.load(request, id, connection).await;
-                        let result = state
-                            .finish_open(id, loaded)
-                            .map(|()| LoadSessionResponse::new());
-                        let _ = responder.respond_with_result(result);
+                        let loaded = state.load(request, id, connection.clone()).await;
+                        let opened = state.finish_open(id, loaded);
+                        let session = opened.as_ref().ok().cloned();
+                        if responder
+                            .respond_with_result(opened.map(|_| LoadSessionResponse::new()))
+                            .is_ok()
+                            && let Some(session) = session
+                        {
+                            let _ = commands::announce(&session.engine, id, &connection);
+                        }
                     });
                     Ok(())
                 }
@@ -155,7 +168,7 @@ pub(crate) async fn serve(config: PathBuf, data: PathBuf, options: Options) -> R
             {
                 let state = state.clone();
                 async move |request: PromptRequest, responder, connection: Connection| {
-                    let (id, run, invocation) = match state.prepare_prompt(request) {
+                    let (id, run) = match state.start_prompt(&request.session_id) {
                         Ok(prompt) => prompt,
                         Err(error) => return responder.respond_with_error(error),
                     };
@@ -164,7 +177,7 @@ pub(crate) async fn serve(config: PathBuf, data: PathBuf, options: Options) -> R
                         let result = turn::prompt(
                             &run.session.engine,
                             id,
-                            invocation,
+                            request.prompt,
                             connection,
                             run.cancel.clone(),
                             reviews,
@@ -331,18 +344,16 @@ impl State {
         Ok(engine)
     }
 
-    fn finish_open(&self, id: Uuid, result: AcpResult<Engine>) -> AcpResult<()> {
+    fn finish_open(&self, id: Uuid, result: AcpResult<Engine>) -> AcpResult<Arc<Session>> {
         let mut sessions = self.sessions.lock().unwrap();
         match result {
             Ok(engine) => {
-                sessions.insert(
-                    id,
-                    Some(Arc::new(Session {
-                        engine,
-                        active: Mutex::default(),
-                    })),
-                );
-                Ok(())
+                let session = Arc::new(Session {
+                    engine,
+                    active: Mutex::default(),
+                });
+                sessions.insert(id, Some(session.clone()));
+                Ok(session)
             }
             Err(error) => {
                 sessions.remove(&id);
@@ -369,14 +380,9 @@ impl State {
             .ok_or_else(|| invalid("no open session with this ID"))
     }
 
-    fn prepare_prompt(
-        &self,
-        request: PromptRequest,
-    ) -> AcpResult<(Uuid, ActiveTurn, alsvith_local::engine::Invocation)> {
-        let id = session_id(&request.session_id)?;
+    fn start_prompt(&self, id: &SessionId) -> AcpResult<(Uuid, ActiveTurn)> {
+        let id = session_id(id)?;
         let session = self.session(id)?;
-        let invocation = turn::invocation(request.prompt, session.engine.workspace.as_deref())
-            .map_err(invalid)?;
         let activity = Activity {
             cancel: self.shutdown.child_token(),
             done: CancellationToken::new(),
@@ -394,7 +400,6 @@ impl State {
                 cancel: activity.cancel,
                 done: activity.done,
             },
-            invocation,
         ))
     }
 }

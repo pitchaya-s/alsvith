@@ -250,6 +250,33 @@ impl TurnInput {
         }
     }
 
+    pub fn code_review_command(argument: &str) -> Result<Self> {
+        let argument = argument.trim();
+        let (kind, supplied) = argument
+            .split_once(char::is_whitespace)
+            .unwrap_or((argument, ""));
+        let (target, focus) = match kind {
+            "base" | "commit" => {
+                let supplied = supplied.trim_start();
+                let (revision, focus) = supplied
+                    .split_once(char::is_whitespace)
+                    .unwrap_or((supplied, ""));
+                ensure!(!revision.is_empty(), "Use /code-review {kind} REVISION");
+                let target = if kind == "base" {
+                    GitReviewTarget::Base(revision.into())
+                } else {
+                    GitReviewTarget::Commit(revision.into())
+                };
+                (target, focus)
+            }
+            "working" => (GitReviewTarget::WorkingTree, supplied),
+            _ => (GitReviewTarget::WorkingTree, argument),
+        };
+        let turn = Self::for_code_review(target, Some(focus));
+        turn.validate()?;
+        Ok(turn)
+    }
+
     pub fn validate(&self) -> Result<()> {
         validate_prompt(&self.prompt)?;
         ensure!(

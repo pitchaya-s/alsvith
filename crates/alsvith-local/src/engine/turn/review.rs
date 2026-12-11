@@ -19,6 +19,10 @@ the changed file and line range, and the concrete failing behavior and condition
 When the review is partial, describe the coverage limits. Say clearly if there are no actionable findings.";
 
 impl Engine {
+    pub fn can_review_git(&self) -> bool {
+        self.code_review_workspace(self.toolbox.policy()).is_ok()
+    }
+
     pub(super) fn code_review_workspace(&self, policy: &Policy) -> Result<&Workspace> {
         ensure!(
             self.workspace_shared && policy.workspace_read == Rule::Allow,

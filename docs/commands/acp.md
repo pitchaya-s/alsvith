@@ -20,6 +20,8 @@ Prompts support text, resource links, and inline images on connections that acce
 
 Editors that support session discovery can list active workspace conversations and open them by ID. The list is paginated and can be filtered by working directory. Launch the agent with `--workspace DIRECTORY` to restrict discovery and reopening to that folder. [ACP session list](https://agentclientprotocol.com/protocol/v1/session-list)
 
+Editors with slash-command support can discover and run `/code-review`, `/plan`, and configured prompt, skill, and conversation workflow commands. Use `/code-review base main` or `/code-review commit HEAD` for committed changes. Each command uses the session's workspace and approval rules. The editor also receives the model's to-do list as native progress entries. [ACP slash commands](https://agentclientprotocol.com/protocol/v1/slash-commands) · [Git review options](conversations.md#alsvth-code-review)
+
 Use `--workspace` to limit the process to one workspace. An editor opens that directory when it creates or loads a session. For worktrees, create the checkout with `alsvth worktrees create NAME` and open its reported directory in the editor. [Worktree commands](worktrees.md)
 
 Configure MCP servers in Alsvith's Lua settings. Stdio server declarations from the editor must match a configured server's name, command, and environment assignments. Alsvith uses the configured connection and applies the active profile's tool and MCP policies. [MCP configuration](../configuration/mcp.md)
