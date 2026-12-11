@@ -816,3 +816,79 @@ fn only_the_newest_tool_pictures_reach_a_request() {
     assert_eq!(json!(retired[1..]), json!(history[1..]));
     assert_eq!(retired.iter().map(|m| m.images().len()).sum::<usize>(), 8);
 }
+
+#[test]
+fn gemini_reads_a_note_in_place_of_each_gif_picture() {
+    use alsvith_core::{Call, Completion, Image, ReasoningEffort};
+
+    let picture = |media_type: &str| Image {
+        media_type: media_type.into(),
+        data: "R0lGODlh".into(),
+    };
+    let history = [
+        Message::User {
+            text: "Compare these.".into(),
+            images: vec![picture("image/gif"), picture("image/png")],
+        },
+        Message::Assistant {
+            response: Completion {
+                calls: vec![Call {
+                    id: "read".into(),
+                    name: "files_read".into(),
+                    arguments: json!({"path": "spinner.gif"}),
+                    continuation: None,
+                }],
+                ..Completion::default()
+            },
+        },
+        Message::Tool {
+            result: ToolResult {
+                call_id: "read".into(),
+                name: "files_read".into(),
+                status: Status::Completed,
+                content: "spinner.gif is a picture.".into(),
+                source: None,
+                images: vec![picture("image/gif")],
+            },
+        },
+    ];
+    let body = |kind| {
+        request(
+            &ProviderConfig::new(kind, "fixture-model"),
+            Inference {
+                instructions: "synthetic",
+                history: &history,
+                tools: &[],
+                max_output_tokens: 256,
+                effort: ReasoningEffort::default(),
+                output_schema: None,
+            },
+        )
+        .unwrap()
+        .1
+    };
+    let gemini = body(ProviderKind::Gemini);
+    let prompt = &gemini["contents"][0]["parts"];
+    assert_eq!(prompt[0]["inlineData"]["mimeType"], "image/png");
+    assert_eq!(
+        prompt[1]["text"],
+        "Compare these.\n\n[1 picture was left out of this request because this model does not take image/gif pictures.]"
+    );
+    assert_eq!(prompt.as_array().unwrap().len(), 2);
+    let response = &gemini["contents"][2]["parts"][0]["functionResponse"];
+    assert!(response.get("parts").is_none(), "{response}");
+    assert!(
+        response["response"]["output"]
+            .as_str()
+            .unwrap()
+            .ends_with("because this model does not take image/gif pictures.]")
+    );
+    // Other protocols take GIF pictures as they are.
+    let anthropic = body(ProviderKind::Anthropic);
+    let blocks = anthropic["messages"][0]["content"].as_array().unwrap();
+    assert!(
+        blocks
+            .iter()
+            .any(|block| block["source"]["media_type"] == "image/gif")
+    );
+}

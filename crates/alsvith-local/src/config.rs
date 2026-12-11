@@ -67,7 +67,9 @@ pub use process::{BackgroundSettings, ProcessMode, ProcessSettings};
 pub use profile::{
     AlertKind, Command, Execution, Notifications, PlanningSettings, Profile, UnfocusedAlert,
 };
-pub use providers::{ProviderConfig, ProviderKind, StructuredOutputMode, validate_provider};
+pub use providers::{
+    PictureRefusal, ProviderConfig, ProviderKind, StructuredOutputMode, validate_provider,
+};
 pub use reasoning::ReasoningSummary;
 pub use sampling::Sampling;
 pub use search::{MAX_SEARCH_RESULTS, SearchProvider, WebSearch};

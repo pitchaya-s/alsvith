@@ -18,6 +18,15 @@ pub enum ProviderKind {
     Gemini,
 }
 
+/// Why a connection cannot send a picture.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PictureRefusal {
+    /// The connection says that its model takes no pictures.
+    NoPictures,
+    /// The provider takes pictures, but not of this type.
+    MediaType,
+}
+
 /// How a requested output schema reaches the model.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -175,6 +184,18 @@ impl ProviderConfig {
             );
         }
         Ok(())
+    }
+
+    /// Why a picture of `media_type` cannot go to this connection, if it cannot. Gemini takes
+    /// PNG, JPEG and WebP pictures but not GIF.
+    pub fn picture_refusal(&self, media_type: &str) -> Option<PictureRefusal> {
+        if self.images == Some(false) {
+            Some(PictureRefusal::NoPictures)
+        } else if self.kind == ProviderKind::Gemini && media_type == "image/gif" {
+            Some(PictureRefusal::MediaType)
+        } else {
+            None
+        }
     }
 
     pub fn window(&self) -> usize {

@@ -1,13 +1,13 @@
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 use alsvith_core::{
-    Call, Completion, Inference, MAX_REASONING_SUMMARY_BYTES, Message, ModelContextOverflow,
+    Call, Completion, Image, Inference, MAX_REASONING_SUMMARY_BYTES, Message, ModelContextOverflow,
     ModelDelta, ModelReply, Usage,
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
-use crate::config::{ProviderConfig, ProviderKind, StructuredOutputMode};
+use crate::config::{PictureRefusal, ProviderConfig, ProviderKind, StructuredOutputMode};
 
 mod anthropic;
 mod chat;
@@ -47,15 +47,17 @@ pub(super) fn request(
     inference: Inference<'_>,
 ) -> Result<(String, Value)> {
     config.validate_effort(inference.effort)?;
-    let history;
-    let mut inference = inference;
-    if config.images == Some(false) && inference.history.iter().any(|m| !m.images().is_empty()) {
-        history = leave_out_pictures(inference.history);
-        inference.history = &history;
-    } else if let Some(retired) = retire_tool_pictures(inference.history) {
-        history = retired;
-        inference.history = &history;
+    let mut history = Cow::Borrowed(inference.history);
+    if let Some(kept) = leave_out_pictures(&history, config) {
+        history = Cow::Owned(kept);
     }
+    if let Some(retired) = retire_tool_pictures(&history) {
+        history = Cow::Owned(retired);
+    }
+    let inference = Inference {
+        history: &history,
+        ..inference
+    };
     let protocol = Protocol::from(config.kind);
     let model = &config.model;
     let (route, mut body) = match protocol {
@@ -165,32 +167,55 @@ fn retire_tool_pictures(history: &[Message]) -> Option<Vec<Message>> {
     )
 }
 
-/// Earlier pictures, for a model that does not take them, with a note in their place.
-fn leave_out_pictures(history: &[Message]) -> Vec<Message> {
-    let note = |count: usize| {
-        format!(
-            "\n\n[{} left out of this request because this model does not take pictures.]",
-            match count {
-                1 => "1 picture was".to_owned(),
-                count => format!("{count} pictures were"),
-            }
-        )
-    };
+/// History without the pictures the connection cannot send, with a note in their place, or
+/// `None` when it can send every one.
+fn leave_out_pictures(history: &[Message], config: &ProviderConfig) -> Option<Vec<Message>> {
+    let refusal = |image: &Image| config.picture_refusal(&image.media_type);
     history
         .iter()
-        .map(|message| match message {
-            Message::User { text, images } if !images.is_empty() => {
-                Message::user(format!("{text}{}", note(images.len())))
-            }
-            Message::Tool { result } if !result.images.is_empty() => {
-                let mut result = result.clone();
-                result.content.push_str(&note(result.images.len()));
-                result.images.clear();
-                Message::Tool { result }
-            }
-            message => message.clone(),
+        .flat_map(Message::images)
+        .any(|image| refusal(image).is_some())
+        .then(|| {
+            history
+                .iter()
+                .map(|message| {
+                    let (kept, left_out): (Vec<_>, Vec<_>) = message
+                        .images()
+                        .iter()
+                        .cloned()
+                        .partition(|image| refusal(image).is_none());
+                    let Some(first) = left_out.first() else {
+                        return message.clone();
+                    };
+                    let reason = match refusal(first) {
+                        Some(PictureRefusal::MediaType) => {
+                            format!("this model does not take {} pictures", first.media_type)
+                        }
+                        _ => "this model does not take pictures".to_owned(),
+                    };
+                    let note = format!(
+                        "\n\n[{} left out of this request because {reason}.]",
+                        match left_out.len() {
+                            1 => "1 picture was".to_owned(),
+                            count => format!("{count} pictures were"),
+                        }
+                    );
+                    match message {
+                        Message::User { text, .. } => Message::User {
+                            text: format!("{text}{note}"),
+                            images: kept,
+                        },
+                        Message::Tool { result } => {
+                            let mut result = result.clone();
+                            result.content.push_str(&note);
+                            result.images = kept;
+                            Message::Tool { result }
+                        }
+                        Message::Assistant { .. } => message.clone(),
+                    }
+                })
+                .collect()
         })
-        .collect()
 }
 
 fn add_block(messages: &mut Vec<Value>, role: &str, container: &str, block: Value) {

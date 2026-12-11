@@ -261,3 +261,27 @@ fn a_picture_the_model_reads_reaches_its_next_request_and_stays_out_of_exports()
         format!("data:image/png;base64,{encoded}")
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_gemini_connection_refuses_a_gif_before_any_request() {
+    let (fixture, server) = Fixture::new(vec![]);
+    fixture.config("gemini");
+    let workspace = fixture.workspace();
+    fs::write(workspace.join("spinner.gif"), b"GIF89a\x01\0\x01\0\0\0\0;").unwrap();
+    let output = fixture
+        .app()
+        .arg("--workspace")
+        .arg(&workspace)
+        .args(["run", "--attach", "spinner.gif", "What does it show?"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains(r#"the model "fixture-model" does not take image/gif pictures"#),
+        "{error}"
+    );
+    drop(fixture);
+    assert!(server.join().unwrap().is_empty());
+}

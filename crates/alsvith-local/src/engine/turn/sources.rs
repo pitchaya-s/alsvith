@@ -1,10 +1,11 @@
 use std::{fmt::Write, path::PathBuf};
 
 use alsvith_core::{Image, MAX_IMAGE_FILE_BYTES, Rule};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 
 use crate::{
+    config::PictureRefusal,
     session::{Picture, USER_PICTURE_PREFIX, USER_SOURCE_PREFIX, picture_type},
     store::SessionOwner,
     store::workflows::artifacts::ArtifactAttachment,
@@ -62,11 +63,19 @@ impl Engine {
                 sources.images.len()
             )?;
         }
-        ensure!(
-            sources.images.is_empty() || self.model.accepts_images(),
-            "the model {:?} does not take pictures. Attach text files, or choose a model whose connection allows images",
-            self.model.model_name()
-        );
+        let model = self.model.model_name();
+        for image in &sources.images {
+            match self.model.picture_refusal(&image.media_type) {
+                None => {}
+                Some(PictureRefusal::NoPictures) => bail!(
+                    "the model {model:?} does not take pictures. Attach text files, or choose a model whose connection allows images"
+                ),
+                Some(PictureRefusal::MediaType) => bail!(
+                    "the model {model:?} does not take {} pictures. Attach a PNG, JPEG or WebP picture instead",
+                    image.media_type
+                ),
+            }
+        }
         Ok(sources)
     }
 }
