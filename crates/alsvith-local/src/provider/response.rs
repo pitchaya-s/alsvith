@@ -25,12 +25,12 @@ pub(super) struct Description {
 }
 
 impl Description {
-    pub(super) fn new(response: &Response, credential: Option<&str>) -> Self {
+    pub(super) fn new(response: &Response, secrets: &[&str]) -> Self {
         let headers = response.headers();
         let media_type = headers
             .get(header::CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
-            .and_then(|value| safe_token(value.split(';').next()?.trim(), credential))
+            .and_then(|value| safe_token(value.split(';').next()?.trim(), secrets))
             .filter(|value| {
                 value.split_once('/').is_some_and(|(ty, sub)| {
                     !ty.is_empty() && !sub.is_empty() && !sub.contains('/')
@@ -40,7 +40,7 @@ impl Description {
         let request_id = headers
             .get("x-request-id")
             .and_then(|value| value.to_str().ok())
-            .and_then(|value| safe_token(value, credential))
+            .and_then(|value| safe_token(value, secrets))
             .map(str::to_owned);
         Self {
             status: response.status(),
@@ -146,7 +146,7 @@ pub(super) async fn completed_responses<B: AsRef<[u8]>>(
     mut response: impl Stream<Item = reqwest::Result<B>> + Unpin,
     origin: &Description,
     cancel: &CancellationToken,
-    credential: Option<&str>,
+    secrets: &[&str],
     structured: bool,
 ) -> Result<ModelReply> {
     let result = async {
@@ -175,13 +175,13 @@ pub(super) async fn completed_responses<B: AsRef<[u8]>>(
                 String::from("model endpoint returned a JSON error instead of SSE");
             if let Some(code) = error["code"]
                 .as_str()
-                .and_then(|value| safe_token(value, credential))
+                .and_then(|value| safe_token(value, secrets))
             {
                 diagnostic.push_str(&format!(" · {code}"));
             }
             if let Some(param) = error["param"]
                 .as_str()
-                .and_then(|value| safe_token(value, credential))
+                .and_then(|value| safe_token(value, secrets))
             {
                 diagnostic.push_str(&format!(" · parameter {param}"));
             }
@@ -206,13 +206,13 @@ pub(super) async fn completed_responses<B: AsRef<[u8]>>(
     })
 }
 
-fn safe_token<'a>(value: &'a str, credential: Option<&str>) -> Option<&'a str> {
+fn safe_token<'a>(value: &'a str, secrets: &[&str]) -> Option<&'a str> {
     (!value.is_empty()
         && value.len() <= 120
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"/.+_-".contains(&byte))
-        && credential.is_none_or(|secret| !value.contains(secret)))
+        && !secrets.iter().any(|secret| value.contains(secret)))
     .then_some(value)
 }
 

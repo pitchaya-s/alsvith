@@ -13,7 +13,10 @@ use alsvith_core::{
 use anyhow::{Context, Result, bail, ensure};
 use async_trait::async_trait;
 use futures_util::{StreamExt, stream};
-use reqwest::{Client, RequestBuilder, header};
+use reqwest::{
+    Client, RequestBuilder,
+    header::{self, HeaderMap},
+};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::time::timeout;
@@ -36,6 +39,9 @@ pub struct HttpModel {
     destination: Url,
     label: String,
     credential: Option<String>,
+    /// Headers from the connection's settings, with their secrets read.
+    headers: HeaderMap,
+    header_secrets: Vec<String>,
     account: Option<Connection>,
     client: Client,
     fallbacks: Option<fallback::Fallbacks>,
@@ -57,7 +63,13 @@ impl HttpModel {
         data_dir: &Path,
     ) -> Result<Self> {
         validate_provider(&configuration)?;
-        let destination = endpoint(&configuration)?;
+        let mut destination = endpoint(&configuration)?;
+        if !configuration.query.is_empty() {
+            destination
+                .query_pairs_mut()
+                .extend_pairs(&configuration.query);
+        }
+        let (headers, header_secrets) = configuration.header_settings().resolve()?;
         let account = Connection::open(&configuration, ephemeral.is_some(), data_dir)?;
         let credential = if account.is_some() {
             None
@@ -106,6 +118,8 @@ impl HttpModel {
             destination,
             label,
             credential,
+            headers,
+            header_secrets,
             account,
             client: client.build()?,
             fallbacks: None,
@@ -203,6 +217,10 @@ impl HttpModel {
         if let Some(secret) = self.credential.as_ref() {
             hash.update(secret.as_bytes());
         }
+        for (name, value) in &self.headers {
+            hash.update(format!("{name}\n").as_bytes());
+            hash.update(value.as_bytes());
+        }
         if let Some(account) = self.account.as_ref() {
             hash.update(account.id().as_bytes());
         }
@@ -237,7 +255,10 @@ impl HttpModel {
         Ok(self.authorize(request, credential))
     }
 
-    fn authorize(&self, mut request: RequestBuilder, credential: Option<&str>) -> RequestBuilder {
+    /// Adds the connection's own headers and its credential. Settings validation keeps the
+    /// two from naming the same header.
+    fn authorize(&self, request: RequestBuilder, credential: Option<&str>) -> RequestBuilder {
+        let mut request = request.headers(self.headers.clone());
         if self.configuration.kind == ProviderKind::Anthropic {
             request = request.header("anthropic-version", "2023-06-01");
         }
@@ -383,6 +404,11 @@ impl HttpModel {
             None
         };
         let credential = token.as_deref().or(self.credential.as_deref());
+        let secrets: Vec<&str> = credential
+            .into_iter()
+            .chain(self.header_secrets.iter().map(String::as_str))
+            .collect();
+        let secrets = secrets.as_slice();
         let structured = inference.output_schema.is_some();
         let request = self.request(inference, credential)?;
         let idle = self.configuration.idle_timeout();
@@ -407,7 +433,7 @@ impl HttpModel {
         if !status.is_success() {
             return Err(response::rejected(response, protocol, &cancel).await);
         }
-        let origin = response::Description::new(&response, credential);
+        let origin = response::Description::new(&response, secrets);
         let is_responses = protocol == wire::Protocol::Responses;
         let mut stream = response.bytes_stream();
         let (format, prefetched) = timeout(
@@ -419,9 +445,9 @@ impl HttpModel {
         let mut stream = stream::iter(prefetched.into_iter().map(Ok)).chain(stream);
         if format == response::Format::Json {
             let reply =
-                response::completed_responses(stream, &origin, &cancel, credential, structured)
+                response::completed_responses(stream, &origin, &cancel, secrets, structured)
                     .await?;
-            let reply = clean_reply(reply, credential, structured)?;
+            let reply = clean_reply(reply, secrets, structured)?;
             if !reply.reasoning_summary.is_empty() {
                 emit(ModelDelta::ReasoningSummary(&reply.reasoning_summary));
             }
@@ -432,7 +458,7 @@ impl HttpModel {
         }
         let mut sse = Sse::default();
         let mut decoder = wire::Decoder::new(kind, structured);
-        let mut sink = RedactingSink::new(emit, credential);
+        let mut sink = RedactingSink::new(emit, secrets);
         let mut read = 0;
         let mut framed = false;
         loop {
@@ -495,7 +521,7 @@ impl HttpModel {
                     }
                     let reply = decoder.finish()?;
                     sink.finish();
-                    return clean_reply(reply, credential, structured);
+                    return clean_reply(reply, secrets, structured);
                 }
             }
         }
@@ -510,7 +536,7 @@ impl HttpModel {
             .finish()
             .map_err(|error| anyhow::anyhow!("{error} ({origin})"))?;
         sink.finish();
-        clean_reply(reply, credential, structured)
+        clean_reply(reply, secrets, structured)
     }
 }
 

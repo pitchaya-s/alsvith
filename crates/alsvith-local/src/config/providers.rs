@@ -5,6 +5,7 @@ use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 use super::{ReasoningSummary, Sampling, validate_id};
+use crate::headers::HeaderSettings;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -84,6 +85,15 @@ pub struct ProviderConfig {
     /// Seconds a connection that failed is passed over when the provider names no wait.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_cooldown_seconds: Option<u32>,
+    /// HTTP headers sent with every request to this connection.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers: BTreeMap<String, String>,
+    /// Header names mapped to `env:` or `keyring:` references, for headers that carry secrets.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub header_credentials: BTreeMap<String, String>,
+    /// URL query parameters added to every request, such as an API version.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub query: BTreeMap<String, String>,
 }
 
 /// Matches the longest quiet period that slow local models commonly need to load.
@@ -93,6 +103,8 @@ const MAX_FALLBACKS: usize = 4;
 /// Long enough to outlast a typical per-minute rate limit window.
 const DEFAULT_FALLBACK_COOLDOWN_SECONDS: u32 = 60;
 const MAX_FALLBACK_COOLDOWN_SECONDS: u32 = 86_400;
+const MAX_QUERY_PARAMETERS: usize = 16;
+const MAX_QUERY_VALUE_BYTES: usize = 1024;
 
 impl ProviderConfig {
     /// An entry for `model` with every optional setting unset.
@@ -116,7 +128,53 @@ impl ProviderConfig {
             pricing: BTreeMap::new(),
             fallback: Vec::new(),
             fallback_cooldown_seconds: None,
+            headers: BTreeMap::new(),
+            header_credentials: BTreeMap::new(),
+            query: BTreeMap::new(),
         }
+    }
+
+    pub(crate) fn header_settings(&self) -> HeaderSettings<'_> {
+        HeaderSettings {
+            owner: "connection",
+            literal: &self.headers,
+            secret: &self.header_credentials,
+        }
+    }
+
+    /// The headers that Alsvith sets on requests to this connection.
+    fn own_headers(&self) -> &'static [&'static str] {
+        match self.kind {
+            ProviderKind::Anthropic => &["anthropic-version", "x-api-key"],
+            ProviderKind::Gemini => &["authorization", "x-goog-api-key", "x-goog-user-project"],
+            _ if self.credential.is_some() => &["authorization"],
+            _ => &[],
+        }
+    }
+
+    fn validate_query(&self) -> Result<()> {
+        ensure!(
+            self.query.len() <= MAX_QUERY_PARAMETERS,
+            "query sets at most {MAX_QUERY_PARAMETERS} parameters"
+        );
+        for (name, value) in &self.query {
+            ensure!(
+                (1..=64).contains(&name.len())
+                    && name
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte)),
+                "query parameter names need 1 to 64 letters, digits, '-', '_' or '.'"
+            );
+            ensure!(
+                value.len() <= MAX_QUERY_VALUE_BYTES && !value.chars().any(char::is_control),
+                "query parameter {name} needs a value of up to {MAX_QUERY_VALUE_BYTES} bytes on one line"
+            );
+            ensure!(
+                !(self.kind == ProviderKind::Gemini && name == "alt"),
+                "query parameter alt is set by Alsvith on Gemini connections"
+            );
+        }
+        Ok(())
     }
 
     pub fn window(&self) -> usize {
@@ -211,9 +269,17 @@ pub fn validate_provider(provider: &ProviderConfig) -> Result<()> {
             .is_none_or(|seconds| (1..=MAX_FALLBACK_COOLDOWN_SECONDS).contains(&seconds)),
         "fallback_cooldown_seconds must be between 1 and {MAX_FALLBACK_COOLDOWN_SECONDS}"
     );
+    provider.validate_query()?;
+    provider
+        .header_settings()
+        .validate(|_| false, provider.own_headers(), validate_reference)?;
     if provider.kind == ProviderKind::ChatgptOauth {
         ensure!(
-            provider.base_url.is_none() && provider.tool_mode.is_none(),
+            provider.base_url.is_none()
+                && provider.tool_mode.is_none()
+                && provider.headers.is_empty()
+                && provider.header_credentials.is_empty()
+                && provider.query.is_empty(),
             "ChatGPT OAuth uses the official Responses endpoint and cannot override its transport"
         );
         let registration = provider
@@ -264,19 +330,7 @@ pub fn validate_provider(provider: &ProviderConfig) -> Result<()> {
         return Ok(());
     }
     if let Some(credential) = &provider.credential {
-        if let Some(variable) = credential.strip_prefix("env:") {
-            ensure!(
-                !variable.is_empty()
-                    && variable
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || c == b'_'),
-                "invalid environment credential reference"
-            );
-        } else if let Some(name) = credential.strip_prefix("keyring:") {
-            validate_id(name)?;
-        } else {
-            bail!("credentials must be env:NAME or keyring:NAME references");
-        }
+        validate_reference(credential)?;
     }
     if provider.kind == ProviderKind::OpenaiCompatible {
         ensure!(
@@ -300,10 +354,123 @@ pub fn validate_provider(provider: &ProviderConfig) -> Result<()> {
     Ok(())
 }
 
+fn validate_reference(reference: &str) -> Result<()> {
+    if let Some(variable) = reference.strip_prefix("env:") {
+        ensure!(
+            !variable.is_empty()
+                && variable
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'_'),
+            "invalid environment credential reference"
+        );
+    } else if let Some(name) = reference.strip_prefix("keyring:") {
+        validate_id(name)?;
+    } else {
+        bail!("credentials must be env:NAME or keyring:NAME references");
+    }
+    Ok(())
+}
+
 fn valid_model_id(model: &str) -> bool {
     !model.is_empty()
         && model.len() <= 200
         && model
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "/-_:.@".contains(c))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with(kind: ProviderKind, change: impl FnOnce(&mut ProviderConfig)) -> Result<()> {
+        let mut provider = ProviderConfig::new(kind, "fixture-model");
+        provider.credential = Some("env:FIXTURE_KEY".into());
+        if kind == ProviderKind::OpenaiCompatible {
+            provider.base_url = Some("http://127.0.0.1:9/v1".into());
+            provider.context_window = Some(8192);
+        }
+        change(&mut provider);
+        validate_provider(&provider)
+    }
+
+    #[test]
+    fn extra_headers_leave_out_the_ones_each_kind_of_connection_sets() {
+        let header = |name: &str| BTreeMap::from([(name.to_owned(), "value".to_owned())]);
+        let error = |kind, name: &str| {
+            with(kind, |provider| provider.headers = header(name))
+                .unwrap_err()
+                .to_string()
+        };
+        assert_eq!(
+            error(ProviderKind::OpenaiResponses, "Authorization"),
+            "conflicting connection header authorization"
+        );
+        assert_eq!(
+            error(ProviderKind::Gemini, "x-goog-api-key"),
+            "conflicting connection header x-goog-api-key"
+        );
+        with(ProviderKind::Anthropic, |provider| {
+            provider.headers = header("authorization");
+        })
+        .unwrap();
+        // A compatible endpoint without a credential can take its authorization from a header.
+        with(ProviderKind::OpenaiCompatible, |provider| {
+            provider.credential = None;
+            provider.header_credentials =
+                BTreeMap::from([("Authorization".into(), "env:TOKEN".into())]);
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn query_parameters_stay_few_short_and_clear_of_the_stream_switch() {
+        let query = |pairs: &[(&str, &str)]| {
+            pairs
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect::<BTreeMap<_, _>>()
+        };
+        with(ProviderKind::Gemini, |provider| {
+            provider.query = query(&[("api-version", "2025-01-01")]);
+        })
+        .unwrap();
+        let error = |kind, pairs: &[(&str, &str)]| {
+            with(kind, |provider| provider.query = query(pairs))
+                .unwrap_err()
+                .to_string()
+        };
+        assert_eq!(
+            error(ProviderKind::Gemini, &[("alt", "json")]),
+            "query parameter alt is set by Alsvith on Gemini connections"
+        );
+        assert_eq!(
+            error(ProviderKind::Anthropic, &[("", "1")]),
+            "query parameter names need 1 to 64 letters, digits, '-', '_' or '.'"
+        );
+        let long = "v".repeat(1025);
+        assert_eq!(
+            error(ProviderKind::Anthropic, &[("v", &long)]),
+            "query parameter v needs a value of up to 1024 bytes on one line"
+        );
+        let many: Vec<_> = (0..17).map(|n| (format!("p{n}"), String::new())).collect();
+        let many: Vec<_> = many.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+        assert_eq!(
+            error(ProviderKind::Anthropic, &many),
+            "query sets at most 16 parameters"
+        );
+    }
+
+    #[test]
+    fn a_chatgpt_connection_keeps_its_transport() {
+        let error = with(ProviderKind::ChatgptOauth, |provider| {
+            provider.credential = Some(format!("chatgpt:{}", uuid::Uuid::nil()));
+            provider.headers = BTreeMap::from([("X-Team".into(), "research".into())]);
+        })
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "ChatGPT OAuth uses the official Responses endpoint and cannot override its transport"
+        );
+    }
 }

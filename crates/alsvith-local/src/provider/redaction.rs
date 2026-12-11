@@ -6,12 +6,16 @@ const REDACTED: &str = "[redacted]";
 
 pub(super) fn clean_reply(
     mut reply: ModelReply,
-    secret: Option<&str>,
+    secrets: &[&str],
     structured: bool,
 ) -> Result<ModelReply> {
-    let Some(secret) = secret else {
-        return Ok(reply);
-    };
+    for secret in secrets {
+        reply = clean_reply_of(reply, secret, structured)?;
+    }
+    Ok(reply)
+}
+
+fn clean_reply_of(mut reply: ModelReply, secret: &str, structured: bool) -> Result<ModelReply> {
     let completion = &mut reply.completion;
     ensure!(
         !completion
@@ -62,32 +66,33 @@ fn redact(value: &mut Value, secret: &str) {
 
 pub(super) struct RedactingSink<'a> {
     emit: ModelSink<'a>,
-    secret: Option<&'a str>,
+    secrets: &'a [&'a str],
     text: String,
     summary: String,
 }
 
 impl<'a> RedactingSink<'a> {
-    pub(super) fn new(emit: ModelSink<'a>, secret: Option<&'a str>) -> Self {
+    pub(super) fn new(emit: ModelSink<'a>, secrets: &'a [&'a str]) -> Self {
         Self {
             emit,
-            secret,
+            secrets,
             text: String::new(),
             summary: String::new(),
         }
     }
 
     pub(super) fn send(&mut self, delta: ModelDelta<'_>) {
-        let Some(secret) = self.secret else {
+        let secrets = self.secrets;
+        if secrets.is_empty() {
             (self.emit)(delta);
             return;
-        };
+        }
         match delta {
-            ModelDelta::Text(text) => redact_delta(&mut self.text, text, secret, |clean| {
+            ModelDelta::Text(text) => redact_delta(&mut self.text, text, secrets, |clean| {
                 (self.emit)(ModelDelta::Text(clean));
             }),
             ModelDelta::ReasoningSummary(text) => {
-                redact_delta(&mut self.summary, text, secret, |clean| {
+                redact_delta(&mut self.summary, text, secrets, |clean| {
                     (self.emit)(ModelDelta::ReasoningSummary(clean));
                 });
             }
@@ -97,7 +102,11 @@ impl<'a> RedactingSink<'a> {
                 argument_bytes,
             } => (self.emit)(ModelDelta::ToolCallProgress {
                 index,
-                name: if name.contains(secret) { "" } else { name },
+                name: if secrets.iter().any(|secret| name.contains(secret)) {
+                    ""
+                } else {
+                    name
+                },
                 argument_bytes,
             }),
         }
@@ -114,18 +123,50 @@ impl<'a> RedactingSink<'a> {
     }
 }
 
-fn redact_delta(pending: &mut String, text: &str, secret: &str, emit: impl FnOnce(&str)) {
+/// Passes on what cannot be the start of a secret, and holds back a tail that could be.
+fn redact_delta(pending: &mut String, text: &str, secrets: &[&str], emit: impl FnOnce(&str)) {
     pending.push_str(text);
-    if pending.contains(secret) {
-        *pending = pending.replace(secret, REDACTED);
+    for secret in secrets {
+        if pending.contains(secret) {
+            *pending = pending.replace(secret, REDACTED);
+        }
     }
-    let retained = (1..secret.len().min(pending.len() + 1))
-        .rev()
-        .find(|&len| secret.is_char_boundary(len) && pending.ends_with(&secret[..len]))
+    let retained = secrets
+        .iter()
+        .filter_map(|secret| {
+            (1..secret.len().min(pending.len() + 1))
+                .rev()
+                .find(|&len| secret.is_char_boundary(len) && pending.ends_with(&secret[..len]))
+        })
+        .max()
         .unwrap_or(0);
     let end = pending.len() - retained;
     if end > 0 {
         emit(&pending[..end]);
         pending.drain(..end);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_secret_is_hidden_even_when_split_across_deltas() {
+        let mut shown = String::new();
+        {
+            let mut emit = |delta: ModelDelta<'_>| {
+                if let ModelDelta::Text(text) = delta {
+                    shown.push_str(text);
+                }
+            };
+            let secrets = ["provider-key", "gateway-key"];
+            let mut sink = RedactingSink::new(Box::new(&mut emit), &secrets);
+            for delta in ["keys: provider-", "key and gate", "way-key, gate"] {
+                sink.send(ModelDelta::Text(delta));
+            }
+            sink.finish();
+        }
+        assert_eq!(shown, "keys: [redacted] and [redacted], gate");
     }
 }

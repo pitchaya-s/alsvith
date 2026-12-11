@@ -47,6 +47,9 @@ Each `providers.NAME` defines an inference connection. Set `profiles.NAME.provid
 | `pricing` | Map from exact model IDs to price tables | Enable estimated charge and cost budgets. |
 | `fallback` | List of up to four other provider names. Empty by default | Connections that answer, in order, while this one is unavailable. [Fall back to another connection](#fall-back-to-another-connection) |
 | `fallback_cooldown_seconds` | 1–86,400, 60 by default | How long a connection that failed is passed over when its provider names no wait. |
+| `headers` | Map of header names to values. Empty by default | Send these HTTP headers with every request. [Send headers and query parameters](#send-headers-and-query-parameters) |
+| `header_credentials` | Map of header names to `env:NAME` or `keyring:NAME` references. Empty by default | Send headers whose values are secrets. |
+| `query` | Map of up to 16 parameter names to values. Empty by default | Add these parameters to every request URL. |
 
 | Protocol | `kind` |
 | --- | --- |
@@ -96,6 +99,32 @@ What changes when a fallback answers:
 - **Workspace.** Alsvith treats the list as local only when every connection in it is on this machine. With a remote fallback, `workspace.share` and `--no-share-workspace` decide whether the model reads the workspace, as they do for a remote connection. [Startup and workspace](workspace.md)
 
 Alsvith does not follow a fallback's own `fallback` list. `--model` changes the selected connection's model and leaves the fallbacks as configured.
+
+## Send headers and query parameters
+
+A gateway or a proxy in front of a model often asks for its own headers or URL parameters. Add them to the provider entry.
+
+```lua
+providers = {
+  gateway = {
+    kind = "openai_compatible",
+    base_url = "https://gateway.example.com/v1",
+    model = "team-model",
+    context_window = 128000,
+    tool_mode = "compatible",
+    credential = "env:GATEWAY_MODEL_KEY",
+    headers = { ["X-Team"] = "research" },
+    header_credentials = { ["X-Gateway-Key"] = "keyring:gateway" },
+    query = { ["api-version"] = "2025-01-01" },
+  },
+}
+```
+
+Put a secret in `header_credentials` rather than `headers`, so that settings and their exports hold only the reference. Alsvith reads the secret when the connection opens and, as it does for `credential`, replaces it with `[redacted]` if a reply repeats it. A connection fails to open when a referenced secret is missing.
+
+A connection may send up to 16 headers in all. It cannot set the headers that carry its own transport or sign-in, such as `Host`, `Content-Type`, `x-api-key` for Anthropic, or `Authorization` when it has a `credential`. A compatible endpoint without a `credential` can take `Authorization` from `header_credentials`, for a gateway that expects another scheme. A query parameter name has up to 64 letters, digits, `-`, `_` or `.`, and its value up to 1,024 bytes. ChatGPT OAuth connections accept neither headers nor parameters, and Gemini connections leave `alt` to Alsvith. `alsvth config check` reports each of these.
+
+The headers and parameters also go with the request that lists the endpoint's models.
 
 ## Set sampling controls
 

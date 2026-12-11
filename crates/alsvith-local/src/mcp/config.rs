@@ -3,12 +3,12 @@ use std::{
     path::PathBuf,
 };
 
-use anyhow::{Context, Result, bail, ensure};
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use anyhow::{Result, bail, ensure};
+use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use url::{Host, Url};
 
-use crate::config::ToolFilter;
+use crate::{config::ToolFilter, headers::HeaderSettings};
 
 use super::stdio::validate_stdio;
 
@@ -121,18 +121,15 @@ impl ServerConfig {
     }
 
     pub(super) fn resolve_headers(&self) -> Result<HeaderMap> {
-        let mut headers = HeaderMap::new();
-        for (name, value) in &self.headers {
-            headers.insert(header_name(name)?, header_value(value)?);
+        Ok(self.header_settings().resolve()?.0)
+    }
+
+    fn header_settings(&self) -> HeaderSettings<'_> {
+        HeaderSettings {
+            owner: "MCP",
+            literal: &self.headers,
+            secret: &self.header_credentials,
         }
-        for (name, reference) in &self.header_credentials {
-            let value = crate::credentials::resolve(reference)
-                .map_err(|_| anyhow::anyhow!("configured MCP header credential is unavailable"))?;
-            let mut value = header_value(&value)?;
-            value.set_sensitive(true);
-            headers.insert(header_name(name)?, value);
-        }
-        Ok(headers)
     }
 }
 
@@ -160,7 +157,16 @@ pub fn validate_config(name: &str, config: &ServerConfig) -> Result<()> {
             if let Some(reference) = config.credential.as_deref() {
                 validate_reference(reference)?;
             }
-            validate_headers(config)?;
+            let taken: &[&str] = if config.credential.is_some() {
+                &["authorization"]
+            } else {
+                &[]
+            };
+            config.header_settings().validate(
+                |name| name.starts_with("mcp-") || name == "referer",
+                taken,
+                validate_reference,
+            )?;
         }
         _ => bail!("MCP server must define exactly one of command or url"),
     }
@@ -222,66 +228,6 @@ pub(super) fn validate_reference(reference: &str) -> Result<()> {
         bail!("MCP credentials must be env:NAME or keyring:NAME references");
     }
     Ok(())
-}
-
-fn validate_headers(config: &ServerConfig) -> Result<()> {
-    ensure!(
-        config.headers.len() + config.header_credentials.len() <= 16,
-        "configure at most 16 MCP headers"
-    );
-    let mut names = BTreeSet::new();
-    if config.credential.is_some() {
-        names.insert("authorization".to_owned());
-    }
-    for (name, value) in &config.headers {
-        let name = header_name(name)?;
-        header_value(value)?;
-        ensure!(
-            names.insert(name.to_string()),
-            "conflicting MCP header {name}"
-        );
-    }
-    for (name, reference) in &config.header_credentials {
-        let name = header_name(name)?;
-        validate_reference(reference)?;
-        ensure!(
-            names.insert(name.to_string()),
-            "conflicting MCP header {name}"
-        );
-    }
-    Ok(())
-}
-
-fn header_name(name: &str) -> Result<HeaderName> {
-    ensure!(name.len() <= 80, "MCP header name exceeds 80 bytes");
-    let name = HeaderName::from_bytes(name.as_bytes()).context("invalid MCP header name")?;
-    ensure!(
-        !name.as_str().starts_with("mcp-")
-            && !matches!(
-                name.as_str(),
-                "host"
-                    | "accept"
-                    | "accept-encoding"
-                    | "content-type"
-                    | "content-length"
-                    | "connection"
-                    | "transfer-encoding"
-                    | "proxy-authorization"
-                    | "proxy-connection"
-                    | "keep-alive"
-                    | "upgrade"
-                    | "te"
-                    | "trailer"
-                    | "referer"
-            ),
-        "MCP header {name} is reserved"
-    );
-    Ok(name)
-}
-
-fn header_value(value: &str) -> Result<HeaderValue> {
-    ensure!(value.len() <= 8192, "MCP header value exceeds 8192 bytes");
-    HeaderValue::from_str(value).map_err(|_| anyhow::anyhow!("invalid MCP header value"))
 }
 
 pub(super) fn endpoint(raw: &str) -> Result<Url> {

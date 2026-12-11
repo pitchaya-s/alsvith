@@ -483,6 +483,101 @@ fn fallback_lists_name_other_known_connections_within_limits() {
 }
 
 #[test]
+fn a_connection_sends_its_headers_and_query_and_hides_their_secrets() {
+    let reply = sse(&[
+        json!({"choices":[{"delta":{"content":"The key is gateway-se"},"finish_reason":null}]}),
+        json!({"choices":[{"delta":{"content":"cret-value."},"finish_reason":null}]}),
+        json!({"choices":[{"delta":{},"finish_reason":"stop"}]}),
+    ]) + "data: [DONE]\n\n";
+    let (fixture, server) = Fixture::new(vec![reply]);
+    let config = fixture.config("openai_compatible");
+    let settings = fs::read_to_string(&config).unwrap().replace(
+        "return settings",
+        r#"settings.providers.fixture.headers = { ["X-Team"] = "research" }
+settings.providers.fixture.header_credentials = { ["X-Gateway-Key"] = "env:ALSVITH_GATEWAY_KEY" }
+settings.providers.fixture.query = { ["api-version"] = "2025-01-01", note = "a b" }
+return settings"#,
+    );
+    fs::write(&config, settings).unwrap();
+    let stdout = successful(
+        fixture
+            .app()
+            .env("ALSVITH_GATEWAY_KEY", "gateway-secret-value")
+            .args(["run", "--json", "Which key?"])
+            .output()
+            .unwrap(),
+    );
+    assert!(!stdout.contains("gateway-secret-value"), "{stdout}");
+    assert!(stdout.contains("The key is [redacted]."), "{stdout}");
+    let request = server.join().unwrap().remove(0);
+    assert_eq!(
+        request.route,
+        "/v1/chat/completions?api-version=2025-01-01&note=a+b"
+    );
+    assert!(request.headers.contains("x-team: research\r\n"));
+    assert!(
+        request
+            .headers
+            .contains("x-gateway-key: gateway-secret-value\r\n")
+    );
+
+    let output = fixture.app().args(["run", "Which key?"]).output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        stderr.contains("configured connection header credential is unavailable"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn connection_headers_and_query_leave_the_requests_own_fields_alone() {
+    let (fixture, server) = Fixture::new(Vec::new());
+    let config = fixture.config("anthropic");
+    let base = fs::read_to_string(&config).unwrap();
+    let with = |lines: &str| base.replace("return settings", &format!("{lines}\nreturn settings"));
+    fs::write(
+        &config,
+        with(r#"settings.providers.fixture.headers = { ["anthropic-beta"] = "fixture" }"#),
+    )
+    .unwrap();
+    successful(fixture.app().args(["config", "check"]).output().unwrap());
+    for (lines, detail) in [
+        (
+            r#"settings.providers.fixture.headers = { ["X-Api-Key"] = "other" }"#,
+            "conflicting connection header x-api-key",
+        ),
+        (
+            r#"settings.providers.fixture.header_credentials = { ["Anthropic-Version"] = "env:OTHER" }"#,
+            "conflicting connection header anthropic-version",
+        ),
+        (
+            r#"settings.providers.fixture.headers = { Host = "example.com" }"#,
+            "connection header host is reserved",
+        ),
+        (
+            r#"settings.providers.fixture.header_credentials = { ["X-Key"] = "plain-secret" }"#,
+            "credentials must be env:NAME or keyring:NAME references",
+        ),
+        (
+            r#"settings.providers.fixture.query = { ["bad name"] = "1" }"#,
+            "query parameter names need 1 to 64 letters",
+        ),
+        (
+            r#"settings.providers.fixture.query = { version = "two\nlines" }"#,
+            "query parameter version needs a value of up to 1024 bytes on one line",
+        ),
+    ] {
+        fs::write(&config, with(lines)).unwrap();
+        let output = fixture.app().args(["config", "check"]).output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert!(stderr.contains(detail), "{stderr}");
+    }
+    assert!(server.join().unwrap().is_empty());
+}
+
+#[test]
 fn provider_sampling_reaches_the_request_and_survives_export() {
     let (fixture, server) = Fixture::new(vec![chat_text("Steady.")]);
     let config = fixture.config("openai_compatible");
