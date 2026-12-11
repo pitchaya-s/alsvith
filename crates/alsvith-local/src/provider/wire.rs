@@ -124,7 +124,64 @@ pub(super) fn request(
             Protocol::ChatCompletions => {}
         }
     }
+    add_body_fields(&mut body, &config.body)?;
     Ok((route, body))
+}
+
+/// Adds a connection's own `body` fields to a request. They may add to an object that the
+/// request holds but not replace a value in it, so they cannot undo what other settings ask.
+fn add_body_fields(body: &mut Value, fields: &BTreeMap<String, Value>) -> Result<()> {
+    fn merge<'a>(
+        target: &mut serde_json::Map<String, Value>,
+        fields: impl IntoIterator<Item = (&'a String, &'a Value)>,
+        path: &str,
+    ) -> Result<()> {
+        for (name, value) in fields {
+            let at = if path.is_empty() {
+                name.clone()
+            } else {
+                format!("{path}.{name}")
+            };
+            match (target.get_mut(name), value) {
+                (None, value) => {
+                    target.insert(name.clone(), value.clone());
+                }
+                (Some(Value::Object(held)), Value::Object(more)) => merge(held, more, &at)?,
+                (Some(_), _) => bail!(
+                    "the connection's body field {at} would replace a value that Alsvith sets. Use the matching connection setting instead"
+                ),
+            }
+        }
+        Ok(())
+    }
+    let Value::Object(body) = body else {
+        bail!("a request body must be a JSON object");
+    };
+    merge(body, fields, "")
+}
+
+/// Checks a connection's `body` fields against the fields that every request to it holds, so
+/// that settings validation reports a conflict before the first turn.
+pub(super) fn check_body(config: &ProviderConfig) -> Result<()> {
+    let history = [Message::user("Check the connection settings.")];
+    let tools = [alsvith_core::ToolSpec {
+        name: "check".into(),
+        description: "Check the connection settings.".into(),
+        schema: json!({"type":"object", "properties":{}}),
+        needs_operator: false,
+    }];
+    request(
+        config,
+        Inference {
+            instructions: "Check the connection settings.",
+            history: &history,
+            tools: &tools,
+            max_output_tokens: 1,
+            effort: alsvith_core::ReasoningEffort::default(),
+            output_schema: None,
+        },
+    )
+    .map(drop)
 }
 
 /// The most pictures and documents that tool results bring to one request. Older ones give way

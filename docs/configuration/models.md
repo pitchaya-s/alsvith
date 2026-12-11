@@ -51,6 +51,7 @@ Each `providers.NAME` defines an inference connection. Set `profiles.NAME.provid
 | `headers` | Map of header names to values. Empty by default | Send these HTTP headers with every request. [Send headers and query parameters](#send-headers-and-query-parameters) |
 | `header_credentials` | Map of header names to `env:NAME` or `keyring:NAME` references. Empty by default | Send headers whose values are secrets. |
 | `query` | Map of up to 16 parameter names to values. Empty by default | Add these parameters to every request URL. |
+| `body` | Table of up to 32 fields. Empty by default | Add these fields to the body of every model request. [Add fields to the request body](#add-fields-to-the-request-body) |
 
 | Protocol | `kind` |
 | --- | --- |
@@ -126,6 +127,25 @@ Put a secret in `header_credentials` rather than `headers`, so that settings and
 A connection may send up to 16 headers in all. It cannot set the headers that carry its own transport or sign-in, such as `Host`, `Content-Type`, `x-api-key` for Anthropic, or `Authorization` when it has a `credential`. A compatible endpoint without a `credential` can take `Authorization` from `header_credentials`, for a gateway that expects another scheme. A query parameter name has up to 64 letters, digits, `-`, `_` or `.`, and its value up to 1,024 bytes. ChatGPT OAuth connections accept neither headers nor parameters, and Gemini connections leave `alt` to Alsvith. `alsvth config check` reports each of these.
 
 The headers and parameters also go with the request that lists the endpoint's models.
+
+## Add fields to the request body
+
+Some endpoints take options that Alsvith has no setting for. Put them in `body`, and Alsvith adds them to each model request as JSON. For example, OpenRouter reads a PDF with OCR that it charges for when the model cannot read files itself. This connection asks for its free parser instead:
+
+```lua
+providers = {
+  openrouter = {
+    kind = "openrouter",
+    model = "openrouter/free",
+    credential = "env:OPENROUTER_API_KEY",
+    body = {
+      plugins = { { id = "file-parser", pdf = { engine = "cloudflare-ai" } } },
+    },
+  },
+}
+```
+
+A field may add to an object that Alsvith sends, such as `generationConfig` for Gemini, but it cannot replace a value Alsvith sets. Use the matching setting for those, such as `sampling` for the temperature or the reasoning effort for `reasoning_effort`. `alsvth config check` reports a field that every request would conflict with, and a turn fails before its request when a field conflicts with something only that turn sets. `body` takes up to 16 KiB of JSON nested up to eight levels, and ChatGPT OAuth connections do not accept it.
 
 ## Set sampling controls
 

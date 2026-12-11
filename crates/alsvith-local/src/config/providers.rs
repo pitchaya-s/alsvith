@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use alsvith_core::{DOCUMENT_MEDIA_TYPE, ReasoningEffort, TokenPrices};
 use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::{ReasoningSummary, Sampling, validate_id};
 use crate::headers::HeaderSettings;
@@ -110,6 +111,10 @@ pub struct ProviderConfig {
     /// URL query parameters added to every request, such as an API version.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub query: BTreeMap<String, String>,
+    /// Fields added to the body of every inference request, such as a provider's routing
+    /// options. They may add to an object that Alsvith sends but not replace a value in it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub body: BTreeMap<String, Value>,
 }
 
 /// Matches the longest quiet period that slow local models commonly need to load.
@@ -121,6 +126,9 @@ const DEFAULT_FALLBACK_COOLDOWN_SECONDS: u32 = 60;
 const MAX_FALLBACK_COOLDOWN_SECONDS: u32 = 86_400;
 const MAX_QUERY_PARAMETERS: usize = 16;
 const MAX_QUERY_VALUE_BYTES: usize = 1024;
+const MAX_BODY_FIELDS: usize = 32;
+const MAX_BODY_BYTES: usize = 16 * 1024;
+const MAX_BODY_DEPTH: usize = 8;
 
 impl ProviderConfig {
     /// An entry for `model` with every optional setting unset.
@@ -148,6 +156,7 @@ impl ProviderConfig {
             headers: BTreeMap::new(),
             header_credentials: BTreeMap::new(),
             query: BTreeMap::new(),
+            body: BTreeMap::new(),
         }
     }
 
@@ -167,6 +176,37 @@ impl ProviderConfig {
             _ if self.credential.is_some() => &["authorization"],
             _ => &[],
         }
+    }
+
+    fn validate_body(&self) -> Result<()> {
+        fn depth(value: &Value) -> usize {
+            match value {
+                Value::Array(items) => 1 + items.iter().map(depth).max().unwrap_or(0),
+                Value::Object(fields) => 1 + fields.values().map(depth).max().unwrap_or(0),
+                _ => 0,
+            }
+        }
+        if self.body.is_empty() {
+            return Ok(());
+        }
+        ensure!(
+            self.body.len() <= MAX_BODY_FIELDS,
+            "body sets at most {MAX_BODY_FIELDS} fields"
+        );
+        ensure!(
+            self.body.keys().all(|name| !name.is_empty()),
+            "body field names cannot be empty"
+        );
+        ensure!(
+            serde_json::to_vec(&self.body)?.len() <= MAX_BODY_BYTES
+                && self
+                    .body
+                    .values()
+                    .all(|value| depth(value) < MAX_BODY_DEPTH),
+            "body takes up to {} KiB of JSON nested up to {MAX_BODY_DEPTH} levels",
+            MAX_BODY_BYTES / 1024
+        );
+        crate::provider::check_body(self)
     }
 
     fn validate_query(&self) -> Result<()> {
@@ -301,6 +341,7 @@ pub fn validate_provider(provider: &ProviderConfig) -> Result<()> {
         "fallback_cooldown_seconds must be between 1 and {MAX_FALLBACK_COOLDOWN_SECONDS}"
     );
     provider.validate_query()?;
+    provider.validate_body()?;
     provider
         .header_settings()
         .validate(|_| false, provider.own_headers(), validate_reference)?;
@@ -310,7 +351,8 @@ pub fn validate_provider(provider: &ProviderConfig) -> Result<()> {
                 && provider.tool_mode.is_none()
                 && provider.headers.is_empty()
                 && provider.header_credentials.is_empty()
-                && provider.query.is_empty(),
+                && provider.query.is_empty()
+                && provider.body.is_empty(),
             "ChatGPT OAuth uses the official Responses endpoint and cannot override its transport"
         );
         let registration = provider
@@ -413,6 +455,7 @@ fn valid_model_id(model: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn with(kind: ProviderKind, change: impl FnOnce(&mut ProviderConfig)) -> Result<()> {
         let mut provider = ProviderConfig::new(kind, "fixture-model");
@@ -493,6 +536,75 @@ mod tests {
     }
 
     #[test]
+    fn body_fields_add_to_a_request_without_replacing_what_it_holds() {
+        let body =
+            |value: Value| -> BTreeMap<String, Value> { serde_json::from_value(value).unwrap() };
+        let error = |kind, value: Value| {
+            with(kind, |provider| provider.body = body(value))
+                .unwrap_err()
+                .to_string()
+        };
+        with(ProviderKind::Openrouter, |provider| {
+            provider.body = body(json!({
+                "plugins": [{"id": "file-parser", "pdf": {"engine": "cloudflare-ai"}}],
+                "provider": {"order": ["fixture"], "allow_fallbacks": false},
+            }));
+        })
+        .unwrap();
+        // Fields may join an object that every request holds.
+        with(ProviderKind::Gemini, |provider| {
+            provider.body = body(json!({"generationConfig": {"responseModalities": ["TEXT"]}}));
+        })
+        .unwrap();
+        assert_eq!(
+            error(
+                ProviderKind::Gemini,
+                json!({"generationConfig": {"maxOutputTokens": 9}})
+            ),
+            "the connection's body field generationConfig.maxOutputTokens would replace a value that Alsvith sets. Use the matching connection setting instead"
+        );
+        for (kind, field) in [
+            (ProviderKind::OpenaiCompatible, "messages"),
+            (ProviderKind::OpenaiResponses, "input"),
+            (ProviderKind::Anthropic, "max_tokens"),
+            (ProviderKind::Gemini, "contents"),
+        ] {
+            let message = error(kind, json!({field: []}));
+            assert!(
+                message.contains(&format!("body field {field} would")),
+                "{message}"
+            );
+        }
+        // A sampling setting is a value that requests hold.
+        let message = with(ProviderKind::Anthropic, |provider| {
+            provider.sampling.temperature = serde_json::Number::from_f64(0.2);
+            provider.body = body(json!({"temperature": 1.0}));
+        })
+        .unwrap_err()
+        .to_string();
+        assert!(
+            message.contains("body field temperature would"),
+            "{message}"
+        );
+
+        let many: Value = (0..33).map(|n| (format!("f{n}"), json!(n))).collect();
+        assert_eq!(
+            error(ProviderKind::Anthropic, many),
+            "body sets at most 32 fields"
+        );
+        let deep = (0..8).fold(json!(1), |value, _| json!({"a": value}));
+        assert_eq!(
+            error(ProviderKind::Anthropic, json!({"metadata": deep})),
+            "body takes up to 16 KiB of JSON nested up to 8 levels"
+        );
+        let large = "x".repeat(16 * 1024);
+        assert_eq!(
+            error(ProviderKind::Anthropic, json!({"note": large})),
+            "body takes up to 16 KiB of JSON nested up to 8 levels"
+        );
+    }
+
+    #[test]
     fn a_chatgpt_connection_keeps_its_transport() {
         let error = with(ProviderKind::ChatgptOauth, |provider| {
             provider.credential = Some(format!("chatgpt:{}", uuid::Uuid::nil()));
@@ -503,5 +615,11 @@ mod tests {
             error.to_string(),
             "ChatGPT OAuth uses the official Responses endpoint and cannot override its transport"
         );
+        let error = with(ProviderKind::ChatgptOauth, |provider| {
+            provider.credential = Some(format!("chatgpt:{}", uuid::Uuid::nil()));
+            provider.body = BTreeMap::from([("metadata".into(), json!({"team": "research"}))]);
+        })
+        .unwrap_err();
+        assert!(error.to_string().starts_with("ChatGPT OAuth"), "{error}");
     }
 }

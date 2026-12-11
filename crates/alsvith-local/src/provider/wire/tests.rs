@@ -1006,3 +1006,62 @@ fn documents_use_each_protocol_file_shape_and_stay_out_when_the_connection_decli
     );
     Ok(())
 }
+
+#[test]
+fn body_fields_join_each_request_and_refuse_to_replace_its_reasoning_settings() -> Result<()> {
+    use alsvith_core::ReasoningEffort;
+
+    let history = [Message::user("Plan the release.")];
+    let body = |kind, fields: Value, effort| {
+        let provider = ProviderConfig {
+            body: serde_json::from_value(fields).unwrap(),
+            reasoning_efforts: Some(vec![ReasoningEffort::High]),
+            ..ProviderConfig::new(kind, "fixture-model")
+        };
+        request(
+            &provider,
+            Inference {
+                instructions: "synthetic",
+                history: &history,
+                tools: &[],
+                max_output_tokens: 256,
+                effort,
+                output_schema: None,
+            },
+        )
+        .map(|(_, body)| body)
+    };
+
+    let routed = body(
+        ProviderKind::Openrouter,
+        json!({"provider": {"sort": "price"}, "reasoning": {"exclude": true}}),
+        ReasoningEffort::High,
+    )?;
+    assert_eq!(routed["provider"], json!({"sort": "price"}));
+    assert_eq!(
+        routed["reasoning"],
+        json!({"effort": "high", "exclude": true})
+    );
+    assert_eq!(routed["messages"][1]["content"], "Plan the release.");
+
+    // The same field passes while the turn leaves reasoning to the provider.
+    let fields = json!({"reasoning_effort": "low"});
+    let plain = body(
+        ProviderKind::OpenaiCompatible,
+        fields.clone(),
+        ReasoningEffort::default(),
+    )?;
+    assert_eq!(plain["reasoning_effort"], "low");
+    let error = body(
+        ProviderKind::OpenaiCompatible,
+        fields,
+        ReasoningEffort::High,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.starts_with("the connection's body field reasoning_effort would replace"),
+        "{error}"
+    );
+    Ok(())
+}

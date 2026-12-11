@@ -496,6 +496,7 @@ fn a_connection_sends_its_headers_and_query_and_hides_their_secrets() {
         r#"settings.providers.fixture.headers = { ["X-Team"] = "research" }
 settings.providers.fixture.header_credentials = { ["X-Gateway-Key"] = "env:ALSVITH_GATEWAY_KEY" }
 settings.providers.fixture.query = { ["api-version"] = "2025-01-01", note = "a b" }
+settings.providers.fixture.body = { chat_template_kwargs = { enable_thinking = false }, top_k = 20 }
 return settings"#,
     );
     fs::write(&config, settings).unwrap();
@@ -520,6 +521,12 @@ return settings"#,
             .headers
             .contains("x-gateway-key: gateway-secret-value\r\n")
     );
+    assert_eq!(
+        request.body["chat_template_kwargs"],
+        json!({"enable_thinking": false})
+    );
+    assert_eq!(request.body["top_k"], 20);
+    assert_eq!(request.body["messages"][1]["content"], "Which key?");
 
     let output = fixture.app().args(["run", "Which key?"]).output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -566,6 +573,10 @@ fn connection_headers_and_query_leave_the_requests_own_fields_alone() {
         (
             r#"settings.providers.fixture.query = { version = "two\nlines" }"#,
             "query parameter version needs a value of up to 1024 bytes on one line",
+        ),
+        (
+            r#"settings.providers.fixture.body = { max_tokens = 64 }"#,
+            "body field max_tokens would replace a value that Alsvith sets",
         ),
     ] {
         fs::write(&config, with(lines)).unwrap();

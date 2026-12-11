@@ -225,6 +225,9 @@ impl HttpModel {
             hash.update(format!("{name}\n").as_bytes());
             hash.update(value.as_bytes());
         }
+        if !self.configuration.body.is_empty() {
+            hash.update(serde_json::to_vec(&self.configuration.body).unwrap_or_default());
+        }
         if let Some(account) = self.account.as_ref() {
             hash.update(account.id().as_bytes());
         }
@@ -542,6 +545,11 @@ impl HttpModel {
         sink.finish();
         clean_reply(reply, secrets, structured)
     }
+}
+
+/// Checks that a connection's `body` fields add to its requests without replacing what they hold.
+pub(crate) fn check_body(config: &ProviderConfig) -> Result<()> {
+    wire::check_body(config)
 }
 
 pub fn endpoint(config: &ProviderConfig) -> Result<Url> {
