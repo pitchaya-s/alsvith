@@ -632,20 +632,15 @@ impl Tools for Toolbox {
         }
         let owned = call.clone();
         let workspace = self.workspace.clone();
-        let recorder = self.edit_recorder.clone();
-        let scope = self.config_scope.clone();
         let process = self.process_scope();
-        let guides = self.folder_guides.clone();
+        let files = filesystem::FileTools {
+            edit_recorder: self.edit_recorder.clone(),
+            scope: self.config_scope.clone(),
+            guides: self.folder_guides.clone(),
+            language_servers: self.language_servers.clone(),
+        };
         tokio::task::spawn_blocking(move || {
-            prepare(
-                owned,
-                workspace,
-                project_workspace,
-                recorder,
-                scope,
-                process,
-                guides,
-            )
+            prepare(owned, workspace, project_workspace, process, files)
         })
         .await
         .context("tool planner stopped")?
@@ -668,10 +663,8 @@ fn prepare(
     call: Call,
     workspace: Option<Workspace>,
     project_workspace: bool,
-    edit_recorder: Option<EditRecorder>,
-    scope: Option<ConfigScope>,
     process: process::ProcessScope,
-    guides: Option<filesystem::FolderGuides>,
+    files: filesystem::FileTools,
 ) -> Result<Box<dyn Action>> {
     if call.name == "web_fetch" {
         return web::prepare(call.arguments);
@@ -688,7 +681,7 @@ fn prepare(
             &process,
         )?));
     }
-    filesystem::prepare(call, workspace, edit_recorder, scope, guides)
+    filesystem::prepare(call, workspace, files)
 }
 
 fn arguments<T: serde::de::DeserializeOwned>(value: Value) -> Result<T> {

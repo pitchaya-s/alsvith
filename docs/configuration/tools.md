@@ -67,12 +67,26 @@ return {
 | `writable` | Up to 32 workspace folders. Empty by default | Let a contained server change these folders, such as its build output. Alsvith creates a missing one. |
 | `start_seconds` | 1–600, `60` | How long a new server has to start and to report that it read the project. |
 | `request_seconds` | 1–300, `20` | Stop waiting for one answer after this long. |
-| `diagnostics_seconds` | 0–120, `5` | How long the `diagnostics` operation waits for a server that reports problems on its own. |
+| `diagnostics_seconds` | 0–120, `5` | How long the `diagnostics` operation, and the check after an edit, waits for a server that reports problems on its own. |
+| `after_edit` | `"errors"`, `"warnings"`, or `"off"`. Default `"errors"` | What the server reports to the model after the model changes a file it reads. `"warnings"` reports errors and warnings. |
 | `enabled` | `true` | `false` keeps the entry without starting the server. |
 
 A contained server runs in the same Linux sandbox as workspace commands. It reads the workspace and cannot change it, except for the `writable` folders. It has no network, and paths under `execution.process.hide` look empty to it. It finds programs and reads folders through `execution.process.path`, `read`, `write`, `env`, and `pass_env`, so give it the toolchain it needs there. A server analyzes the project, and some run its build scripts, so keep untrusted projects contained. With `contained = false` the server runs as you, in the workspace folder, with only a few variables such as `PATH` and `HOME` from Alsvith's environment.
 
 `code_lookup` is a `workspace_read` effect, and it answers about files the file tools may read. Lines and the place of a name on a line count from 1. rust-analyzer needs the `rust-src` component to read the standard library, for example inside `println!`. [Approval policies](policies.md)
+
+### Check each edit
+
+After `files_edit`, `files_replace`, or `files_patch` changes a file that a server reads, Alsvith shows the server the new contents and adds what it finds to the end of the tool's result, so the model sees a mistake in the same step that made it:
+
+```text
+[The rust language server reports these errors in src/main.rs after this change:
+src/main.rs:7:5: error: cannot find value `total` in this scope [E0425] (rustc)]
+```
+
+A clean file gets a one-line note that the server found no errors. The report lists the problems in the whole file, including ones that were there before the change. A patch reports on up to eight changed files, and files no server reads get no note. The first edit to a file type starts its server, which can take up to `start_seconds` while it reads the project. Some servers check a file only when it is saved to disk and report nothing in time, and the note then says so. Set `after_edit = "off"` for such a server, or rely on a [command after the tool](execution.md#check-the-work-with-your-own-commands) instead.
+
+The check runs whenever a server is configured, including when `code_lookup` is not offered to the model.
 
 ## Define a local tool
 

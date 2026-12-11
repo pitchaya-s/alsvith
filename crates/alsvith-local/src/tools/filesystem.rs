@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     config::ConfigScope,
+    lsp::LanguageServers,
     store::edits::EditRecorder,
     workspace::{EditBatch, FileChange, Workspace},
 };
@@ -87,14 +88,27 @@ struct FileAction {
     edit_recorder: Option<EditRecorder>,
     scope: Option<ConfigScope>,
     guides: Option<FolderGuides>,
+    /// The servers that report problems in the files an edit changes.
+    language_servers: Option<LanguageServers>,
+}
+
+/// What a file tool works with besides its arguments.
+pub(super) struct FileTools {
+    pub edit_recorder: Option<EditRecorder>,
+    pub scope: Option<ConfigScope>,
+    pub guides: Option<FolderGuides>,
+    pub language_servers: Option<LanguageServers>,
 }
 
 pub(super) fn prepare(
     call: Call,
     workspace: Workspace,
-    edit_recorder: Option<EditRecorder>,
-    scope: Option<ConfigScope>,
-    guides: Option<FolderGuides>,
+    FileTools {
+        edit_recorder,
+        scope,
+        guides,
+        language_servers,
+    }: FileTools,
 ) -> Result<Box<dyn Action>> {
     if call.name == OUTLINE_TOOL {
         return outline::prepare(call.arguments, workspace);
@@ -183,6 +197,7 @@ pub(super) fn prepare(
         edit_recorder,
         scope,
         guides,
+        language_servers,
     }))
 }
 
@@ -219,17 +234,44 @@ impl Action for FileAction {
         }
         let target = self.plan.target.clone();
         let effect = self.plan.effect;
-        match tokio::task::spawn_blocking(move || self.apply(&cancel)).await {
+        let review = self.edit_review();
+        let result = match tokio::task::spawn_blocking(move || self.apply(&cancel)).await {
             Ok(result) => result,
             Err(_) if effect == Effect::WorkspaceEdit => {
                 ActionResult::Uncertain(format!("edit worker stopped while applying {target}"))
             }
             Err(_) => ActionResult::Rejected("read worker stopped".into()),
+        };
+        match (result, review) {
+            (ActionResult::Completed { content, source }, Some((servers, workspace, paths))) => {
+                let report = servers.after_edit(&workspace, &paths).await;
+                ActionResult::Completed {
+                    content: content + &report,
+                    source,
+                }
+            }
+            (result, _) => result,
         }
     }
 }
 
 impl FileAction {
+    /// The servers and the files they check once this edit is applied. Deleted files and
+    /// unchanged ones are left out.
+    fn edit_review(&self) -> Option<(LanguageServers, Workspace, Vec<String>)> {
+        let FileOperation::Edit(batch) = &self.operation else {
+            return None;
+        };
+        let servers = self.language_servers.clone()?;
+        let paths: Vec<String> = batch
+            .changes
+            .iter()
+            .filter(|change| change.replacement.is_some() && change.is_change())
+            .filter_map(|change| change.path.to_str().map(str::to_owned))
+            .collect();
+        (!paths.is_empty()).then(|| (servers, self.workspace.clone(), paths))
+    }
+
     fn apply(self, cancel: &CancellationToken) -> ActionResult {
         if cancel.is_cancelled() {
             return ActionResult::Rejected("action cancelled".into());

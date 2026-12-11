@@ -20,7 +20,7 @@ use tokio::{process::Command, sync::Mutex};
 use url::Url;
 
 use crate::{
-    config::{LanguageServer, ProcessSettings},
+    config::{EditDiagnostics, LanguageServer, ProcessSettings},
     workspace::Workspace,
 };
 
@@ -40,6 +40,8 @@ const PASSED_VARIABLES: &[&str] = &[
 const START_GRACE: Duration = Duration::from_secs(2);
 /// Documents a server keeps open before Alsvith closes them all.
 const MAX_OPEN_DOCUMENTS: usize = 256;
+/// The most files one edit's result reports on. A larger patch is better checked by a command.
+const MAX_EDIT_REPORTS: usize = 8;
 
 /// What the model asks about.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -224,18 +226,118 @@ impl LanguageServers {
     /// Answer a question about a workspace file.
     pub(crate) async fn lookup(&self, workspace: &Workspace, lookup: &Lookup) -> Result<String> {
         lookup.validate()?;
-        let relative = Path::new(&lookup.path);
+        let open = self.open(workspace, &lookup.path).await?;
+        if lookup.operation == Operation::Diagnostics {
+            return Ok(match open.diagnostics().await? {
+                Some(items) => render::diagnostics(&lookup.path, &items, &open.text),
+                None => format!(
+                    "The {} language server reported no diagnostics for {} within {} seconds.",
+                    open.name, lookup.path, open.config.diagnostics_seconds
+                ),
+            });
+        }
+        let (method, capability) = lookup.operation.method();
+        ensure!(
+            open.server.supports(capability),
+            "the {} language server cannot {}",
+            open.name,
+            lookup.operation.describe()
+        );
+        let text = &open.text;
+        let document = json!({"uri": open.uri});
+        let params = match lookup.operation {
+            Operation::Symbols | Operation::Diagnostics => json!({"textDocument": document}),
+            Operation::WorkspaceSymbols => json!({"query": lookup.query}),
+            Operation::References => json!({
+                "textDocument": document,
+                "position": position(text, lookup)?,
+                "context": {"includeDeclaration": true},
+            }),
+            _ => json!({"textDocument": document, "position": position(text, lookup)?}),
+        };
+        let limit = Duration::from_secs(open.config.request_seconds.into());
+        let answer = open
+            .server
+            .connection
+            .request(method, params, limit)
+            .await?;
+        let places = render::Places::new(&open.root, workspace);
+        Ok(match lookup.operation {
+            Operation::Definition | Operation::Implementation | Operation::References => {
+                places.locations(&answer, lookup.operation == Operation::References)
+            }
+            Operation::Hover => render::hover(&answer),
+            Operation::Symbols => render::symbols(&lookup.path, &answer),
+            Operation::WorkspaceSymbols => places.workspace_symbols(&answer),
+            Operation::Diagnostics => unreachable!("diagnostics are answered above"),
+        })
+    }
+
+    /// What the servers find in files the model has just changed, as notes for the end of the
+    /// edit's result. Each server reports at the level its `after_edit` names, and files no
+    /// server reads are skipped.
+    pub(crate) async fn after_edit(&self, workspace: &Workspace, paths: &[String]) -> String {
+        let mut report = String::new();
+        for path in paths.iter().take(MAX_EDIT_REPORTS) {
+            let Ok((name, config)) = self.serving(path) else {
+                continue;
+            };
+            let Some(lowest) = config.after_edit.lowest_severity() else {
+                continue;
+            };
+            let kinds = match config.after_edit {
+                EditDiagnostics::Warnings => "errors or warnings",
+                _ => "errors",
+            };
+            let checked = async {
+                let open = self.open(workspace, path).await?;
+                let items = open.diagnostics().await?;
+                anyhow::Ok((open.text, items))
+            };
+            let note = match checked.await {
+                Err(error) => {
+                    format!("The {name} language server could not check {path}: {error:#}")
+                }
+                Ok((_, None)) => format!(
+                    "The {name} language server had not checked {path} within {} seconds.",
+                    config.diagnostics_seconds
+                ),
+                Ok((text, Some(items))) => {
+                    let found: Vec<Value> = items
+                        .into_iter()
+                        .filter(|item| render::severity(item) <= lowest)
+                        .collect();
+                    if found.is_empty() {
+                        format!("The {name} language server reports no {kinds} in {path}.")
+                    } else {
+                        format!(
+                            "The {name} language server reports these {kinds} in {path} after this change:\n{}",
+                            render::diagnostics(path, &found, &text)
+                        )
+                    }
+                }
+            };
+            report.push_str("\n\n[");
+            report.push_str(&note);
+            report.push(']');
+        }
+        report
+    }
+
+    /// Show the server that reads `path` the file as it is now, starting the server when needed
+    /// and waiting while it reads the project.
+    async fn open<'a>(&'a self, workspace: &Workspace, path: &str) -> Result<Open<'a>> {
+        let relative = Path::new(path);
         workspace.validate_path(relative)?;
         let text = workspace.read(relative)?;
-        let (name, config) = self.serving(&lookup.path)?;
+        let (name, config) = self.serving(path)?;
         let root = workspace
             .root()
             .canonicalize()
             .context("resolve the workspace folder")?;
         let server = self.server(name, config, &root).await?;
-        let file = root.join(relative);
-        let uri = Url::from_file_path(&file)
-            .map_err(|()| anyhow::anyhow!("{} has no file address", lookup.path))?
+        let uri = Url::from_file_path(root.join(relative))
+            .map_err(|()| anyhow::anyhow!("{path} has no file address"))?
             .to_string();
         let extension = relative
             .extension()
@@ -248,61 +350,15 @@ impl LanguageServers {
             .connection
             .settle(server.grace, server.ready_by)
             .await;
-
-        let (method, capability) = lookup.operation.method();
-        let places = render::Places::new(&root, workspace);
-        if lookup.operation == Operation::Diagnostics && !server.supports(capability) {
-            // The server publishes diagnostics on its own after it reads a changed file.
-            let deadline = tokio::time::Instant::now()
-                + Duration::from_secs(config.diagnostics_seconds.into());
-            let diagnostics = server
-                .connection
-                .diagnostics(&uri, version, seen, deadline)
-                .await;
-            return Ok(match diagnostics {
-                Some(diagnostics) => render::diagnostics(&lookup.path, &diagnostics, &text),
-                None if server.connection.stopped() => {
-                    bail!("{}", server.connection.stopped_reason())
-                }
-                None => format!(
-                    "The {name} language server reported no diagnostics for {} within {} seconds.",
-                    lookup.path, config.diagnostics_seconds
-                ),
-            });
-        }
-        ensure!(
-            server.supports(capability),
-            "the {name} language server cannot {}",
-            lookup.operation.describe()
-        );
-        let document = json!({"uri": uri});
-        let params = match lookup.operation {
-            Operation::Symbols | Operation::Diagnostics => json!({"textDocument": document}),
-            Operation::WorkspaceSymbols => json!({"query": lookup.query}),
-            Operation::References => json!({
-                "textDocument": document,
-                "position": position(&text, lookup)?,
-                "context": {"includeDeclaration": true},
-            }),
-            _ => json!({"textDocument": document, "position": position(&text, lookup)?}),
-        };
-        let limit = Duration::from_secs(config.request_seconds.into());
-        let answer = server.connection.request(method, params, limit).await?;
-        Ok(match lookup.operation {
-            Operation::Definition | Operation::Implementation | Operation::References => {
-                places.locations(&answer, lookup.operation == Operation::References)
-            }
-            Operation::Hover => render::hover(&answer),
-            Operation::Symbols => render::symbols(&lookup.path, &answer),
-            Operation::WorkspaceSymbols => places.workspace_symbols(&answer),
-            Operation::Diagnostics => {
-                let items = answer
-                    .get("items")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                render::diagnostics(&lookup.path, &items, &text)
-            }
+        Ok(Open {
+            name,
+            config,
+            server,
+            root,
+            uri,
+            text,
+            version,
+            seen,
         })
     }
 
@@ -327,6 +383,54 @@ impl LanguageServers {
         );
         running.insert(name.to_owned(), server.clone());
         Ok(server)
+    }
+}
+
+/// A file as one server was just shown it.
+struct Open<'a> {
+    name: &'a str,
+    config: &'a LanguageServer,
+    server: Arc<Server>,
+    root: PathBuf,
+    uri: String,
+    text: String,
+    version: i64,
+    seen: u64,
+}
+
+impl Open<'_> {
+    /// The server's diagnostics for the file, or `None` when it reports none in time.
+    async fn diagnostics(&self) -> Result<Option<Vec<Value>>> {
+        let (method, capability) = Operation::Diagnostics.method();
+        if self.server.supports(capability) {
+            let limit = Duration::from_secs(self.config.request_seconds.into());
+            let answer = self
+                .server
+                .connection
+                .request(method, json!({"textDocument": {"uri": self.uri}}), limit)
+                .await?;
+            let items = answer
+                .get("items")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            return Ok(Some(items));
+        }
+        // The server publishes diagnostics on its own after it reads a changed file.
+        let deadline = tokio::time::Instant::now()
+            + Duration::from_secs(self.config.diagnostics_seconds.into());
+        let published = self
+            .server
+            .connection
+            .diagnostics(&self.uri, self.version, self.seen, deadline)
+            .await;
+        match published {
+            Some(items) => Ok(Some(items)),
+            None if self.server.connection.stopped() => {
+                bail!("{}", self.server.connection.stopped_reason())
+            }
+            None => Ok(None),
+        }
     }
 }
 

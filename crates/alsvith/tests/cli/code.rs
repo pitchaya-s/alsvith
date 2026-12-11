@@ -146,11 +146,17 @@ def occurrences(uri, word):
     return found
 
 def publish(uri, version):
+    lines = list(enumerate(documents[uri].split("\n")))
     diagnostics = [
         {"range": {"start": {"line": number, "character": text.index("FIXME")},
                    "end": {"line": number, "character": text.index("FIXME") + 5}},
          "severity": 2, "message": "FIXME left in the code", "source": "fake"}
-        for number, text in enumerate(documents[uri].split("\n")) if "FIXME" in text
+        for number, text in lines if "FIXME" in text
+    ] + [
+        {"range": {"start": {"line": number, "character": text.index("BROKEN")},
+                   "end": {"line": number, "character": text.index("BROKEN") + 6}},
+         "severity": 1, "message": "cannot find value `BROKEN` in this scope", "code": "E0425"}
+        for number, text in lines if "BROKEN" in text
     ]
     send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
           "params": {"uri": uri, "version": version, "diagnostics": diagnostics}})
@@ -385,4 +391,149 @@ fn a_contained_language_server_reads_the_workspace_it_cannot_change() {
     check(&receipts, "workspace: read-only\ntarget: writable");
     assert!(!workspace.join("server-was-here.txt").exists());
     assert!(workspace.join("target/server-was-here.txt").is_file());
+}
+
+#[test]
+fn an_edit_reports_the_errors_a_language_server_finds_in_the_changed_file() {
+    if !Path::new("/usr/bin/python3").is_file() {
+        eprintln!("skipped: python3 is not installed");
+        return;
+    }
+    let broken = SOURCE.replace("    7\n", "    BROKEN\n");
+    let call = |name: &str, arguments: Value, id: &str| {
+        chat_call(name, arguments, true).replace("call_demo", id)
+    };
+    let (fixture, server) = Fixture::new(vec![
+        call(
+            "files_edit",
+            json!({"path": "src/main.rs", "text": broken}),
+            "break",
+        ),
+        call(
+            "files_replace",
+            json!({"path": "src/main.rs", "old": "BROKEN", "new": "7"}),
+            "repair",
+        ),
+        call(
+            "files_edit",
+            json!({"path": "notes.txt", "text": "Plain notes.\n"}),
+            "notes",
+        ),
+        call(
+            "files_edit",
+            json!({"path": "src/lib.rs", "text": "fn quiet() { BROKEN }\n"}),
+            "quiet",
+        ),
+        chat_text("Finished."),
+    ]);
+    let workspace = fixture.workspace();
+    fs::create_dir_all(workspace.join("src")).unwrap();
+    fs::create_dir_all(workspace.join("tools")).unwrap();
+    fs::write(workspace.join("src/main.rs"), SOURCE).unwrap();
+    fs::write(workspace.join("tools/fake_server.py"), FAKE_SERVER).unwrap();
+    let config = fixture.config("openai_compatible");
+    let text = fs::read_to_string(&config).unwrap().replace(
+        "return settings",
+        r#"
+settings.agents.general.budgets.steps = 16
+settings.policies = { build = { workspace_edit = "allow" } }
+settings.profiles.general.policy = "build"
+settings.language_servers = {
+  fake = {
+    command = { "python3", "tools/fake_server.py" },
+    extensions = { "rs" },
+    contained = false,
+    start_seconds = 10,
+  },
+}
+return settings
+"#,
+    );
+    fs::write(&config, text).unwrap();
+    let run = |prompt: &str| {
+        let output = fixture
+            .app()
+            .arg("--workspace")
+            .arg(&workspace)
+            .current_dir(&workspace)
+            .args(["run", "--json", prompt])
+            .output()
+            .unwrap();
+        events(successful(output).as_bytes())
+    };
+    let journal = run("Change the helper.");
+    let receipt = |id: &str| {
+        journal
+            .iter()
+            .find(|event| event["event"] == "tool_finished" && event["result"]["call_id"] == id)
+            .unwrap_or_else(|| panic!("missing receipt for {id}"))["result"]["content"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let broke = receipt("break");
+    assert!(
+        broke.ends_with(
+            "[The fake language server reports these errors in src/main.rs after this change:\nsrc/main.rs:7:5: error: cannot find value `BROKEN` in this scope [E0425]]"
+        ),
+        "{broke}"
+    );
+    // The FIXME warning stays out at the default level.
+    assert!(!broke.contains("FIXME"), "{broke}");
+    assert!(
+        receipt("repair").ends_with("[The fake language server reports no errors in src/main.rs.]"),
+        "{}",
+        receipt("repair")
+    );
+    assert!(
+        !receipt("notes").contains("language server"),
+        "{}",
+        receipt("notes")
+    );
+    assert!(receipt("quiet").contains("cannot find value"));
+    // The model reads the report with the tool result.
+    let requests = server.join().unwrap();
+    assert!(requests[1].body["messages"].to_string().contains("E0425"));
+
+    // Warnings are reported when asked for.
+    let (fixture_two, server_two) = Fixture::new(vec![
+        call(
+            "files_edit",
+            json!({"path": "src/main.rs", "text": SOURCE.replace("    7\n", "    8\n")}),
+            "warn",
+        ),
+        chat_text("Finished."),
+    ]);
+    let config_two = fixture_two.config("openai_compatible");
+    let settings = fs::read_to_string(&config)
+        .unwrap()
+        .replace(&fixture.endpoint, &fixture_two.endpoint)
+        .replace(
+            "start_seconds = 10,",
+            "start_seconds = 10, after_edit = \"warnings\",",
+        );
+    fs::write(&config_two, settings).unwrap();
+    let output = fixture_two
+        .app()
+        .arg("--workspace")
+        .arg(&workspace)
+        .current_dir(&workspace)
+        .args(["run", "--json", "Restore the helper."])
+        .output()
+        .unwrap();
+    let journal = events(successful(output).as_bytes());
+    let warned = journal
+        .iter()
+        .find(|event| event["event"] == "tool_finished")
+        .unwrap()["result"]["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        warned.ends_with(
+            "errors or warnings in src/main.rs after this change:\nsrc/main.rs:3:29: warning: FIXME left in the code (fake)]"
+        ),
+        "{warned}"
+    );
+    server_two.join().unwrap();
 }

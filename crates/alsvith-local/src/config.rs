@@ -53,7 +53,7 @@ pub use delegation::{DelegationIsolation, DelegationPolicy};
 pub use diff::SettingChange;
 pub use extensions::{ExtensionEdit, ExtensionSection, ProfileExtensions, SessionExtensions};
 pub use keymaps::{Edit, KeyBinding, Keys, PickerContext, Submap, SubmapMode};
-pub use language_servers::LanguageServer;
+pub use language_servers::{EditDiagnostics, LanguageServer};
 pub use layout::{BUILTIN_LAYOUTS, GridLayout, PanelPlacement, Track};
 pub(crate) use lua::read as read_lua;
 pub use managed::{ManagedConnections, connections_path};

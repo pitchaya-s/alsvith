@@ -255,6 +255,12 @@ fn outline(symbol: &Value, depth: usize, lines: &mut Vec<String>) {
 }
 
 /// Errors, warnings and notes for a file, most severe first.
+/// A diagnostic's severity: 1 for an error through 4 for a hint. A server that leaves it out
+/// leaves the choice to the client, which counts it as an error.
+pub(super) fn severity(item: &Value) -> u64 {
+    item.get("severity").and_then(Value::as_u64).unwrap_or(1)
+}
+
 pub(super) fn diagnostics(path: &str, items: &[Value], text: &str) -> String {
     if items.is_empty() {
         return format!("The language server reports no problems in {path}.");
@@ -263,7 +269,7 @@ pub(super) fn diagnostics(path: &str, items: &[Value], text: &str) -> String {
     let mut sorted: Vec<&Value> = items.iter().collect();
     sorted.sort_by_key(|item| {
         (
-            item.get("severity").and_then(Value::as_u64).unwrap_or(1),
+            severity(item),
             item.pointer("/range/start/line").and_then(Value::as_u64),
         )
     });

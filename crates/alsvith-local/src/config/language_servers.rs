@@ -43,6 +43,31 @@ pub struct LanguageServer {
     /// How long `diagnostics` waits for the server to check a file it was just shown.
     #[serde(default = "diagnostics_seconds")]
     pub diagnostics_seconds: u16,
+    /// What the server reports to the model after the model changes a file it reads.
+    #[serde(default)]
+    pub after_edit: EditDiagnostics,
+}
+
+/// The problems a language server reports after the model changes a file.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EditDiagnostics {
+    #[default]
+    Errors,
+    /// Errors and warnings.
+    Warnings,
+    Off,
+}
+
+impl EditDiagnostics {
+    /// The least severe diagnostic to report, as the protocol numbers them from 1 for an error.
+    pub(crate) fn lowest_severity(self) -> Option<u64> {
+        match self {
+            Self::Errors => Some(1),
+            Self::Warnings => Some(2),
+            Self::Off => None,
+        }
+    }
 }
 
 fn enabled() -> bool {
@@ -209,7 +234,31 @@ mod tests {
             start_seconds: start_seconds(),
             request_seconds: request_seconds(),
             diagnostics_seconds: diagnostics_seconds(),
+            after_edit: EditDiagnostics::default(),
         }
+    }
+
+    #[test]
+    fn after_edit_reports_errors_by_default_and_can_be_widened_or_turned_off() {
+        let read = |source: &str| -> LanguageServer {
+            crate::config::read_lua(source, "language server").unwrap()
+        };
+        let base = "command = { 'rust-analyzer' }, extensions = { 'rs' }";
+        let lowest = |source: &str| {
+            read(&format!("return {{ {base}{source} }}"))
+                .after_edit
+                .lowest_severity()
+        };
+        assert_eq!(lowest(""), Some(1));
+        assert_eq!(lowest(", after_edit = 'warnings'"), Some(2));
+        assert_eq!(lowest(", after_edit = 'off'"), None);
+        assert!(
+            crate::config::read_lua::<LanguageServer>(
+                &format!("return {{ {base}, after_edit = 'hints' }}"),
+                "language server"
+            )
+            .is_err()
+        );
     }
 
     #[test]
