@@ -316,7 +316,9 @@ impl State {
             .agent_capabilities(
                 AgentCapabilities::new()
                     .load_session(true)
-                    .prompt_capabilities(PromptCapabilities::new().image(true))
+                    .prompt_capabilities(
+                        PromptCapabilities::new().image(true).embedded_context(true),
+                    )
                     .session_capabilities(
                         SessionCapabilities::new()
                             .close(SessionCloseCapabilities::new())

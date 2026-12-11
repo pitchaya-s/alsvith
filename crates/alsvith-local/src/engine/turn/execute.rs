@@ -80,6 +80,7 @@ impl Engine {
             subsequent,
             attachments,
             pictures,
+            excerpts,
             output_schema,
             effort,
             planning,
@@ -127,10 +128,13 @@ impl Engine {
             prompt.push_str(&context);
         }
         if recovered.is_none()
-            && (!attachments.is_empty() || !pictures.is_empty() || artifact_inputs)
+            && (!attachments.is_empty()
+                || !pictures.is_empty()
+                || !excerpts.is_empty()
+                || artifact_inputs)
         {
             let sources = self
-                .turn_sources(owner, attachments, pictures, artifact_inputs)
+                .turn_sources(owner, attachments, pictures, excerpts, artifact_inputs)
                 .await?;
             prompt.push_str(&sources.text);
             media = sources.media;

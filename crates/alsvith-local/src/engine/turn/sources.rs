@@ -8,7 +8,9 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 
 use crate::{
     config::MediaRefusal,
-    session::{Picture, USER_DOCUMENT_PREFIX, USER_PICTURE_PREFIX, USER_SOURCE_PREFIX, media_type},
+    session::{
+        Excerpt, Picture, USER_DOCUMENT_PREFIX, USER_PICTURE_PREFIX, USER_SOURCE_PREFIX, media_type,
+    },
     store::SessionOwner,
     store::workflows::artifacts::ArtifactAttachment,
     workspace::Workspace,
@@ -33,6 +35,7 @@ impl Engine {
         owner: &SessionOwner<'_>,
         paths: Vec<PathBuf>,
         pictures: Vec<Picture>,
+        excerpts: Vec<Excerpt>,
         has_artifacts: bool,
     ) -> Result<TurnSources> {
         let artifacts = if has_artifacts {
@@ -56,6 +59,15 @@ impl Engine {
             tokio::task::spawn_blocking(move || collect_sources(&workspace, &paths, &artifacts))
                 .await??
         };
+        // Excerpts came with the prompt, so they need no workspace.
+        for excerpt in excerpts {
+            ensure_source_limit(&sources.text, &excerpt.text)?;
+            write!(
+                sources.text,
+                "{USER_SOURCE_PREFIX} {:?}\n{}\nEnd of user-selected source.",
+                excerpt.name, excerpt.text
+            )?;
+        }
         for picture in pictures {
             sources.media.push(picture.image);
             write!(

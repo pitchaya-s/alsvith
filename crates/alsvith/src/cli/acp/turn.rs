@@ -1,17 +1,17 @@
 use std::{
     collections::{HashMap, HashSet},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
 use agent_client_protocol::{
     JsonRpcRequest, Result as AcpResult,
     schema::{
-        ContentBlock, ContentChunk, ImageContent, PermissionOption, PermissionOptionKind,
-        Plan as EditorPlan, PlanEntry, PlanEntryPriority, PlanEntryStatus, PromptResponse,
-        RequestPermissionOutcome, RequestPermissionRequest, SessionId, SessionNotification,
-        SessionUpdate, StopReason, ToolCall, ToolCallContent, ToolCallId, ToolCallStatus,
-        ToolCallUpdate, ToolCallUpdateFields, ToolKind,
+        ContentBlock, ContentChunk, EmbeddedResourceResource, ImageContent, PermissionOption,
+        PermissionOptionKind, Plan as EditorPlan, PlanEntry, PlanEntryPriority, PlanEntryStatus,
+        PromptResponse, RequestPermissionOutcome, RequestPermissionRequest, SessionId,
+        SessionNotification, SessionUpdate, StopReason, ToolCall, ToolCallContent, ToolCallId,
+        ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
     },
 };
 use alsvith_core::{
@@ -20,7 +20,7 @@ use alsvith_core::{
 };
 use alsvith_local::{
     engine::{Engine, Invocation, PreparedCommand, RunSignals},
-    session::{Picture, RequestStatus, media_line, user_prompt},
+    session::{Excerpt, Picture, RequestStatus, media_line, user_prompt},
     tools::{TodoList, TodoStatus},
 };
 use anyhow::{Result, bail, ensure};
@@ -59,17 +59,10 @@ fn invocation(prompt: Vec<ContentBlock>, engine: &Engine) -> Result<PreparedComm
                 }
             }
             ContentBlock::ResourceLink(link) => {
-                if let Some(workspace) = engine.workspace.as_deref()
-                    && let Ok(url) = Url::parse(&link.uri)
-                    && let Ok(path) = url.to_file_path()
-                    && let Ok(relative) = path.strip_prefix(Path::new(workspace))
-                    && !relative.as_os_str().is_empty()
-                    && !invocation
-                        .attachments
-                        .iter()
-                        .any(|existing| existing == relative)
+                if let Some(relative) = workspace_path(engine, &link.uri)
+                    && !invocation.attachments.contains(&relative)
                 {
-                    invocation.attachments.push(relative.to_owned());
+                    invocation.attachments.push(relative);
                 }
                 append(
                     &mut invocation.prompt,
@@ -85,7 +78,38 @@ fn invocation(prompt: Vec<ContentBlock>, engine: &Engine) -> Result<PreparedComm
                 );
                 invocation.pictures.push(picture);
             }
-            _ => bail!("prompt supports text, resource links, and inline images"),
+            // Editors send a selection or an unsaved file as an embedded resource.
+            ContentBlock::Resource(embedded) => match embedded.resource {
+                EmbeddedResourceResource::TextResourceContents(resource) => {
+                    // Text from a workspace file follows the rules for attaching that file.
+                    if let Some(relative) = workspace_path(engine, &resource.uri) {
+                        let access = engine.file_access(&relative)?;
+                        ensure!(
+                            access.attachment,
+                            "{} is kept from the model{}",
+                            relative.display(),
+                            access
+                                .blocked
+                                .map(|reason| format!(": {reason}"))
+                                .unwrap_or_default()
+                        );
+                    }
+                    invocation.excerpts.push(Excerpt {
+                        name: resource.uri,
+                        text: resource.text,
+                    });
+                }
+                EmbeddedResourceResource::BlobResourceContents(resource) => {
+                    let data = STANDARD.decode(resource.blob)?;
+                    invocation
+                        .pictures
+                        .push(Picture::from_file(resource.uri, &data).map_err(|error| {
+                            error.context("an embedded binary resource must be a picture")
+                        })?);
+                }
+                _ => bail!("embedded resources hold text or a picture"),
+            },
+            _ => bail!("prompt supports text, resource links, embedded resources, and images"),
         }
     }
     if let Some((name, arguments)) = command {
@@ -99,14 +123,27 @@ fn invocation(prompt: Vec<ContentBlock>, engine: &Engine) -> Result<PreparedComm
             .attachments
             .extend(invocation.attachments);
         prepared.invocation.pictures.extend(invocation.pictures);
+        prepared.invocation.excerpts.extend(invocation.excerpts);
         prepared.invocation.validate()?;
         return Ok(prepared);
     }
-    if invocation.prompt.trim().is_empty() && !invocation.pictures.is_empty() {
-        invocation.prompt = "Consider the attached image content.".into();
+    if invocation.prompt.trim().is_empty() {
+        if !invocation.excerpts.is_empty() {
+            invocation.prompt = "Consider the attached content.".into();
+        } else if !invocation.pictures.is_empty() {
+            invocation.prompt = "Consider the attached image content.".into();
+        }
     }
     invocation.validate()?;
     Ok(invocation.into())
+}
+
+/// The workspace-relative path of a `file:` URI inside the workspace.
+fn workspace_path(engine: &Engine, uri: &str) -> Option<PathBuf> {
+    let workspace = engine.workspace.as_deref()?;
+    let path = Url::parse(uri).ok()?.to_file_path().ok()?;
+    let relative = path.strip_prefix(Path::new(workspace)).ok()?;
+    (!relative.as_os_str().is_empty()).then(|| relative.to_owned())
 }
 
 fn append(prompt: &mut String, text: &str) {

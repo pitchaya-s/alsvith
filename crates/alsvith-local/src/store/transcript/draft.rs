@@ -45,7 +45,9 @@ pub(in crate::store) fn fork_draft(
         && validate_prompt(&input.prompt).is_ok();
     Ok(ForkDraft {
         prompt: editable.then_some(input.prompt),
-        has_sources: !input.attachments.is_empty() || !input.pictures.is_empty(),
+        has_sources: !input.attachments.is_empty()
+            || !input.pictures.is_empty()
+            || !input.excerpts.is_empty(),
     })
 }
 

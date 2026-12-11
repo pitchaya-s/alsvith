@@ -103,6 +103,10 @@ impl Editor {
             response["result"]["agentCapabilities"]["sessionCapabilities"]["resume"],
             json!({})
         );
+        assert_eq!(
+            response["result"]["agentCapabilities"]["promptCapabilities"]["embeddedContext"],
+            true
+        );
     }
 
     fn new_session(&mut self, id: u64, cwd: &Path) -> String {
@@ -447,6 +451,90 @@ fn exported_events(fixture: &Fixture, session: &str) -> Vec<Value> {
 }
 
 #[cfg(unix)]
+#[test]
+fn editor_selections_and_unsaved_files_reach_the_model_within_the_workspace_rules() {
+    let (fixture, provider) = Fixture::new(vec![
+        chat_text("Read the unsaved file."),
+        chat_text("Read the thread."),
+    ]);
+    fixture.config("openai_compatible");
+    let workspace = fixture.workspace();
+    fs::create_dir_all(workspace.join("src")).unwrap();
+    fs::write(workspace.join("src/lib.rs"), "fn saved() {}\n").unwrap();
+    fs::create_dir_all(workspace.join(".ssh")).unwrap();
+    fs::write(workspace.join(".ssh/id_ed25519"), "PRIVATE KEY\n").unwrap();
+    let resource = |uri: String, text: &str| json!({"type":"resource","resource":{"uri":uri,"mimeType":"text/plain","text":text}});
+    let file = |path: &str| {
+        url::Url::from_file_path(workspace.join(path))
+            .unwrap()
+            .to_string()
+    };
+
+    let mut editor = Editor::start(&fixture);
+    editor.initialize();
+    let session = editor.new_session(2, &workspace);
+    editor.request(
+        3,
+        "session/prompt",
+        json!({"sessionId":session,"prompt":[
+            {"type":"text","text":"Explain this function."},
+            resource(format!("{}#L1:1", file("src/lib.rs")), "fn unsaved() {}"),
+        ]}),
+    );
+    let (answer, _) = editor.response(3);
+    assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
+
+    // A file the workspace keeps from the model stays out, even when the editor sends it.
+    editor.request(
+        4,
+        "session/prompt",
+        json!({"sessionId":session,"prompt":[
+            {"type":"text","text":"Use this key."},
+            resource(file(".ssh/id_ed25519"), "PRIVATE KEY"),
+        ]}),
+    );
+    let (refused, _) = editor.response(4);
+    let message = refused["error"]["message"].as_str().unwrap_or_default();
+    assert!(message.contains(".ssh/id_ed25519"), "{refused}");
+
+    // Context that is not a workspace file, such as an earlier thread, needs no file rules.
+    editor.request(
+        5,
+        "session/prompt",
+        json!({"sessionId":session,"prompt":[
+            resource("zed:///agent/thread/1".into(), "We chose SQLite for storage."),
+        ]}),
+    );
+    let (answer, _) = editor.response(5);
+    assert_eq!(answer["result"]["stopReason"], "end_turn", "{answer}");
+    editor.finish();
+
+    let requests = provider.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    let prompt = |index: usize| {
+        requests[index].body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|item| item["role"] == "user")
+            .unwrap()["content"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let first = prompt(0);
+    assert!(first.starts_with("Explain this function."), "{first}");
+    assert!(first.contains("fn unsaved() {}") && !first.contains("fn saved()"));
+    assert!(first.contains("src/lib.rs#L1:1"));
+    let second = prompt(1);
+    assert!(
+        second.starts_with("Consider the attached content."),
+        "{second}"
+    );
+    assert!(second.contains("We chose SQLite for storage."));
+}
+
 #[test]
 fn editor_discovers_and_runs_scoped_commands_with_attachments() {
     use super::worktrees::git;

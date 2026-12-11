@@ -175,6 +175,10 @@ pub struct TurnInput {
     /// Pictures sent with the prompt that are not workspace files.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub pictures: Vec<Picture>,
+    /// Text sent with the prompt instead of read from the workspace, such as an editor's
+    /// selection or unsaved file.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub excerpts: Vec<Excerpt>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_schema: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -202,6 +206,33 @@ pub struct TurnInput {
     pub scheduling: Scheduling,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delegation: Option<DelegationOrigin>,
+}
+
+/// Text that came with a prompt, named by where it came from.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Excerpt {
+    /// Where the text came from, such as a file URI.
+    pub name: String,
+    pub text: String,
+}
+
+impl Excerpt {
+    const MAX_NAME_BYTES: usize = 2048;
+    const MAX_TEXT_BYTES: usize = 64 * 1024;
+
+    fn validate(&self) -> Result<()> {
+        ensure!(
+            !self.name.trim().is_empty() && self.name.len() <= Self::MAX_NAME_BYTES,
+            "name each excerpt in up to 2 KiB"
+        );
+        ensure!(
+            self.text.len() <= Self::MAX_TEXT_BYTES && !self.text.contains('\0'),
+            "excerpt {:?} must be text of up to 64 KiB",
+            self.name
+        );
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -316,11 +347,14 @@ impl TurnInput {
             validate_prompt(prompt)?;
         }
         ensure!(
-            self.attachments.len() + self.pictures.len() <= 8,
-            "attach up to eight files and pictures per turn"
+            self.attachments.len() + self.pictures.len() + self.excerpts.len() <= 8,
+            "attach up to eight files, pictures and embedded texts per turn"
         );
         for picture in &self.pictures {
             picture.validate()?;
+        }
+        for excerpt in &self.excerpts {
+            excerpt.validate()?;
         }
         ensure!(
             self.extra_instructions.len() <= 64 * 1024,
@@ -345,6 +379,7 @@ impl TurnInput {
                 self.planning.is_some() == matches!(plan, PlanLink::Revise(_))
                     && self.attachments.is_empty()
                     && self.pictures.is_empty()
+                    && self.excerpts.is_empty()
                     && self.subsequent.is_empty()
                     && self.output_schema.is_none()
                     && self.steer_run.is_none(),
@@ -375,6 +410,7 @@ impl TurnInput {
             self.steer_run.is_none()
                 || (self.attachments.is_empty()
                     && self.pictures.is_empty()
+                    && self.excerpts.is_empty()
                     && self.subsequent.is_empty()
                     && self.output_schema.is_none()
                     && self.extra_instructions.is_empty()
@@ -551,11 +587,57 @@ mod tests {
         input.attachments.push("notes.md".into());
         let error = input.validate().unwrap_err();
         assert!(
-            error.to_string().contains("up to eight files and pictures"),
+            error.to_string().contains("up to eight files, pictures"),
             "{error}"
         );
         input.attachments.clear();
         input.steer_run = Some(Uuid::nil());
         assert!(input.validate().is_err());
+    }
+
+    #[test]
+    fn excerpts_count_as_sources_and_must_be_named_text() {
+        let excerpt = Excerpt {
+            name: "file:///project/src/lib.rs#L4:9".into(),
+            text: "fn unsaved() {}".into(),
+        };
+        let mut input = TurnInput {
+            prompt: "Explain this.".into(),
+            excerpts: vec![excerpt.clone(); 8],
+            ..TurnInput::default()
+        };
+        input.validate().unwrap();
+        input.attachments.push("notes.md".into());
+        assert!(input.validate().is_err());
+
+        for refused in [
+            Excerpt {
+                name: " ".into(),
+                ..excerpt.clone()
+            },
+            Excerpt {
+                text: "binary\0".into(),
+                ..excerpt.clone()
+            },
+            Excerpt {
+                text: "x".repeat(64 * 1024 + 1),
+                ..excerpt.clone()
+            },
+        ] {
+            let input = TurnInput {
+                prompt: "Explain this.".into(),
+                excerpts: vec![refused],
+                ..TurnInput::default()
+            };
+            assert!(input.validate().is_err());
+        }
+        // A steering message carries no sources.
+        let steering = TurnInput {
+            prompt: "Also check the tests.".into(),
+            excerpts: vec![excerpt],
+            steer_run: Some(Uuid::nil()),
+            ..TurnInput::default()
+        };
+        assert!(steering.validate().is_err());
     }
 }
