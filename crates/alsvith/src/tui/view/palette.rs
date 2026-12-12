@@ -11,10 +11,13 @@ pub(in crate::tui) struct Palette {
     colors: ColorDepth,
     pub(super) accent: Color,
     pub(super) muted: Color,
-    pub(super) warning: Color,
+    warning: Color,
     pub(super) success: Color,
+    pub(super) danger: Color,
     composer_background: Color,
     composer_foreground: Color,
+    selection_background: Color,
+    selection_foreground: Color,
 }
 
 #[derive(Clone, Copy, Default, Hash)]
@@ -86,6 +89,14 @@ impl Palette {
         };
         let surface = theme.and_then(|theme| theme.composer_background.as_deref());
         let surface_text = theme.and_then(|theme| theme.composer_foreground.as_deref());
+        let composer_background =
+            surface.map_or(Color::Reset, |name| color(Some(name), Color::Black));
+        let composer_foreground =
+            surface_text.map_or(Color::Reset, |name| color(Some(name), Color::White));
+        let selection_color = |name: Option<&str>, inherited: Color, ansi: Color| {
+            name.and_then(|name| name.parse().ok())
+                .map_or(inherited, |color| colors.adapt(color, ansi))
+        };
         Self {
             colors,
             accent: color(theme.and_then(|theme| theme.accent.as_deref()), Color::Cyan),
@@ -98,10 +109,22 @@ impl Palette {
                 theme.and_then(|theme| theme.success.as_deref()),
                 Color::Green,
             ),
-            composer_background: surface
-                .map_or(Color::Reset, |name| color(Some(name), Color::Black)),
-            composer_foreground: surface_text
-                .map_or(Color::Reset, |name| color(Some(name), Color::White)),
+            danger: color(
+                theme.and_then(|theme| theme.danger.as_deref()),
+                Color::LightRed,
+            ),
+            composer_background,
+            composer_foreground,
+            selection_background: selection_color(
+                theme.and_then(|theme| theme.selection_background.as_deref()),
+                composer_background,
+                Color::DarkGray,
+            ),
+            selection_foreground: selection_color(
+                theme.and_then(|theme| theme.selection_foreground.as_deref()),
+                composer_foreground,
+                Color::White,
+            ),
         }
     }
 
@@ -136,8 +159,11 @@ impl Palette {
             "muted" => self.muted,
             "warning" => self.warning,
             "success" => self.success,
+            "danger" => self.danger,
             "surface" => self.composer_background,
             "surface_text" => self.composer_foreground,
+            "selection" => self.selection_background,
+            "selection_text" => self.selection_foreground,
             "default" => Color::Reset,
             name => name.parse().unwrap_or(Color::Reset),
         };
@@ -149,8 +175,11 @@ impl Palette {
     }
 
     pub(in crate::tui) fn selection(self) -> Style {
-        if self.has_composer_surface() {
-            self.composer().add_modifier(Modifier::BOLD)
+        if self.selection_background != Color::Reset {
+            Style::new()
+                .bg(self.selection_background)
+                .fg(self.selection_foreground)
+                .add_modifier(Modifier::BOLD)
         } else {
             Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD)
         }
@@ -162,6 +191,10 @@ impl Palette {
 
     pub(in crate::tui) fn alert(self) -> Style {
         Style::new().fg(self.warning).add_modifier(Modifier::BOLD)
+    }
+
+    pub(super) fn error(self) -> Style {
+        Style::new().fg(self.danger).add_modifier(Modifier::BOLD)
     }
 
     pub(super) fn has_composer_surface(self) -> bool {

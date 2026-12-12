@@ -56,12 +56,12 @@ impl ToolView<'_> {
             ));
             spans.push(Span::raw(" | "));
         }
-        let color = if self.tool.status == Status::Completed {
-            ratatui::style::Style::new().fg(palette.success)
-        } else {
-            palette.alert()
+        let style = match self.tool.status {
+            Status::Completed => ratatui::style::Style::new().fg(palette.success),
+            Status::Failed | Status::Invalid => palette.error(),
+            Status::Denied | Status::Uncertain => palette.alert(),
         };
-        spans.push(Span::styled(clipped(status, width), color));
+        spans.push(Span::styled(clipped(status, width), style));
         Line::from(spans)
     }
 }

@@ -174,7 +174,8 @@ pub(super) fn render(
                 break;
             }
             let focused = Some(index) == selected;
-            painted_selection |= focus.active && focused && row_width > usize::from(gutter) + 2;
+            let active = focus.active && focused;
+            painted_selection |= active && row_width > usize::from(gutter) + 2;
             let marker = if focused { "> " } else { "  " };
             let title_style = if focused {
                 Style::new().add_modifier(Modifier::BOLD)
@@ -190,24 +191,25 @@ pub(super) fn render(
                     Span::raw(" ".repeat(primary_width + 3 - used)),
                     Span::styled(
                         clipped(&detail, row_width - primary_width - 3),
-                        palette.quiet(),
+                        if active {
+                            Style::default()
+                        } else {
+                            palette.quiet()
+                        },
                     ),
                 ]);
             }
             let mut line = Line::from(spans);
-            if focus.active && focused {
+            if active {
                 line.spans.push(Span::raw(
                     " ".repeat(row_width.saturating_sub(line.width())),
                 ));
                 line.style = palette.selection();
-                if palette.has_composer_surface() {
-                    line.spans[0].style = palette.heading();
-                }
             }
             lines.push(line);
             if row_height(index) > 1 && lines.len() < height {
                 let mut detail = clipped(&format!("  {detail}"), row_width);
-                let style = if focused && focus.active {
+                let style = if active {
                     detail.push_str(&" ".repeat(row_width.saturating_sub(detail.width())));
                     palette.selection()
                 } else {

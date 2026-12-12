@@ -58,6 +58,11 @@ def theme_picker(root, port):
     terminal, _ = spawn(root / "theme_picker", local_settings(port))
     with terminal:
         wait_for(terminal, "Ask a question")
+        terminal.sendcontrol("p")
+        wait_for_background(terminal, "> /sessions", "29443f")
+        wait_for_color(terminal, "Search or resume sessions", "eaf8f3", "fg")
+        terminal.send("\x1b")
+        wait_for(terminal, "Search:", present=False)
         turn(terminal, "Hello themes.")
         wait_for(terminal, "Fixture response.")
         message = "▎  Hello themes."
@@ -72,14 +77,25 @@ def theme_picker(root, port):
         # The highlighted theme shows at once, and Esc keeps the theme in use.
         terminal.send("light")
         wait_for_color(terminal, "Color themes", "00707a", "fg")
+        wait_for_background(terminal, "Deeper colors for a light terminal", "d6ebe7")
         terminal.send("\x1b")
         wait_for(terminal, "Color themes", present=False)
         wait_for_background(terminal, message, "202b38")
 
         turn(terminal, "/theme contrast")
         wait_for_background(terminal, message, "000000")
+        terminal.sendcontrol("p")
+        wait_for_background(terminal, "> /sessions", "00ffff")
+        wait_for_color(terminal, "Search or resume sessions", "000000", "fg")
+        terminal.send("\x1b")
+        wait_for(terminal, "Search:", present=False)
         turn(terminal, "/theme mono")
         wait_for_background(terminal, message, "default")
+        terminal.sendcontrol("p")
+        wait_for(terminal, "> /sessions")
+        assert cell(terminal, "> /sessions").reverse
+        terminal.send("\x1b")
+        wait_for(terminal, "Search:", present=False)
         turn(terminal, "/theme nowhere")
         wait_for(terminal, "Unknown theme nowhere. Open /theme to choose one.")
         wait_for_background(terminal, message, "default")
@@ -96,14 +112,28 @@ def theme_picker(root, port):
 
 def theme_settings_are_checked(root, port):
     settings = local_settings(port)
-    settings["ui"] = {"theme": "paper"}
-    settings["themes"] = {"paper": {"label": "A theme of my own", "composer_background": "#FFF8E7"}}
+    settings["ui"] = {"theme": "paper", "diff": {
+        "command": ["printf", r"%s\n", "@@ -1 +1 @@", "-Paper before", "+Paper after"],
+    }}
+    settings["themes"] = {"paper": {
+        "label": "A theme of my own", "composer_background": "#FFF8E7",
+        "danger": "#A32237", "success": "#1D7A3A",
+    }}
     terminal, config = spawn(root / "theme_settings", settings)
     with terminal:
         wait_for(terminal, "Ask a question")
         turn(terminal, "Hello paper.")
         wait_for(terminal, "Fixture response.")
         wait_for_background(terminal, "▎  Hello paper.", "fff8e7")
+        terminal.sendcontrol("p")
+        wait_for_background(terminal, "> /sessions", "fff8e7")
+        terminal.send("\x1b")
+        wait_for(terminal, "Search:", present=False)
+        turn(terminal, "/diff")
+        wait_for_color(terminal, "-Paper before", "a32237", "fg")
+        wait_for_color(terminal, "+Paper after", "1d7a3a", "fg")
+        terminal.send("\x1b")
+        wait_for(terminal, "-Paper before", present=False)
         turn(terminal, "/theme")
         wait_for(terminal, "Selected · A theme of my own")
         terminal.send("\x1b")

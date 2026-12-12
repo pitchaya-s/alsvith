@@ -169,7 +169,7 @@ The command runs as you, outside the sandbox, in the workspace folder or, withou
 
 ## Set colors and display behavior
 
-Choose a theme with `/theme` or set `ui.theme` in Lua. Alsvith ships `terminal` for dark terminals, `light` for light ones, `contrast` with bright colors, `default` with your terminal's own colors, and `mono` without colors. Define more under `themes.NAME`. A theme can supply a `label` for `/theme`, `accent`, `muted`, `warning`, `success`, `composer_background`, and `composer_foreground`. A choice made with `/theme` lasts until you quit or pick **From configuration**. Conversations use the terminal width by default. Set `ui.reading_width` for a narrower reading column and `ui.composer_lines` for the draft height. Use `ui.status.left`, `center`, and `right` for status indicators such as `agent`, `model`, `policy`, and `usage`.
+Choose a theme with `/theme` or set `ui.theme` in Lua. Alsvith ships `terminal` for dark terminals, `light` for light ones, `contrast` with bright colors, `default` with your terminal's own colors, and `mono` without colors. Define more under `themes.NAME`. A choice made with `/theme` lasts until you quit or pick **From configuration**. Conversations use the terminal width by default. Set `ui.reading_width` for a narrower reading column and `ui.composer_lines` for the draft height. Use `ui.status.left`, `center`, and `right` for status indicators such as `agent`, `model`, `policy`, and `usage`.
 
 Use `ui.presentation.labels` to change display labels and `ui.presentation.command_suggestions` for the inline suggestion menu. `ui.reviews.auto_open` and `ui.questions.auto_open` control when a pending interaction opens. `ui.tools` controls default disclosure of tool details by name. [Shipped settings](defaults.md)
 
@@ -243,7 +243,7 @@ Status modules show `archive` and `imported` flags, `workspace`, the workspace's
 
 For the latest model request, `tokens` shows input and output counts, `cost` the estimated USD charge when pricing is available, and `latency` elapsed milliseconds. **Reserved** distinguishes token reservations from provider counts. The existing `usage` combines accumulated output and the latest estimated charge. Add `queue` for pending requests or `display` for the active preset.
 
-Set `themes.NAME.label` to describe the theme in `/theme`, in up to 80 characters. Set `accent` for highlights, `muted` for secondary text, `warning` for warnings, and `success` for successful states. The palette accepts `cyan`, `blue`, `green`, `magenta`, `yellow`, `white`, and RGB hex. Set `composer_background` and `composer_foreground` for the input and user-message surface.
+Set `themes.NAME.label` to describe the theme in `/theme`, in up to 80 characters. Set `accent` for highlights, `muted` for secondary text, `warning` for warnings, `danger` for tool errors and diff deletions, and `success` for successful states and diff additions. The palette accepts terminal color names and RGB hex. Set `composer_background` and `composer_foreground` for the input and user-message surface. Set `selection_background` and `selection_foreground` for highlighted choices in pickers, suggestions, and questions. Omitted selection colors use the corresponding composer color. When there is no background color, the selection uses reverse video.
 
 ### Grid options
 

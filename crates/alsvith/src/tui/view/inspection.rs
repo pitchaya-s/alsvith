@@ -37,7 +37,7 @@ pub(super) fn diff_style(line: &str, palette: Palette) -> Style {
     } else if line.starts_with('+') {
         Style::new().fg(palette.success)
     } else if line.starts_with('-') {
-        Style::new().fg(palette.warning)
+        Style::new().fg(palette.danger)
     } else {
         Style::default()
     }

@@ -1,5 +1,8 @@
 use alsvith_local::config::presentation::CommandSuggestions;
-use ratatui::text::{Line, Span};
+use ratatui::{
+    style::Style,
+    text::{Line, Span},
+};
 
 use unicode_width::UnicodeWidthStr;
 
@@ -49,18 +52,18 @@ pub(super) fn rows(
     for (index, row) in window.iter().enumerate() {
         let name = clipped(&inline(&row.text), name_width);
         let selected = start + index == menu.selected;
-        let style = if selected {
-            palette.selection()
+        let (title_style, detail_style) = if selected {
+            (Style::default(), Style::default())
         } else {
-            palette.heading()
+            (palette.heading(), palette.quiet())
         };
         let padding = name_width - name.width() + 2;
-        let mut spans = vec![Span::styled(name, style)];
+        let mut spans = vec![Span::styled(name, title_style)];
         if labelled && width > name_width + 2 {
             spans.push(Span::raw(" ".repeat(padding)));
             spans.push(Span::styled(
                 clipped(&inline(row.label), width - name_width - 2),
-                palette.quiet(),
+                detail_style,
             ));
         }
         let mut line = Line::from(spans);

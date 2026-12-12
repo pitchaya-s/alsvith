@@ -538,8 +538,11 @@ pub struct Theme {
     pub muted: Option<String>,
     pub warning: Option<String>,
     pub success: Option<String>,
+    pub danger: Option<String>,
     pub composer_background: Option<String>,
     pub composer_foreground: Option<String>,
+    pub selection_background: Option<String>,
+    pub selection_foreground: Option<String>,
 }
 
 pub const UI_ACTIONS: &[&str] = &[

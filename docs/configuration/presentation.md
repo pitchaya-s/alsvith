@@ -90,7 +90,7 @@ return {
 
 ## Shared style and size fields
 
-A `style` table can set `foreground` and `background` colors and Boolean `bold`, `italic`, `underline`, `dim`, `strikethrough`, and `reverse` modifiers. Set a modifier to `false` to clear an inherited value. Colors accept standard terminal color names, `#RRGGBB`, `"default"`, and theme colors `"accent"`, `"muted"`, `"warning"`, `"success"`, `"surface"`, and `"surface_text"`.
+A `style` table can set `foreground` and `background` colors and Boolean `bold`, `italic`, `underline`, `dim`, `strikethrough`, and `reverse` modifiers. Set a modifier to `false` to clear an inherited value. Colors accept standard terminal color names, `#RRGGBB`, `"default"`, and the theme colors `"accent"`, `"muted"`, `"warning"`, `"success"`, `"danger"`, `"surface"`, `"surface_text"`, `"selection"`, and `"selection_text"`.
 
 | Key under `size` | Meaning |
 | --- | --- |
