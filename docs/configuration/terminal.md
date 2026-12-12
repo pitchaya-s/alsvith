@@ -131,7 +131,7 @@ The default `adaptive` layout shows the start screen, then adds a live inspector
 
 `popup` opens a focused picker over the conversation. Under 52 columns or 16 rows it becomes fullscreen, keeping the query and selection. Set `popup_width` from 44 to 144 columns and `popup_height` from 10 to 36 rows. The default limits are 88 columns and 18 rows, including the border. `inspector` docks a picker where the layout has room. `fullscreen` gives the full screen to the picker.
 
-`args.placement` takes precedence over `ui.picker.placements.NAME`, followed by `ui.picker.placement` as resolved by the current display preset. The command palette ships with a popup override. Pickers opened to complete a range in the draft use fullscreen. Picker names match `ui.keys.pickers`. For example, this keeps the palette fullscreen and opens the session browser in a popup.
+`args.placement` takes precedence over `ui.picker.placements.NAME`, followed by `ui.picker.placement` as resolved by the current display preset. The command palette ships as a popup and the task list uses the inspector. Pickers opened to complete a range in the draft use fullscreen. Picker names match `ui.keys.pickers`. For example, this keeps the palette fullscreen and opens the session browser in a popup.
 
 ```lua
 return {

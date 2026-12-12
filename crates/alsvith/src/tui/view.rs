@@ -1,5 +1,5 @@
 use alsvith_local::config::{PickerPlacement, PromptPlacement, Theme, Ui, presentation::Slot};
-use alsvith_protocol::RememberApproval;
+use alsvith_protocol::{RememberApproval, TaskTarget};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
@@ -56,8 +56,15 @@ pub(super) struct SessionInfo {
     pub cost: String,
     pub latency: String,
     pub display: String,
-    pub active: Vec<(String, String)>,
+    pub active: Vec<InspectorTask>,
     pub tasks_key: Option<String>,
+}
+
+pub(super) struct InspectorTask {
+    pub label: String,
+    pub detail: String,
+    pub target: Option<TaskTarget>,
+    pub needs_attention: bool,
 }
 
 pub(super) struct View<'a> {
@@ -145,6 +152,7 @@ pub(super) struct Viewports {
     pub composer: Option<Rect>,
     pub dock: Option<Rect>,
     pub shortcuts: Vec<CommandShortcut>,
+    pub inspector_tasks: Vec<(Rect, TaskTarget)>,
 }
 
 pub(super) struct CommandShortcut {
@@ -332,6 +340,7 @@ fn conversation(
             composer: Some(editor),
             dock: dock.filter(|_| dockable),
             shortcuts,
+            ..Viewports::default()
         },
         ..RenderedFrame::default()
     };
@@ -339,7 +348,7 @@ fn conversation(
         if dockable {
             panel::draw(frame, dock, view, palette, &mut rendered);
         } else {
-            values.inspector(frame, dock, palette);
+            rendered.viewports.inspector_tasks = values.inspector(frame, dock, palette);
         }
     }
     rendered

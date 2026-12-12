@@ -72,6 +72,12 @@ impl Controller {
             "picker.accept" => {
                 if let Some(choice) = picker.chosen().map(|choice| choice.select.clone()) {
                     let completion = picker.completion.clone();
+                    let choice = match choice {
+                        Selection::Task(id) if id == self.current => self
+                            .local_activity_target()
+                            .map_or(Selection::Task(id), Selection::ActivityTask),
+                        choice => choice,
+                    };
                     if matches!(
                         choice,
                         Selection::Question(_)

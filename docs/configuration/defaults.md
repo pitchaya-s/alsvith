@@ -2121,6 +2121,7 @@ return {
       ["placement"] = "fullscreen",
       ["placements"] = {
         ["commands"] = "popup",
+        ["tasks"] = "inspector",
       },
       ["popup_height"] = 18,
       ["popup_width"] = 88,

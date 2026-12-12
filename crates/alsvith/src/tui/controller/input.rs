@@ -116,6 +116,18 @@ impl Controller {
             && self.page.is_none()
             && self.modal.is_none()
             && let Some(view) = self.viewports()
+            && let Some((_, target)) = view
+                .inspector_tasks
+                .iter()
+                .find(|(area, _)| area.contains(position))
+        {
+            self.open_activity_task(*target, None);
+            return Some(false);
+        }
+        if click
+            && self.page.is_none()
+            && self.modal.is_none()
+            && let Some(view) = self.viewports()
             && let Some(shortcut) = view
                 .shortcuts
                 .iter()

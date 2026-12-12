@@ -67,7 +67,7 @@ return {
     composer_lines = 7,
     picker = {
       sort_by = "relevance", placement = "fullscreen", name_share = 60, show_keys = true,
-      placements = { commands = "popup" },
+      placements = { commands = "popup", tasks = "inspector" },
       popup_width = 88, popup_height = 18,
       command_pins = { "sessions", "new", "tasks", "agents", "workspace", "model", "policy", "display" },
     },

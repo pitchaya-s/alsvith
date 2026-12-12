@@ -6,6 +6,7 @@ import pexpect
 from .background import wait_for_value
 from .fixture import BINARY, Fixture, tool_call, turn, wait_for
 from .goals import stop_supervisor
+from .layouts import position, resize
 from .recovery import Journey, kill_owner, provider
 from .sibling_agents import configure_delegation, review_for
 from .supervisor_mcp import submit
@@ -160,6 +161,33 @@ def local_child_approvals(root):
         with journey.tty() as terminal:
             parent, children = launch_local_children(journey, terminal)
             pending_children(journey, parent, children)
+
+            resize(terminal, 150, 34)
+            child = "Child · Check the workshop venue."
+            wait_for(terminal, child)
+            terminal.send("Draft beside child activity")
+            wait_for(terminal, "> Draft beside child activity")
+            row, column = position(terminal, child)
+            terminal.send(f"\x1b[<0;{column + 1};{row + 1}M")
+            wait_for(terminal, "Target: venue.md")
+            dismiss(terminal, "Review pending")
+            wait_for(terminal, "> Draft beside child activity")
+
+            terminal.sendcontrol("t")
+            wait_for(terminal, "F3 chat")
+            terminal.send("\x1bOR and the transcript")
+            wait_for(terminal, "> Draft beside child activity and the transcript")
+            wait_for(terminal, "F3 focus panel")
+            terminal.send("\x1bOR")
+            wait_for(terminal, "F3 chat")
+            terminal.send("\r")
+            wait_for(terminal, "Task · general")
+            terminal.send("\x1b")
+            wait_for(terminal, "Search:")
+            dismiss(terminal, "Search:")
+            terminal.sendcontrol("u")
+            wait_for(terminal, "> Draft beside child activity", present=False)
+            resize(terminal, 118, 29)
 
             turn(terminal, "/root-tasks")
             wait_for(terminal, "Tasks")

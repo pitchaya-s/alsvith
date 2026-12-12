@@ -254,12 +254,18 @@ impl<'a, 'view> ChromeValues<'a, 'view> {
         }
     }
 
-    pub(super) fn inspector(&self, frame: &mut Frame<'_>, area: Rect, palette: Palette) {
+    pub(super) fn inspector(
+        &self,
+        frame: &mut Frame<'_>,
+        area: Rect,
+        palette: Palette,
+    ) -> Vec<(Rect, alsvith_protocol::TaskTarget)> {
         let width = usize::from(area.width);
         let info = &self.view.info;
         let components = &self.view.settings.presentation.inspector;
         let mut rows = self.panel_rows("inspector", components, width, palette);
         let height = usize::from(area.height);
+        let mut targets = Vec::new();
         if let Some(index) = rows
             .iter()
             .enumerate()
@@ -290,11 +296,29 @@ impl<'a, 'view> ChromeValues<'a, 'view> {
             } else {
                 available.saturating_sub(1) / 2
             };
-            for (name, status) in info.active.iter().take(visible) {
-                rows.push(Line::raw(clipped(&inline(name), width)));
+            for task in info.active.iter().take(visible) {
+                let action = task.target.filter(|_| self.view.settings.mouse);
+                if let Some(target) = action {
+                    targets.push((
+                        Rect::new(area.x, area.y + rows.len() as u16, area.width, 2),
+                        target,
+                    ));
+                }
                 rows.push(Line::styled(
-                    clipped(&inline(status), width),
-                    palette.quiet(),
+                    clipped(&inline(&task.label), width),
+                    if action.is_some() {
+                        palette.heading()
+                    } else {
+                        Default::default()
+                    },
+                ));
+                rows.push(Line::styled(
+                    clipped(&inline(&task.detail), width),
+                    if task.needs_attention {
+                        palette.alert()
+                    } else {
+                        palette.quiet()
+                    },
                 ));
             }
             if visible < total {
@@ -305,6 +329,7 @@ impl<'a, 'view> ChromeValues<'a, 'view> {
             }
         }
         draw_lines(frame, area, rows);
+        targets
     }
 
     fn status_rows(&self, width: usize, palette: Palette, welcome: bool) -> Vec<Line<'static>> {

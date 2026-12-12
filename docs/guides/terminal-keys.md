@@ -122,8 +122,8 @@ These are the shipped shortcuts. The focused composer, transcript, picker, or fo
 | Ctrl+R | Open prompt history. |
 | Ctrl+F | Find a message in this conversation. |
 | F2, F4 | Open pending reviews or questions. |
-| F3 | Move focus between the conversation and the docked picker or inspector. |
-| Ctrl+T | Open task activity. |
+| F3 | Move focus between the conversation and the open docked panel. |
+| Ctrl+T | Open task activity in the inspector when space allows. |
 | Tab | Complete the highlighted suggestion. Without a suggestion menu, cycle approval policies. |
 | Ctrl+Space | Complete an inline suggestion, open the matching picker, or change focus. |
 | Page Up, Page Down | Scroll the transcript by a page. |

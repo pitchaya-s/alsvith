@@ -843,9 +843,12 @@ fn split_inspector_yields_to_docked_pages_and_small_screens() {
     view.layout = Some("split");
     view.info.agent = "reviewer".into();
     view.info.tokens = "120 in / 15 out".into();
-    view.info
-        .active
-        .push(("Check formatting".into(), "Running".into()));
+    view.info.active.push(InspectorTask {
+        label: "Check formatting".into(),
+        detail: "Running".into(),
+        target: None,
+        needs_attention: false,
+    });
     let wide = snapshot(114, 26, &view);
     for value in ["History", "reviewer", "120 in / 15 out", "Check formatting"] {
         assert!(wide.contains(value), "{wide}");

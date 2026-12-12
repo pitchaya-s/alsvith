@@ -12,7 +12,7 @@ use crate::{
     tui::{
         picker::{Choice, Picker, Selection},
         state::{Session, first_line},
-        view::Overlay,
+        view::{InspectorTask, Overlay},
     },
 };
 
@@ -45,22 +45,48 @@ impl TaskPage {
 }
 
 impl Controller {
-    pub(in crate::tui::controller) fn inspector_tasks(&self) -> Vec<(String, String)> {
+    pub(in crate::tui::controller) fn local_activity_target(&self) -> Option<TaskTarget> {
+        let session = self.session();
+        Some(TaskTarget {
+            session_id: session.id,
+            request_id: session.task.as_ref()?.request?,
+        })
+    }
+
+    pub(in crate::tui::controller) fn inspector_tasks(&self) -> Vec<InspectorTask> {
         let session = self.session();
         let mut rows = Vec::new();
+        let activity = session.activity.as_ref();
+        let inspector_row = |choice: Choice, target: Option<TaskTarget>| InspectorTask {
+            label: choice.primary,
+            detail: choice.detail,
+            target,
+            needs_attention: target.zip(activity).is_some_and(|(target, activity)| {
+                activity.review_for(target).is_some()
+                    || activity
+                        .questions
+                        .iter()
+                        .any(|question| question.target.task == target)
+            }),
+        };
         if session.task.is_some() {
-            let task = local_task(session);
-            rows.push((task.primary, task.detail));
+            rows.push(inspector_row(
+                local_task(session),
+                self.local_activity_target(),
+            ));
         }
-        if let Some(activity) = &session.activity {
+        if let Some(activity) = activity {
             for task in activity
                 .active()
                 .filter(|task| session.task.is_none() || task.receipt.session_id != session.id)
             {
-                let choice = durable_task(activity, task);
-                rows.push((choice.primary, choice.detail));
+                rows.push(inspector_row(
+                    durable_task(activity, task),
+                    Some(task.receipt.target()),
+                ));
             }
         }
+        rows.sort_by_key(|task| !task.needs_attention);
         rows
     }
 
