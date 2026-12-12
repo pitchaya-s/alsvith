@@ -88,7 +88,9 @@ pub use ui::{
 };
 pub use validation::validate_id;
 pub use workflow::{Workflow, WorkflowPlan};
-pub use workspace::{CheckpointLimits, EditHistory, ListScope, WorkspaceConfig, WorkspaceRoot};
+pub use workspace::{
+    CheckpointLimits, EditHistory, ListScope, MAX_FOLDERS, WorkspaceConfig, WorkspaceRoot,
+};
 
 const MAX_CONFIG_BYTES: usize = 1024 * 1024;
 
@@ -206,6 +208,14 @@ impl ConfigScope {
             bail!("valid configuration changes are available. Reload or restart before continuing");
         }
         Ok(())
+    }
+}
+
+/// The path with a leading `~` replaced by the home folder, or `None` when there is none.
+pub(crate) fn expand_home(path: &Path) -> Option<PathBuf> {
+    match path.strip_prefix("~") {
+        Ok(rest) => Some(env::home_dir()?.join(rest)),
+        Err(_) => Some(path.to_owned()),
     }
 }
 

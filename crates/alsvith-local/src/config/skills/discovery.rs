@@ -13,7 +13,9 @@ use serde::Serialize;
 use super::{Discovery, Document, Library, Origin, Overrides, Selector, Summary};
 use crate::{config::validate_id, workspace::Workspace};
 
-use file::{Directory, SkillFile, expand_home, unavailable};
+use file::{Directory, SkillFile, unavailable};
+
+use crate::config::expand_home;
 use policy::Selection;
 
 pub struct Matches {

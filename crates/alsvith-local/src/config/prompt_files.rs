@@ -126,7 +126,7 @@ pub fn roots<'a>(
         .paths
         .user
         .iter()
-        .filter_map(|path| expand_home(path))
+        .filter_map(|path| super::expand_home(path))
         .map(|path| PromptRoot {
             path: config_root.join(path),
             origin: PromptOrigin::User,
@@ -339,13 +339,6 @@ fn split_words(text: &str) -> Vec<String> {
         words.push(word);
     }
     words
-}
-
-fn expand_home(path: &Path) -> Option<PathBuf> {
-    match path.strip_prefix("~") {
-        Ok(rest) => Some(std::env::home_dir()?.join(rest)),
-        Err(_) => Some(path.to_owned()),
-    }
 }
 
 #[cfg(test)]

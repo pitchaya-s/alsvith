@@ -43,7 +43,7 @@ struct Cli {
     #[cfg(unix)]
     #[arg(long, global = true, help_heading = "Global options", conflicts_with_all = [
         "config", "data_dir", "profile", "agent", "policy", "connection", "model", "effort", "workspace",
-        "no_workspace", "worktree", "share_workspace", "no_share_workspace", "trust_project", "ask_key",
+        "no_workspace", "add_dir", "worktree", "share_workspace", "no_share_workspace", "trust_project", "ask_key",
         "enable_skill_group", "disable_skill_group"
     ])]
     socket: Option<PathBuf>,
@@ -79,6 +79,15 @@ struct Cli {
     /// Select a folder for workspace tools. The default is the launch directory.
     #[arg(long, global = true, help_heading = "Global options")]
     workspace: Option<PathBuf>,
+    /// Let the file tools also read this folder beside the workspace. Repeat for more folders.
+    #[arg(
+        long,
+        global = true,
+        help_heading = "Global options",
+        value_name = "DIR",
+        conflicts_with = "no_workspace"
+    )]
+    add_dir: Vec<PathBuf>,
     /// Create or reopen a named Git worktree and use it as the workspace.
     #[arg(
         long,
@@ -463,6 +472,12 @@ async fn dispatch(mut cli: Cli) -> Result<u8> {
                 WorkspaceSelection::Directory,
             )
         },
+        folders: cli
+            .add_dir
+            .iter()
+            .map(std::path::absolute)
+            .collect::<io::Result<_>>()
+            .context("resolve an added folder")?,
         share_workspace: if cli.share_workspace {
             Some(true)
         } else {

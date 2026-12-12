@@ -2439,6 +2439,7 @@ return {
     },
     ["exclude"] = alsvith.array({}),
     ["folder_guides"] = true,
+    ["folders"] = alsvith.array({}),
     ["guide_max_bytes"] = 32768,
     ["guide_names"] = {
       "AGENTS.md",

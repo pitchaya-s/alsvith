@@ -61,6 +61,8 @@ pub struct Options {
     pub effort: Option<ReasoningEffort>,
     pub discovered_context_window: Option<usize>,
     pub workspace: WorkspaceSelection,
+    /// Absolute folders beside the workspace that the read tools can also read.
+    pub folders: Vec<PathBuf>,
     pub share_workspace: Option<bool>,
     pub trust_project: bool,
     pub tool_selection: ToolSelection,
@@ -119,6 +121,14 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// The folders beside the workspace that the read tools can read, by name.
+    pub fn added_folders(&self) -> impl Iterator<Item = (&str, &std::path::Path)> {
+        self.toolbox
+            .folders()
+            .iter()
+            .map(|folder| (folder.name.as_str(), folder.workspace.root()))
+    }
+
     pub fn file_access(&self, path: &std::path::Path) -> Result<FileAccess> {
         self.toolbox.file_access(path)
     }
@@ -341,6 +351,23 @@ impl Engine {
                 (None, Vec::new(), None)
             }
         };
+        let folders = match workspace.as_ref() {
+            Some(workspace) => crate::workspace::folders::open(
+                workspace,
+                &config.settings.workspace.folders,
+                &options.folders,
+                &config.settings.workspace.exclude,
+                config.settings.workspace.respect_gitignore,
+                store.directory(),
+            )?,
+            None => {
+                ensure!(
+                    options.folders.is_empty(),
+                    "added folders need a selected workspace"
+                );
+                Vec::new()
+            }
+        };
         let mut connection_notices = Vec::new();
         if let Some(suggestion) = suggestion.filter(|suggestion| *suggestion != name) {
             connection_notices.push(ConnectionNotice::ProjectProfile(suggestion));
@@ -368,6 +395,7 @@ impl Engine {
             workspace_shared,
             process_available,
         )?
+        .with_folders(folders)?
         .with_config_scope(config.scope.clone())
         .with_process_settings(&config.settings.execution.process)
         .with_language_servers(&config.settings.language_servers)

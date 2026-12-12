@@ -128,8 +128,19 @@ impl Toolbox {
     }
 
     fn path_permission(&self, name: &str, arguments: &Value) -> Option<Rule> {
-        let workspace = self.workspace()?;
         let path = arguments.get("path").and_then(Value::as_str).map(Path::new);
+        if let Some(folder) = arguments.get(super::folders::FOLDER_ARGUMENT) {
+            // A call that names no added folder fails while it is prepared.
+            let folder = self
+                .folders()
+                .iter()
+                .find(|candidate| Some(candidate.name.as_str()) == folder.as_str())?;
+            return match name {
+                "files_read" => path.map(|path| folder.workspace.path_read(path)),
+                _ => None,
+            };
+        }
+        let workspace = self.workspace()?;
         match name {
             "files_read" => path.map(|path| workspace.path_read(path)),
             "files_edit" | "files_replace" => path.map(|path| workspace.path_edit(path)),

@@ -1,5 +1,6 @@
 pub mod checkpoints;
 mod discovery;
+pub(crate) mod folders;
 mod git;
 mod permissions;
 pub(crate) mod review;

@@ -48,6 +48,7 @@ Place a global option before or after the subcommand. Use the same configuration
 | `--model ID` | Select an exact model ID on the connection. This overrides `ALSVITH_MODEL` and the connection default. |
 | `--effort LEVEL` | Select an available reasoning level or `default` to leave it to the provider. |
 | `--workspace DIRECTORY` | Select the folder used by workspace tools, sources, and scoped listings. The shipped default is the launch folder. |
+| `--add-dir DIR` | Let the file tools also read this folder beside the workspace, without changing it. Repeat for more folders. [Added folders](../configuration/workspace.md#added-folders) |
 | `--worktree NAME` | Create or reopen a named Git worktree for this run. Use `--workspace` to select its source checkout. [Worktrees](worktrees.md) |
 | `--no-workspace` | Start in personal mode. This is an alternative to selecting or trusting a workspace. |
 | `--share-workspace` | Allow the remote provider to receive eligible automatic workspace context and tool results. |

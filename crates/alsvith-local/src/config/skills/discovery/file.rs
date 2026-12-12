@@ -156,13 +156,6 @@ impl SkillFile {
     }
 }
 
-pub(super) fn expand_home(path: &Path) -> Option<PathBuf> {
-    match path.strip_prefix("~") {
-        Ok(relative) => std::env::home_dir().map(|home| home.join(relative)),
-        Err(_) => Some(path.to_owned()),
-    }
-}
-
 pub(super) fn unavailable(error: &anyhow::Error) -> bool {
     #[cfg(unix)]
     if let Some(errno) = error.downcast_ref::<rustix::io::Errno>() {

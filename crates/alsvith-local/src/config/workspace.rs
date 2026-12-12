@@ -3,6 +3,9 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
+/// The most folders a session can read beside its workspace.
+pub const MAX_FOLDERS: usize = 8;
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct WorkspaceConfig {
@@ -24,6 +27,9 @@ pub struct WorkspaceConfig {
     pub source_scan_limit: usize,
     pub edit_history: EditHistory,
     pub checkpoints: CheckpointLimits,
+    /// Folders outside the workspace that the file tools can read, each by its folder name.
+    #[serde(deserialize_with = "super::list")]
+    pub folders: Vec<PathBuf>,
 }
 
 impl Default for WorkspaceConfig {
@@ -42,6 +48,7 @@ impl Default for WorkspaceConfig {
             source_scan_limit: 100_000,
             edit_history: EditHistory::default(),
             checkpoints: CheckpointLimits::default(),
+            folders: Vec::new(),
         }
     }
 }
@@ -70,6 +77,14 @@ impl WorkspaceConfig {
         ensure!(
             (256..=1024 * 1024).contains(&self.guide_max_bytes),
             "workspace.guide_max_bytes must be from 256 bytes to 1 MiB"
+        );
+        ensure!(
+            self.folders.len() <= MAX_FOLDERS,
+            "workspace.folders holds at most {MAX_FOLDERS} folders"
+        );
+        ensure!(
+            self.folders.iter().all(|path| !path.as_os_str().is_empty()),
+            "workspace.folders cannot hold an empty path"
         );
         self.checkpoints.validate()
     }

@@ -8,6 +8,7 @@ return {
     guide_max_bytes = 32 * 1024,
     respect_gitignore = true,
     edit_history = { enabled = true, max_entries = 128, max_bytes = 64 * 1024 * 1024 },
+    folders = {},
   },
   defaults = {
     profile = "general",

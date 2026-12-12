@@ -3,7 +3,7 @@
 
 use std::{
     collections::BTreeMap,
-    env, fs,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -186,7 +186,7 @@ fn discover(config_root: &Path, settings: &PluginSettings) -> Result<Vec<(String
         }
     }
     for path in &settings.paths {
-        let path = expand_home(path)?;
+        let path = super::expand_home(path).context("home directory is unavailable")?;
         let root = config_root.join(path);
         ensure!(
             root.join(PLUGIN_FILE).is_file(),
@@ -287,15 +287,6 @@ fn resolve_paths(table: &mut Map<String, Value>, root: &Path) -> Result<()> {
         }
     }
     Ok(())
-}
-
-fn expand_home(path: &Path) -> Result<PathBuf> {
-    match path.strip_prefix("~") {
-        Ok(rest) => Ok(env::home_dir()
-            .context("home directory is unavailable")?
-            .join(rest)),
-        Err(_) => Ok(path.to_owned()),
-    }
 }
 
 #[cfg(test)]

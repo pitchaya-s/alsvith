@@ -223,6 +223,7 @@ impl Engine {
             self.workspace_shared,
             false,
         )?
+        .with_folders(self.toolbox.folders().to_vec())?
         .with_config_scope(self.config.scope.clone())
         .with_lua_tools(&self.config.settings.custom_tools);
         let origin = DelegationOrigin {

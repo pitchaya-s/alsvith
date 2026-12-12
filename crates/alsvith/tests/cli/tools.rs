@@ -374,3 +374,134 @@ fn an_absolute_path_in_the_workspace_gets_its_relative_form_back() {
     );
     assert_eq!(server.join().unwrap().len(), 3);
 }
+
+#[test]
+fn added_folders_are_read_by_name_under_the_path_rules_and_never_changed() {
+    let beside = tempdir().unwrap();
+    let beside = beside.path().canonicalize().unwrap();
+    for (path, content) in [
+        ("api/README.md", "The API listens on port 7070.\n"),
+        ("api/secret.txt", "hunter2\n"),
+        ("docs/guide.md", "Start with the API.\n"),
+    ] {
+        let path = beside.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+    let (fixture, server) = Fixture::new(vec![
+        chat_call(
+            "files_read",
+            json!({"folder": "api", "path": "README.md"}),
+            true,
+        ),
+        chat_call("files_list", json!({"folder": "docs"}), true),
+        chat_call(
+            "files_read",
+            json!({"folder": "api", "path": "secret.txt"}),
+            true,
+        ),
+        chat_call(
+            "files_edit",
+            json!({"folder": "api", "path": "README.md", "text": "Changed.\n"}),
+            true,
+        ),
+        chat_call(
+            "files_read",
+            json!({"folder": "web", "path": "index.md"}),
+            true,
+        ),
+        chat_text("The API listens on port 7070."),
+    ]);
+    let config = fixture.config("openai_compatible");
+    let settings = fs::read_to_string(&config).unwrap().replace(
+        "return settings",
+        &format!(
+            "settings.workspace = {{ folders = {{ {:?} }} }}\n\
+             settings.policies = {{ scoped = {{ workspace_edit = 'allow', workspace_paths = {{ {{ pattern='**/secret.txt', read='deny' }} }} }} }}\n\
+             settings.profiles.general.policy = 'scoped'\nreturn settings",
+            beside.join("api")
+        ),
+    );
+    fs::write(config, settings).unwrap();
+    let root = fixture.workspace();
+    let output = fixture
+        .app()
+        .arg("--workspace")
+        .arg(&root)
+        .arg("--add-dir")
+        .arg(beside.join("docs"))
+        .args(["run", "--json", "Which port does the API use?"])
+        .output()
+        .unwrap();
+    successful(output.clone());
+    let journal = events(&output.stdout);
+    let targets: Vec<_> = journal
+        .iter()
+        .filter(|event| event["event"] == "tool_started")
+        .map(|event| event.to_string())
+        .collect();
+    assert!(targets[0].contains("api:README.md"), "{targets:?}");
+    let results: Vec<_> = journal
+        .iter()
+        .filter(|event| event["event"] == "tool_finished")
+        .map(|event| {
+            (
+                event["result"]["status"].as_str().unwrap().to_owned(),
+                event["result"]["content"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(results.len(), 5, "{results:?}");
+    assert_eq!(results[0].0, "completed");
+    assert!(results[0].1.contains("port 7070"), "{results:?}");
+    assert_eq!(results[1].0, "completed");
+    assert!(results[1].1.contains("guide.md"), "{results:?}");
+    assert_ne!(results[2].0, "completed");
+    assert!(!results[2].1.contains("hunter2"), "{results:?}");
+    assert!(
+        results[3].1.contains("added folders are read-only"),
+        "{results:?}"
+    );
+    assert!(
+        results[4].1.contains(r#"no added folder is named "web""#),
+        "{results:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(beside.join("api/README.md")).unwrap(),
+        "The API listens on port 7070.\n"
+    );
+    assert!(!root.join("README.md").exists());
+
+    let requests = server.join().unwrap();
+    let offered = requests[0].body["tools"].as_array().unwrap();
+    let folder_argument = |name: &str| {
+        offered
+            .iter()
+            .find(|tool| tool["function"]["name"] == name)
+            .map(|tool| tool["function"]["parameters"]["properties"]["folder"]["enum"].clone())
+    };
+    for name in ["files_read", "files_list", "files_search", "code_outline"] {
+        assert_eq!(
+            folder_argument(name),
+            Some(json!(["api", "docs"])),
+            "{name}"
+        );
+    }
+    assert_eq!(folder_argument("files_edit"), Some(Value::Null));
+
+    let refused = fixture
+        .app()
+        .arg("--workspace")
+        .arg(&root)
+        .arg("--add-dir")
+        .arg(root.parent().unwrap())
+        .args(["run", "Read the guide."])
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("holds the workspace"),
+        "{}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+}

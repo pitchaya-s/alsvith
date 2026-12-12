@@ -10,6 +10,7 @@ Alsvith uses the launch folder as its default workspace and enables eligible wor
 | Share items you select explicitly with a remote provider | `--no-share-workspace` |
 | Let the selected provider receive eligible workspace content | `--share-workspace` |
 | Use a specific folder | `--workspace DIRECTORY` |
+| Also let the read tools read a folder beside the workspace, without changing it | `--add-dir DIR` |
 | Admit the restricted settings in a project's `.alsvith/config.lua` | `--trust-project` |
 
 A saved request carries its recipient and workspace scope. Review the selected connection before adding an attachment or granting an action. [Workspace and Lua settings](configuration.md#workspace-settings)

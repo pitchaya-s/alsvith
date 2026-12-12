@@ -20,6 +20,7 @@ The user file defaults to `~/.alsvith/config.lua`. Use `--config FILE` for an al
 | `root` | Path, `true`, or `false`. Default `"."` | Select the launch-relative or absolute workspace. `true` selects the launch directory. `false` starts personal mode. |
 | `share` | Boolean, `true` | Allow eligible automatic workspace access for remote providers. Explicit attachments remain selectable with `false`. |
 | `list_scope` | `"workspace"`, `"global"`, or `"session"`. Default `"workspace"` | Set the starting scope for session and task pickers. An invocation can set its own scope. |
+| `folders` | List of up to 8 paths, empty | Let the read tools also read these folders beside the workspace. [Added folders](#added-folders) |
 | `exclude` | List of workspace-relative glob patterns, empty | Exclude paths from eligible file operations and workspace source discovery. |
 | `instructions` | List of workspace-relative instruction paths, empty | Select guidance included by the agent's `workspace` context source under the sharing and path rules. |
 | `discover_instructions` | Boolean, `true` | Include the workspace's own guide as guidance when one exists. |
@@ -43,6 +44,30 @@ Checkpoint limits must allow at least one path and one byte, and the per-file, c
 `files_list`, `files_search`, `@` file suggestions, and the `/attach` picker apply `.gitignore` patterns within the selected workspace. Patterns apply relative to the folder containing the ignore file, and rules in subfolders can override rules from above. Discovery matches paths on disk, including tracked files. Set `workspace.respect_gitignore = false` in your Lua configuration to include paths that match ignore patterns.
 
 Use `workspace.exclude` and workspace path rules to control access. Explicit file reads and attachments follow those rules. [Workspace path rules](policies.md#workspace-path-rules)
+
+## Added folders
+
+A task can need files from outside the workspace, such as a neighbouring repository or a library's sources. List such folders in `workspace.folders`, or add one for a single run with `--add-dir DIR`, which you can repeat. A relative path in the settings starts at the workspace folder, `~/` starts at your home folder, and a relative `--add-dir` starts at the launch folder. A session reads at most 8 added folders.
+
+```lua
+return {
+  workspace = {
+    folders = { "../api", "~/src/shared-lib" },
+  },
+}
+```
+
+The model reads an added folder by naming it in the `folder` argument of `files_read`, `files_list`, `files_search`, and `code_outline`, with paths relative to that folder. Each folder is named after its last path component, with characters other than letters, digits, `-`, `_`, and `.` replaced by `-`. A second folder with the same name gets `-2`, and so on. Tool activity shows the folder name before the path, such as `api:src/main.rs`, and `/context` lists each folder with its location.
+
+Added folders are read-only. The edit tools refuse the `folder` argument and change only the workspace. Reads follow the same rules as in the workspace:
+
+- `workspace.exclude`, the folders Alsvith always hides such as `.git` and `.ssh`, and `.gitignore` when `respect_gitignore` is on.
+- The active policy's workspace path rules, matched against paths inside the folder. A rule for `**/*.pem` covers every added folder, and a rule for `src/**` covers each folder's own `src`.
+- Approvals you remember for a read in an added folder apply only to that folder.
+
+Sandboxed commands can read the added folders and cannot change them. Attachments and `@` file suggestions cover the workspace only.
+
+A folder inside the workspace is skipped, because the workspace already holds it. Alsvith refuses to start with a folder that holds the workspace or the Alsvith data folder, or one inside `.ssh`, `.config`, `.git`, or another folder it keeps private. Added folders need a workspace: `--add-dir` with `--no-workspace` is an error, and `workspace.folders` has no effect without a workspace. A repository's project configuration cannot add folders. Conversations do not save their folders, so a resumed conversation reads the folders of the current launch.
 
 ## Workspace guidance
 

@@ -4,6 +4,7 @@ mod catalog;
 mod checks;
 mod code;
 mod filesystem;
+mod folders;
 mod lua;
 mod mcp_search;
 pub(crate) mod process;
@@ -33,7 +34,7 @@ use crate::{
     config::{ConfigScope, Policy, ToolFilter},
     mcp::RemoteServer,
     store::edits::EditRecorder,
-    workspace::Workspace,
+    workspace::{Workspace, folders::Folder},
 };
 
 use catalog::{BUILTIN_TOOLS, effect, specification};
@@ -120,6 +121,8 @@ pub struct Toolbox {
     background: process::background::Processes,
     /// The language servers `code_lookup` asks, when any is configured.
     language_servers: Option<crate::lsp::LanguageServers>,
+    /// Folders outside the workspace that the read tools can read by name.
+    folders: Arc<[Folder]>,
 }
 
 impl Toolbox {
@@ -157,6 +160,7 @@ impl Toolbox {
             folder_guides: None,
             background: Default::default(),
             language_servers: None,
+            folders: Arc::from([]),
         })
     }
 
@@ -187,6 +191,35 @@ impl Toolbox {
             .then(|| filesystem::FolderGuides::new(&settings.guide_names, settings.guide_max_bytes))
             .flatten();
         self
+    }
+
+    /// Let the read tools read these folders by name, under the workspace's path rules. Commands
+    /// can read them too.
+    pub(crate) fn with_folders(mut self, folders: Vec<Folder>) -> Result<Self> {
+        self.folders = folders.into();
+        self.apply_path_rules()?;
+        Ok(self)
+    }
+
+    /// The folders outside the workspace that the read tools can read.
+    pub(crate) fn folders(&self) -> &[Folder] {
+        &self.folders
+    }
+
+    fn apply_path_rules(&mut self) -> Result<()> {
+        if let Some(workspace) = self.workspace.as_mut() {
+            workspace.set_permissions(&self.policy.workspace_paths)?;
+        }
+        if !self.folders.is_empty() {
+            let mut folders = self.folders.to_vec();
+            for folder in &mut folders {
+                folder
+                    .workspace
+                    .set_permissions(&self.policy.workspace_paths)?;
+            }
+            self.folders = folders.into();
+        }
+        Ok(())
     }
 
     pub fn with_config_scope(mut self, scope: ConfigScope) -> Self {
@@ -262,10 +295,18 @@ impl Toolbox {
     }
 
     fn process_scope(&self) -> process::ProcessScope {
+        let mut settings = self.process_settings.clone();
+        if !self.folders.is_empty() {
+            Arc::make_mut(&mut settings).read.extend(
+                self.folders
+                    .iter()
+                    .map(|folder| folder.workspace.root().display().to_string()),
+            );
+        }
         process::ProcessScope {
             mode: self.policy.command_mode(),
             network: self.policy.command_network(),
-            settings: self.process_settings.clone(),
+            settings,
         }
     }
 
@@ -354,10 +395,7 @@ impl Toolbox {
 
     pub(crate) fn restrict_approvals(&mut self, admitted: &Policy) -> Result<()> {
         self.policy = self.policy.restricted_by(admitted);
-        if let Some(workspace) = self.workspace.as_mut() {
-            workspace.set_permissions(&self.policy.workspace_paths)?;
-        }
-        Ok(())
+        self.apply_path_rules()
     }
 
     pub(crate) fn stdio_allowed(&self, policy: &Policy) -> bool {
@@ -409,7 +447,7 @@ impl Toolbox {
                             .map(crate::lsp::LanguageServers::extensions)
                             .unwrap_or_default(),
                     ),
-                    _ => specification(name),
+                    _ => folders::add_argument(specification(name), &self.folders),
                 },
                 permission: access.unwrap_or(Rule::Deny),
                 effect,
@@ -547,12 +585,19 @@ impl Tools for Toolbox {
     async fn validate_scope(&self) -> Result<()> {
         let config = self.config_scope.clone();
         let workspace = self.workspace.clone();
+        let folders = self.folders.clone();
         tokio::task::spawn_blocking(move || {
             if let Some(config) = config.as_ref() {
                 config.validate()?;
             }
             if let Some(workspace) = workspace.as_ref() {
                 workspace.validate_scope()?;
+            }
+            for folder in folders.iter() {
+                folder
+                    .workspace
+                    .validate_scope()
+                    .with_context(|| format!("the added folder {} changed", folder.name))?;
             }
             Ok(())
         })
@@ -625,6 +670,24 @@ impl Tools for Toolbox {
             let background = self.background.clone();
             return tokio::task::spawn_blocking(move || {
                 process::prepare_start(&workspace, request, project_workspace, &process, background)
+            })
+            .await
+            .context("tool planner stopped")?
+            .map(|action| self.attend(call, action));
+        }
+        if let Some((owned, folder)) = folders::split(call, &self.folders)? {
+            let folder = folder.clone();
+            let workspace = folder.workspace.clone();
+            let files = filesystem::FileTools {
+                edit_recorder: None,
+                scope: None,
+                guides: None,
+                language_servers: None,
+            };
+            return tokio::task::spawn_blocking(move || {
+                filesystem::prepare(owned, workspace, files).map(|action| {
+                    Box::new(folders::InFolder::new(action, folder)) as Box<dyn Action>
+                })
             })
             .await
             .context("tool planner stopped")?

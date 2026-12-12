@@ -458,6 +458,15 @@ impl Session {
             (Some(_), true) => "\nEligible workspace context may be sent to this model.",
             (Some(_), false) => "\nOnly explicit attachments are included. Use /workspace to share eligible content.",
         });
+        let folders: Vec<_> = self
+            .engine
+            .added_folders()
+            .map(|(name, root)| format!("{name} · {}", root.display()))
+            .collect();
+        if !folders.is_empty() {
+            text.push_str("\n\nAdded folders, read-only\n");
+            text.push_str(&folders.join("\n"));
+        }
         text.push_str(&format!(
             "\n\nProfile\n{}\n\nAgent\n{}\n\nApproval policy\n{}\n\nReasoning effort\n{}",
             self.engine.profile,
