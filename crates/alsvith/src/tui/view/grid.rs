@@ -40,7 +40,7 @@ pub(super) fn render(
     let values = ChromeValues::new(view, area.height);
     let grid = Grid::new(area, view, &values, palette, layout)?;
     let dock = grid.inspector.filter(|slot| panel::fits(view, *slot));
-    if view.panel_focused && dock.is_none() && view.overlay.is_some() {
+    if view.panel_focused && dock.is_none() && panel::can_dock(view) {
         return Some(panel::fullscreen(frame, area, view, palette));
     }
 

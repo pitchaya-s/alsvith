@@ -77,6 +77,7 @@ impl Controller {
                             "Selected layout".into()
                         } else {
                             match name {
+                                "adaptive" => "Conversation with an inspector on wide terminals",
                                 "conversation" => "Start screen and full conversation",
                                 "compact" => "One-line draft, minimal spacing",
                                 "split" => "Conversation with a live inspector",

@@ -42,6 +42,8 @@ Clipboard copying uses OSC 52 when the terminal supports it. For exact Markdown 
 
 Use `/provider`, `/model`, and `/effort` to choose inference settings. Use `/profile` to apply a preset, then use `/agents`, `/policy`, `/tools`, `/skills`, or `/mcps` to adjust its individual parts. Use `/workspace` to select the workspace and sharing scope for a conversation. Open `/context` to inspect the current selection.
 
+After selecting a provider or model, wait for the new recipient in the status line. The composer accepts submissions again once the switch resolves and keeps an existing draft in its original conversation.
+
 Start a parallel session from a Git checkout with `alsvth --worktree NAME`. Reuse the name with `--continue` to reopen its latest conversation. [Named worktrees](../commands/worktrees.md)
 
 ## Inspect requests and approvals
@@ -50,7 +52,7 @@ Open `/diff` to read the workspace's uncommitted changes, including files Git do
 
 Use `/code-review` for a read-only model review of staged, unstaged, and untracked files. Use `/code-review base main` to compare committed branch changes or `/code-review commit HEAD` to review one commit. Add a focus after the selector and revision, or enter `/code-review working FOCUS` for working changes. [Code review options](../commands/conversations.md#alsvth-code-review)
 
-Open `/tasks` for running tasks and `/queue` for saved requests. Open `/processes` for the commands the model left running in the background, with their latest output, and stop one with `/stop-process NUMBER`. [Keep a command running](../configuration/execution.md#keep-a-command-running)
+On wide terminals the inspector shows the active agent, recent request metrics, and work in progress. Press Ctrl+T or open `/tasks` to inspect running tasks. Use `/queue` for saved requests and `/processes` for commands running in the background and their latest output. Stop a background command with `/stop-process NUMBER`. [Keep a command running](../configuration/execution.md#keep-a-command-running)
 
 Approvals and questions appear below the live transcript, in place of the composer. Scroll over the transcript to read earlier messages or over the prompt to inspect a long diff or question. On very short screens the prompt uses the available space. [Prompt settings](../configuration/terminal.md#terminal-options)
 

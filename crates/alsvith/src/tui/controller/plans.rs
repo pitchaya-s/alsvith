@@ -26,7 +26,7 @@ use super::{Controller, Page, Update, input::edit_key};
 pub(super) struct PlanPage {
     id: Uuid,
     draft: Option<PlanDraft>,
-    pub back: Picker,
+    pub back: Box<Picker>,
     pub scroll: usize,
     editing: bool,
     notes: Editor,
@@ -103,7 +103,7 @@ impl Controller {
         });
     }
 
-    pub(super) fn open_plan(&mut self, id: Uuid, back: Picker) {
+    pub(super) fn open_plan(&mut self, id: Uuid, back: Box<Picker>) {
         self.set_page(Some(Page::Plan(Box::new(PlanPage {
             id,
             draft: None,

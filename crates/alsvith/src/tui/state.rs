@@ -282,7 +282,7 @@ impl Session {
             EventBody::TextDelta { text, step }
                 if live && self.model_step == Some((event.run_id, step)) =>
             {
-                append_preview(&mut self.stream, &text, 64 * 1024);
+                append_preview(&mut self.stream, &text, super::stream::TEXT_LIMIT);
                 self.notice = "Responding".into();
             }
             EventBody::ReasoningSummaryDelta { text, step }

@@ -9,7 +9,8 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::{
-    Overlay, Palette, centered, chrome, clipped, draw_lines, inline, key_legend, panel::PanelFocus,
+    Overlay, Palette, centered, chrome, clipped, draw_lines, format::literal_slices, inline,
+    key_legend, panel::PanelFocus,
 };
 
 pub(super) fn render(
@@ -30,15 +31,24 @@ pub(super) fn render(
         notice,
         hint,
         name_share,
+        placement,
         ..
     } = *overlay
     else {
         return false;
     };
     frame.render_widget(Clear, area);
-    let mut area = centered(area, 86);
+    let mut area = if placement == alsvith_local::config::PickerPlacement::Popup {
+        area
+    } else {
+        centered(area, 86)
+    };
     // Keep short menus and their controls together. Filtering never moves the search field.
-    if area.height >= 18 && area.width >= 64 && focus.shortcut.is_none() {
+    if area.height >= 18
+        && area.width >= 64
+        && focus.shortcut.is_none()
+        && placement != alsvith_local::config::PickerPlacement::Popup
+    {
         let margin = (area.height / 8).min(4);
         area.y += margin;
         area.height -= 2 * margin;
@@ -53,7 +63,9 @@ pub(super) fn render(
     let [heading, filter, status, body, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(u16::from(area.height >= 2)),
-        Constraint::Length(u16::from(area.height >= 8)),
+        Constraint::Length(u16::from(
+            area.height >= 8 || (notice.is_some() && area.height >= 5),
+        )),
         Constraint::Min(0),
         Constraint::Length(u16::from(area.height >= 4)),
     ])
@@ -79,7 +91,8 @@ pub(super) fn render(
     }
     draw_lines(frame, inset(heading), vec![Line::from(header)]);
 
-    let query = inline(query);
+    let before = inline(query.before_cursor());
+    let query = inline(query.text());
     let label = if width >= 12 {
         format!("{query_label}: ")
     } else {
@@ -88,10 +101,10 @@ pub(super) fn render(
     let label_width = label.width();
     let room = width.saturating_sub(label_width + 1);
     let mut start = 0;
-    if query.width() > room {
+    if before.width() > room {
         let mut used = 0;
-        start = query.len();
-        for (i, piece) in query.grapheme_indices(true).rev() {
+        start = before.len();
+        for (i, piece) in before.grapheme_indices(true).rev() {
             used += piece.width();
             if used > room {
                 break;
@@ -100,9 +113,11 @@ pub(super) fn render(
         }
     }
     let filter = inset(filter);
-    let tail = &query[start..];
     if !filter.is_empty() {
-        let cursor = (label_width + tail.width()).min(width - 1) as u16;
+        let cursor = (label_width + before[start..].width()).min(width - 1) as u16;
+        let displayed = literal_slices(&query[start..], width.saturating_sub(label_width))
+            .next()
+            .unwrap_or_default();
         if focus.active {
             frame.set_cursor_position((filter.x + cursor, filter.y));
         }
@@ -111,7 +126,7 @@ pub(super) fn render(
             filter,
             vec![Line::from(vec![
                 Span::styled(label, palette.quiet()),
-                Span::raw(tail.to_owned()),
+                Span::raw(displayed.to_owned()),
             ])],
         );
     }

@@ -3,7 +3,7 @@ use std::{
     sync::Arc,
 };
 
-use alsvith_local::config::presentation::{Density, Presentation};
+use alsvith_local::config::presentation::{Density, Presentation, ToolOutput};
 use ratatui::{
     Frame,
     layout::{Position, Rect},
@@ -12,8 +12,8 @@ use ratatui::{
 };
 
 use super::{
-    Palette, View, clipped, composition::ChromeValues, draw_lines, inline, markdown, reasoning,
-    todo, tool::ToolView, user, wrapped,
+    Palette, View, clipped, composition::ChromeValues, draw_lines, inline, inspection::diff_style,
+    literal_rows, markdown, reasoning, todo, tool::ToolView, user, wrapped,
 };
 use crate::tui::{
     entry::{Entry, EntryKey, Role, Transcript},
@@ -207,10 +207,31 @@ impl<'a> TranscriptContent<'a> {
             if let Some(list) = entry.tool.as_ref().and_then(|tool| tool.todo.as_ref()) {
                 lines.extend(todo::render(list, width, &self.presentation.todo, palette));
             } else if !entry.text.is_empty() {
-                let answer = if entry.markdown {
-                    markdown::render(&entry.text, width, &self.presentation.markdown, palette)
+                let output = if entry.markdown {
+                    ToolOutput::Markdown
+                } else if entry.tool.is_some() {
+                    self.presentation
+                        .renderers
+                        .get(&entry.label)
+                        .map_or_else(ToolOutput::default, |renderer| renderer.output)
                 } else {
-                    markdown::plain(&entry.text, width)
+                    ToolOutput::Plain
+                };
+                let answer = match output {
+                    ToolOutput::Markdown => {
+                        markdown::render(&entry.text, width, &self.presentation.markdown, palette)
+                    }
+                    ToolOutput::Plain => markdown::plain(&entry.text, width),
+                    ToolOutput::Diff => entry
+                        .text
+                        .lines()
+                        .flat_map(|line| {
+                            let style = diff_style(line, palette);
+                            literal_rows(&line.replace('\t', "    "), width)
+                                .into_iter()
+                                .map(move |row| Line::styled(row, style).into())
+                        })
+                        .collect(),
                 };
                 lines.extend(answer);
             }
@@ -242,33 +263,35 @@ pub(super) fn render(
     let content = TranscriptContent::new(geometry, presentation);
     let mut live = Vec::new();
     if view.transcript.tail() && (!view.stream.is_empty() || !view.reasoning_stream.is_empty()) {
-        live = reasoning::render(
-            view.reasoning_stream,
-            width,
-            presentation,
-            palette,
-            presentation.reasoning.expanded,
-        );
-        if !view.stream.is_empty() {
-            live.extend(markdown::render(
-                view.stream,
+        let mut key = DefaultHasher::new();
+        content.formatting.hash(&mut key);
+        view.stream.hash(&mut key);
+        view.reasoning_stream.hash(&mut key);
+        let rows = view.transcript.rendered_live(width, key.finish(), || {
+            let mut lines = reasoning::render(
+                view.reasoning_stream,
                 width,
-                &presentation.markdown,
+                presentation,
                 palette,
-            ));
-        }
+                presentation.reasoning.expanded,
+            );
+            if !view.stream.is_empty() {
+                lines.extend(markdown::render(
+                    view.stream,
+                    width,
+                    &presentation.markdown,
+                    palette,
+                ));
+            }
+            lines
+        });
         let label = values.render(&presentation.labels.streaming);
         let labeled = !view.stream.is_empty() && !label.trim().is_empty() && height > 1;
         if labeled {
-            live.insert(
-                0,
-                Line::styled(clipped(&label, width), palette.quiet()).into(),
-            );
+            live.push(Line::styled(clipped(&label, width), palette.quiet()).into());
         }
-        if live.len() > height {
-            let start = usize::from(labeled);
-            live.drain(start..start + live.len() - height);
-        }
+        let skip = (rows.len() + live.len()).saturating_sub(height);
+        live.extend(rows[skip..].iter().cloned());
         live.iter_mut()
             .for_each(|line| indent(line, gutter, false, palette));
     }

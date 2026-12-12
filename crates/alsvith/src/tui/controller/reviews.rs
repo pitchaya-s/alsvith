@@ -95,7 +95,7 @@ impl Controller {
             .collect()
     }
 
-    pub(super) fn open_review(&mut self, target: ReviewTarget, back: Option<Picker>) {
+    pub(super) fn open_review(&mut self, target: ReviewTarget, back: Option<Box<Picker>>) {
         let origin = self.review_origin(target);
         let session = self.current;
         let service = SessionService::new(self.session().engine.store.clone());

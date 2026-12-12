@@ -9,7 +9,14 @@ use serde::{Deserialize, Serialize};
 
 use super::{Ui, validate_id};
 
-pub const BUILTIN_LAYOUTS: &[&str] = &["conversation", "compact", "split", "focus", "transcript"];
+pub const BUILTIN_LAYOUTS: &[&str] = &[
+    "adaptive",
+    "conversation",
+    "compact",
+    "split",
+    "focus",
+    "transcript",
+];
 const CHROME_PANELS: &[&str] = &["header", "status", "hints"];
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

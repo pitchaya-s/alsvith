@@ -1,12 +1,12 @@
 use alsvith_local::config::{ActionArgs, ExtensionSection};
 use alsvith_local::session::RequestStatus;
 use alsvith_protocol::GrantState;
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 
 use super::{Controller, Page};
 use crate::tui::{
     keys,
-    picker::{Kind, Selection},
+    picker::{Kind, QUERY_LIMIT, Selection},
 };
 
 impl Controller {
@@ -29,14 +29,20 @@ impl Controller {
         {
             return quit;
         }
-        if let Some(Page::Pick(picker)) = &mut self.page
-            && let KeyCode::Char(ch) = key.code
-            && !key.modifiers.contains(KeyModifiers::CONTROL)
-            && !ch.is_control()
-            && picker.query.len() + ch.len_utf8() <= 240
-        {
-            picker.query.push(ch);
-            self.query_changed();
+        let keys = &self.sessions[&self.current].ui.keys;
+        if let Some(Page::Pick(picker)) = &mut self.page {
+            let prior = picker.query.text().to_owned();
+            let edit = keys::editing_chord(key).and_then(|chord| keys.editing.get(&chord));
+            if let KeyCode::Char(ch) = key.code
+                && edit.is_none()
+                && prior.len() + ch.len_utf8() > QUERY_LIMIT
+            {
+                return false;
+            }
+            super::input::edit_key(&mut picker.query, key, QUERY_LIMIT, keys, false);
+            if prior != picker.query.text() {
+                self.query_changed();
+            }
         }
         false
     }
@@ -98,8 +104,10 @@ impl Controller {
                 }
             }
             "picker.clear_query" => {
-                picker.query.clear();
-                self.query_changed();
+                if !picker.query.text().is_empty() {
+                    picker.query.set(String::new());
+                    self.query_changed();
+                }
             }
             "picker.organize" if !picker.loading => {
                 let id = match picker.chosen().map(|choice| &choice.select) {
@@ -111,8 +119,10 @@ impl Controller {
                 self.open_organization(id);
             }
             "picker.delete_query_char" => {
-                picker.query.pop();
-                self.query_changed();
+                if !picker.query.before_cursor().is_empty() {
+                    picker.query.backspace();
+                    self.query_changed();
+                }
             }
             "picker.toggle" if !picker.loading => {
                 if let Kind::Checkpoints { prune } = &mut picker.kind {

@@ -17,9 +17,10 @@ use alsvith_protocol::{ApprovalGrant, QuestionTarget, ReviewTarget, TaskTarget};
 use tokio::task::AbortHandle;
 use uuid::Uuid;
 
-use super::keys::key_for_picker;
+use super::{composer::Editor, keys::key_for_picker};
 
 const NO_SELECTION: usize = usize::MAX;
+pub(super) const QUERY_LIMIT: usize = 240;
 
 #[derive(Clone)]
 pub(super) enum Selection {
@@ -208,7 +209,7 @@ pub(super) struct Picker {
     pub kind: Kind,
     pub placement: PickerPlacement,
     sort_by: PickerSort,
-    pub query: String,
+    pub query: Editor,
     pub choices: Vec<Choice>,
     pub selected: usize,
     pub loading: bool,
@@ -229,7 +230,7 @@ impl Picker {
             kind,
             placement,
             sort_by,
-            query: String::new(),
+            query: Editor::default(),
             choices: Vec::new(),
             selected: 0,
             loading: false,
@@ -310,6 +311,13 @@ impl Picker {
         }
     }
 
+    pub(super) fn visible_notice(&self) -> Option<&str> {
+        self.notice.as_deref().or_else(|| {
+            matches!(self.kind, Kind::Checkpoints { prune: true })
+                .then_some("Includes additional files for removal")
+        })
+    }
+
     pub(super) fn hint(&self, keys: &Keys) -> String {
         let (accept, guidance, extra): (&str, Option<&str>, &[(&str, &str)]) = match self.kind {
             Kind::Tasks { .. } => ("inspect", None, &[("picker.cancel", "cancel task")]),
@@ -323,11 +331,7 @@ impl Picker {
             Kind::Edits => ("inspect", None, &[]),
             Kind::Checkpoints { prune } => (
                 "preview restore",
-                if prune {
-                    Some("Includes additional files")
-                } else {
-                    None
-                },
+                None,
                 &[(
                     "picker.toggle",
                     if prune {
@@ -378,7 +382,7 @@ impl Picker {
             ),
             _ => (
                 "choose",
-                self.query.is_empty().then_some("Type to filter"),
+                self.query.text().is_empty().then_some("Type to filter"),
                 &[],
             ),
         };
@@ -408,7 +412,7 @@ impl Picker {
         for &(action, label) in extra {
             hints.extend(shortcut(action, label));
         }
-        if !self.query.is_empty() && self.kind != Kind::Workspaces {
+        if !self.query.text().is_empty() && self.kind != Kind::Workspaces {
             hints.extend(shortcut("picker.clear_query", "clear"));
         }
         if !movement.is_empty() {
@@ -449,7 +453,7 @@ impl Picker {
                 let score = if prefiltered {
                     Some(0)
                 } else {
-                    choice.score(&self.query)
+                    choice.score(self.query.text())
                 }?;
                 Some((score, choice))
             })

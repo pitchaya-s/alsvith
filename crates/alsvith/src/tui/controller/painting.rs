@@ -6,6 +6,7 @@ use crate::{
         view::{self, Overlay, PickerRow, View},
     },
 };
+use alsvith_local::config::PickerPlacement;
 
 use super::{Controller, Modal, Page};
 
@@ -43,6 +44,9 @@ impl Controller {
             });
 
         let suggestions = self.suggestions();
+        let page = self.page.as_ref().filter(|_| self.modal.is_none());
+        let popup =
+            matches!(page, Some(Page::Pick(picker)) if picker.placement == PickerPlacement::Popup);
         let needs_input = session.has_reviews() || session.has_questions();
         let mut hints = if !needs_input {
             self.submap_hint()
@@ -60,10 +64,9 @@ impl Controller {
             }
             hints.push_str(&format!("{key} focus panel"));
         }
-        if self.page_has_focus() && !needs_input {
+        if self.page_has_focus() && !needs_input && !popup {
             hints.clear();
         }
-        let page = self.page.as_ref().filter(|_| self.modal.is_none());
         let plan_recipient = matches!(page, Some(Page::Plan(_))).then(|| {
             safe_text(&format!(
                 "{} · {} · {}",
@@ -101,36 +104,42 @@ impl Controller {
                         "Search"
                     },
                     empty_text: match picker.kind {
-                        Kind::Skills if picker.query.is_empty() => {
+                        Kind::Skills if picker.query.text().is_empty() => {
                             "No skills found. Select a workspace or install a skill from a file."
                         }
-                        Kind::Mcp if picker.query.is_empty() => {
+                        Kind::Mcp if picker.query.text().is_empty() => {
                             "No MCP servers configured. Add mcp entries in Lua."
                         }
-                        Kind::Policies if picker.query.is_empty() => {
+                        Kind::Policies if picker.query.text().is_empty() => {
                             "No named policies configured. Add policies in Lua."
                         }
-                        Kind::Reviews if picker.query.is_empty() => "No pending approvals",
-                        Kind::Grants if picker.query.is_empty() => {
+                        Kind::Reviews if picker.query.text().is_empty() => "No pending approvals",
+                        Kind::Grants if picker.query.text().is_empty() => {
                             "No saved approvals in this conversation"
                         }
-                        Kind::Edits if picker.query.is_empty() => {
+                        Kind::Edits if picker.query.text().is_empty() => {
                             "No saved edits in this conversation"
                         }
-                        Kind::Checkpoints { .. } if picker.query.is_empty() => {
+                        Kind::Checkpoints { .. } if picker.query.text().is_empty() => {
                             "No checkpoints in this workspace"
                         }
-                        Kind::Forks if picker.query.is_empty() => "No settled turns to fork from",
-                        Kind::Rewinds { .. } if picker.query.is_empty() => {
+                        Kind::Forks if picker.query.text().is_empty() => {
+                            "No settled turns to fork from"
+                        }
+                        Kind::Rewinds { .. } if picker.query.text().is_empty() => {
                             "No saved workspace edits to rewind"
                         }
-                        Kind::Timeline { .. } if picker.query.is_empty() => {
+                        Kind::Timeline { .. } if picker.query.text().is_empty() => {
                             "No earlier conversation entries"
                         }
-                        Kind::Branches if picker.query.is_empty() => "No saved conversation",
-                        Kind::Questions if picker.query.is_empty() => "No pending questions",
-                        Kind::Plans if picker.query.is_empty() => "No saved plans · /plan MESSAGE",
-                        Kind::Find if picker.query.trim().is_empty() => "Type words from a message",
+                        Kind::Branches if picker.query.text().is_empty() => "No saved conversation",
+                        Kind::Questions if picker.query.text().is_empty() => "No pending questions",
+                        Kind::Plans if picker.query.text().is_empty() => {
+                            "No saved plans · /plan MESSAGE"
+                        }
+                        Kind::Find if picker.query.text().trim().is_empty() => {
+                            "Type words from a message"
+                        }
                         Kind::Find => "No message in this conversation has these words",
                         _ => "No matching entries",
                     },
@@ -138,7 +147,7 @@ impl Controller {
                     rows: &choices,
                     selected: picker.selected,
                     loading: picker.loading,
-                    notice: picker.notice.as_deref(),
+                    notice: picker.visible_notice(),
                     hint: &picker_hint,
                     placement: picker.placement,
                     name_share: settings.picker.name_share,
@@ -188,7 +197,7 @@ impl Controller {
             display: session.display_name().unwrap_or_default().into(),
             ..Default::default()
         };
-        if overlay.is_none() && (session.task.is_some() || session.activity.is_some()) {
+        if (overlay.is_none() || popup) && (session.task.is_some() || session.activity.is_some()) {
             info.active = self.inspector_tasks();
             info.tasks_key = key_for(
                 &settings.keys,
@@ -200,9 +209,7 @@ impl Controller {
         let prompt_placement = match (&self.modal, page) {
             (Some(Modal::Review(_)), _) => Some(settings.reviews.placement),
             (Some(Modal::Question(_)), _) => Some(settings.questions.placement),
-            (None, Some(Page::Pick(picker)))
-                if picker.placement == alsvith_local::config::PickerPlacement::Fullscreen =>
-            {
+            (None, Some(Page::Pick(picker))) if picker.placement == PickerPlacement::Fullscreen => {
                 match picker.kind {
                     Kind::Reviews => Some(settings.reviews.placement),
                     Kind::Questions => Some(settings.questions.placement),

@@ -22,7 +22,7 @@ const ANSWER_PREVIEW_BYTES: usize = 16 * 1024;
 
 pub(in crate::tui::controller) struct TaskPage {
     target: TaskTarget,
-    pub back: Option<Picker>,
+    pub back: Option<Box<Picker>>,
     pub scroll: usize,
     title: String,
     body: String,
@@ -130,7 +130,7 @@ impl Controller {
     pub(in crate::tui::controller) fn open_activity_task(
         &mut self,
         target: TaskTarget,
-        back: Option<Picker>,
+        back: Option<Box<Picker>>,
     ) {
         if let Some(review) = self
             .session()

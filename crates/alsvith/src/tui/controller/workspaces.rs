@@ -93,7 +93,7 @@ impl Controller {
         let Some(Page::Pick(picker)) = &self.page else {
             return;
         };
-        let choices = self.workspace_choices(&picker.query);
+        let choices = self.workspace_choices(picker.query.text());
         if let Some(Page::Pick(picker)) = &mut self.page {
             picker.choices = choices;
         }

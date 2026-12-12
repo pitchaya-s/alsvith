@@ -59,13 +59,18 @@ return {
         },
       },
     },
-    layout = "conversation",
+    layout = "adaptive",
     input = "standard",
     mouse = true,
     enhanced_keys = true,
     reading_width = alsvith.null,
     composer_lines = 7,
-    picker = { sort_by = "relevance", placement = "fullscreen", name_share = 60, show_keys = true },
+    picker = {
+      sort_by = "relevance", placement = "fullscreen", name_share = 60, show_keys = true,
+      placements = { commands = "popup" },
+      popup_width = 88, popup_height = 18,
+      command_pins = { "sessions", "new", "tasks", "agents", "workspace", "model", "policy", "display" },
+    },
     shell = {
       enabled = true,
       prefix = "!",
@@ -89,9 +94,9 @@ return {
     reviews = { auto_open = "local", placement = "inline" },
     questions = { auto_open = "local", placement = "inline" },
     status = {
-      left = { "policy", "archive", "imported", "workspace", "profile" },
+      left = { "policy", "archive", "imported", "workspace", "agent" },
       center = { "run" },
-      right = { "model", "effort", "context", "todo", "tasks", "processes" },
+      right = { "context", "tasks", "queue", "processes", "todo", "effort", "model" },
     },
     tools = { todo_update = "expanded" },
     keys = {

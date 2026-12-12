@@ -95,7 +95,7 @@ impl Controller {
         let Some(Page::Pick(picker)) = self.page.as_mut() else {
             return;
         };
-        let query = picker.query.trim().to_owned();
+        let query = picker.query.text().trim().to_owned();
         picker.request = request;
         // Earlier matches stay listed until the new ones arrive.
         if query.is_empty() || !opened {

@@ -8,6 +8,33 @@ use super::rendered::RenderedLine;
 
 type Cached = (usize, u64, Arc<[RenderedLine]>);
 
+#[derive(Default)]
+struct RenderCache(RefCell<Option<Cached>>);
+
+impl RenderCache {
+    fn rows(
+        &self,
+        width: usize,
+        formatting: u64,
+        render: impl FnOnce() -> Vec<RenderedLine>,
+    ) -> Arc<[RenderedLine]> {
+        let mut cache = self.0.borrow_mut();
+        if let Some((cached_width, cached_formatting, lines)) = &*cache
+            && width == *cached_width
+            && formatting == *cached_formatting
+        {
+            return lines.clone();
+        }
+        let lines: Arc<[_]> = render().into();
+        *cache = Some((width, formatting, lines.clone()));
+        lines
+    }
+
+    fn clear(&mut self) {
+        self.0.get_mut().take();
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Role {
     User,
@@ -25,7 +52,7 @@ pub(super) struct Entry {
     pub role: Role,
     pub tool: Option<Tool>,
     pub reasoning: Option<Reasoning>,
-    cache: RefCell<Option<Cached>>,
+    cache: RenderCache,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -67,7 +94,7 @@ impl Entry {
             role: Role::Notice,
             tool: None,
             reasoning: None,
-            cache: RefCell::new(None),
+            cache: RenderCache::default(),
         }
     }
 
@@ -113,16 +140,7 @@ impl Entry {
         formatting: u64,
         render: impl FnOnce(&Self) -> Vec<RenderedLine>,
     ) -> Arc<[RenderedLine]> {
-        let mut cache = self.cache.borrow_mut();
-        if let Some((cached_width, cached_formatting, lines)) = &*cache
-            && width == *cached_width
-            && formatting == *cached_formatting
-        {
-            return lines.clone();
-        }
-        let lines: Arc<[_]> = render(self).into();
-        *cache = Some((width, formatting, lines.clone()));
-        lines
+        self.cache.rows(width, formatting, || render(self))
     }
 }
 
@@ -136,9 +154,19 @@ pub(super) struct Transcript {
     /// so a final answer that grows past a paused stream cannot move the reader.
     anchor_end: Option<usize>,
     preview: bool,
+    live_rows: RenderCache,
 }
 
 impl Transcript {
+    pub(super) fn rendered_live(
+        &self,
+        width: usize,
+        key: u64,
+        render: impl FnOnce() -> Vec<RenderedLine>,
+    ) -> Arc<[RenderedLine]> {
+        self.live_rows.rows(width, key, render)
+    }
+
     pub(super) fn entry(&self, key: EntryKey) -> Option<&Entry> {
         let first = self.entries.front()?.id;
         let index = usize::try_from(key.id.checked_sub(first)?).ok()?;
@@ -158,6 +186,7 @@ impl Transcript {
     }
 
     pub(super) fn discard_preview(&mut self) {
+        self.live_rows.clear();
         if std::mem::take(&mut self.preview) {
             self.entries.pop_back();
             if self.anchor == Some(self.serial + 1) {
@@ -268,11 +297,11 @@ impl Transcript {
         {
             if let Some(tool) = &mut entry.tool {
                 tool.expanded = !tool.expanded;
-                *entry.cache.get_mut() = None;
+                entry.cache.clear();
             }
             if let Some(reasoning) = &mut entry.reasoning {
                 reasoning.expanded = Some(!reasoning.expanded.unwrap_or(reasoning_expanded));
-                *entry.cache.get_mut() = None;
+                entry.cache.clear();
             }
         }
         self.anchor_end = None;

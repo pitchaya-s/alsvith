@@ -66,6 +66,48 @@ def position(terminal, text):
         terminal.logfile_read.text().splitlines()) if text in line)
 
 
+def contextual_picker(root, port):
+    def configure(settings):
+        settings["ui"] = {
+            "picker": {"popup_width": 68, "placements": {"sessions": "popup"}},
+            "keys": {"global": {"f6": {
+                "action": "sessions.open", "args": {"placement": "fullscreen"},
+            }}},
+        }
+
+    journey = Journey(root, "contextual-picker", port, configure)
+    with journey.attended("Alsvith", size=(132, 32)) as terminal:
+        turn(terminal, "Keep this conversation visible.")
+        wait_for(terminal, "Ready")
+        wait_for(terminal, "Agent   general")
+        terminal.send("Draft stays here")
+        wait_for(terminal, "Draft stays here")
+        draft = position(terminal, "Draft stays here")
+        terminal.sendcontrol("p")
+        wait_for(terminal, "Search:")
+        wait_for(terminal, "╭")
+        assert position(terminal, "Draft stays here") == draft
+
+        terminal.send("sesions")
+        terminal.sendcontrol("a")
+        terminal.send("\x1b[C" * 3 + "s")
+        wait_for(terminal, "Search: sessions")
+        resize(terminal, 48, 13)
+        wait_for(terminal, "Draft stays here", present=False)
+        wait_for(terminal, "Search: sessions")
+        resize(terminal, 132, 32)
+        wait_for(terminal, "Draft stays here")
+        terminal.send("\x1b")
+        wait_for(terminal, "Search:", present=False)
+
+        terminal.send("\x1b[17~")
+        wait_for(terminal, "Search:")
+        wait_for(terminal, "Draft stays here", present=False)
+        terminal.send("\x1b")
+        wait_for(terminal, "Draft stays here")
+    print("The popup kept its query and returned focus to the draft across resize")
+
+
 def welcome_layout(root, port):
     def click(terminal, command):
         wait_for(terminal, command)

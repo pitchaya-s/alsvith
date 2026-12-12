@@ -48,7 +48,8 @@ pub mod workflow;
 mod workspace;
 
 pub use actions::{
-    ActionArgs, AgentScope, ConversationList, Direction, PickerPlacement, PickerSort, TaskChildren,
+    ActionArgs, AgentScope, ConversationList, Direction, PickerDefaults, PickerPlacement,
+    PickerSort, TaskChildren,
 };
 pub use agent::{Agent, MemoryPolicy};
 pub use checks::{CheckCommand, CheckTrigger, Checks, FinishCheck, ToolCheck, TurnCheck};

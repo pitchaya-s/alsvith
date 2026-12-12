@@ -36,14 +36,15 @@ impl Controller {
             }
         };
         let defaults = &self.session().ui.picker;
+        let kind = Kind::Sessions { scope };
         let mut picker = Picker::new(
-            Kind::Sessions { scope },
+            kind,
             args.sort_by.unwrap_or(defaults.sort_by),
-            args.placement.unwrap_or(defaults.placement),
+            defaults.placement_for(kind.context(), args.placement),
         );
-        picker.query = query.into();
+        picker.query.set(query.into());
         picker.session_filter = Some(filter);
-        self.set_page(Some(Page::Pick(picker)));
+        self.set_page(Some(Page::Pick(Box::new(picker))));
         self.refresh_sessions();
     }
 
@@ -67,7 +68,7 @@ impl Controller {
         picker.request = request;
         picker.loading = true;
         picker.choices.clear();
-        let query = picker.query.trim().to_owned();
+        let query = picker.query.text().trim().to_owned();
         let mut unsaved = Vec::new();
         let mut activity = HashMap::new();
         let mut preferred = Vec::new();

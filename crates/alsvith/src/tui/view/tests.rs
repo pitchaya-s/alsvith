@@ -396,6 +396,16 @@ fn custom_tool_title_follows_disclosure_and_keeps_outcome() {
         "{expanded}"
     );
     assert!(expanded.contains("Literal **detail**"), "{expanded}");
+
+    fixture.settings.presentation = declared_settings(
+        r#"return {
+  ui = { presentation = { renderers = { files_read = { output = "markdown" } } } },
+}"#,
+    )
+    .presentation;
+    let styled = snapshot(62, 12, &fixture.view());
+    assert!(styled.contains("Literal detail"), "{styled}");
+    assert!(!styled.contains("Literal **detail**"), "{styled}");
 }
 
 #[test]
@@ -709,11 +719,13 @@ fn compact_picker_follows_the_selection_and_anchored_transcript_hides_new_output
             detail: format!("Detail {index}"),
         })
         .collect();
+    let mut query = Editor::default();
+    query.set("Candidate".into());
     view.overlay = Some(Overlay::Picker {
         query_label: "Search",
         empty_text: "No matching entries",
         title: "Sessions",
-        query: "Candidate",
+        query: &query,
         rows: &rows,
         selected: 14,
         loading: false,
@@ -736,13 +748,14 @@ fn compact_picker_follows_the_selection_and_anchored_transcript_hides_new_output
 #[test]
 fn picker_names_take_the_room_they_need_up_to_their_share_of_the_row() {
     let fixture = Fixture::default();
+    let query = Editor::default();
     let picker = |rows: &[PickerRow], name_share| {
         let mut view = fixture.view();
         view.overlay = Some(Overlay::Picker {
             query_label: "Search",
             empty_text: "No matching entries",
             title: "Commands",
-            query: "",
+            query: &query,
             rows,
             selected: 0,
             loading: false,

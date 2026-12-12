@@ -16,9 +16,13 @@ def palette_and_shipped_commands(root, port):
     journey = Journey(root, "palette_and_shipped_commands", port)
     with journey.attended("Ask a question") as terminal:
         terminal.send("/help\r")
-        # Names take only the room they need, and a command shows the key that runs it.
-        wait_for(terminal, "/commands            List commands and their keys · F1")
-        wait_for(terminal, "/copy                Copy the selected transcript entry · Alt+Y")
+        wait_for(terminal, "> /sessions")
+        terminal.send("commands")
+        wait_for(terminal, "List commands and their keys · F1")
+        terminal.sendcontrol("u")
+        terminal.send("copy")
+        wait_for(terminal, "Copy the selected transcript entry · Alt+Y")
+        terminal.sendcontrol("u")
         terminal.send("init")
         wait_for(terminal, "> /init")
         wait_for(terminal, "Write or update the workspace guide for agents")
@@ -37,7 +41,9 @@ def palette_and_shipped_commands(root, port):
 
 def declared_palette_and_commands(root, port):
     def configure(settings):
-        settings["ui"] = {"picker": {"show_keys": False, "name_share": 20}}
+        settings["ui"] = {"picker": {
+            "show_keys": False, "name_share": 20, "command_pins": ["commands"],
+        }}
         settings["commands"] = {
             "init": {"enabled": False},
             "release-notes-for-every-platform": {

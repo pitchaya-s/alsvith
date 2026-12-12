@@ -164,6 +164,17 @@ struct CommandSuggestionOverrides {
 pub struct ToolRenderer {
     pub label: Option<String>,
     pub title: Option<Template>,
+    #[serde(default)]
+    pub output: ToolOutput,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolOutput {
+    #[default]
+    Plain,
+    Markdown,
+    Diff,
 }
 
 #[derive(Deserialize)]

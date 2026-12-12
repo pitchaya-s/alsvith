@@ -1,5 +1,9 @@
-use alsvith_local::config::PickerPlacement;
-use ratatui::{Frame, layout::Rect};
+use alsvith_local::config::{PickerDefaults, PickerPlacement};
+use ratatui::{
+    Frame,
+    layout::Rect,
+    widgets::{Block, BorderType, Borders, Clear},
+};
 
 use super::{Overlay, Palette, RenderedFrame, View, inspection, picker, plan, question, review};
 
@@ -41,6 +45,44 @@ fn minimum(view: &View<'_>) -> Option<(u16, u16)> {
 
 pub(super) fn can_dock(view: &View<'_>) -> bool {
     minimum(view).is_some()
+}
+
+pub(super) fn is_popup(view: &View<'_>) -> bool {
+    matches!(
+        view.overlay,
+        Some(Overlay::Picker {
+            placement: PickerPlacement::Popup,
+            ..
+        })
+    )
+}
+
+pub(super) fn popup_area(area: Rect, settings: &PickerDefaults) -> Option<Rect> {
+    if area.width < 52 || area.height < 16 {
+        return None;
+    }
+    let mut popup = super::centered(area, (area.width - 8).min(settings.popup_width));
+    popup.height = (area.height - 6).min(settings.popup_height);
+    popup.y += (area.height - popup.height) / 3;
+    Some(popup)
+}
+
+pub(super) fn popup(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    view: &View<'_>,
+    palette: Palette,
+) -> RenderedFrame {
+    let block = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(palette.heading());
+    let inner = block.inner(area);
+    frame.render_widget(Clear, area);
+    frame.render_widget(block, area);
+    let mut rendered = RenderedFrame::default();
+    draw(frame, inner, view, palette, &mut rendered);
+    rendered
 }
 
 pub(super) fn fits(view: &View<'_>, area: Rect) -> bool {

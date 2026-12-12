@@ -110,7 +110,7 @@ impl Controller {
         }
         picker.request = request;
         picker.loading = true;
-        let search = picker.query.trim().to_owned();
+        let search = picker.query.text().trim().to_owned();
         let tx = self.tx.settled.clone();
         let job = tokio::spawn(async move {
             let mut truncated = false;

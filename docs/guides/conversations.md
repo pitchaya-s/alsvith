@@ -44,6 +44,8 @@ alsvth sessions redo SESSION_ID
 
 Use `alsvth checkpoints save NAME` for a named workspace snapshot and `alsvth checkpoints restore CHECKPOINT_ID` for its preview. Include `--prune` only when you want the review to include deletion of eligible extra files. [Checkpoint commands](../commands/conversations.md#alsvth-checkpoints)
 
+In `/checkpoints`, the key legend shows how to include extra files in the removal plan. The picker shows a warning above the results while that option is active.
+
 ## Export and import
 
 Export committed events for scripting or use a portable bundle to transfer a conversation.

@@ -89,7 +89,7 @@ return {
 
 Use an existing agent ID and the absolute workspace root as shown by `/context`. A temporary selection takes priority, followed by an exact workspace path, the current agent, then `default`. The first match supplies one preset. Missing fields inherit the base `ui` settings. Omit `default` to keep the base settings on unmatched sessions. The shipped presets are `workbench`, `reading`, and `trace`. You can extend those names in Lua.
 
-Each preset accepts the fields above plus `reading_width` and `slots`. Dimensions and slot lists follow the same limits as the base settings. The three status lists can reference your existing status commands. `placement` accepts `"fullscreen"` or `"inspector"`. `reasoning` accepts `"hidden"`, `"collapsed"`, or `"expanded"` and controls summaries provided by the model. Manually toggled entries keep their disclosure state. Presets affect presentation only. They leave model selection, workspace sharing, keymaps and approval rules unchanged.
+Each preset accepts the fields above plus `reading_width` and `slots`. Dimensions and slot lists follow the same limits as the base settings. The three status lists can reference your existing status commands. `placement` sets the fallback [picker placement](#place-pickers). `reasoning` accepts `"hidden"`, `"collapsed"`, or `"expanded"` and controls summaries provided by the model. Manually toggled entries keep their disclosure state.
 
 Choosing a display clears the temporary layout for that conversation. A temporary `/theme` selection remains in effect across conversations until reset or exit. Use **From configuration** in the theme picker to see the display's own colors. A temporary display choice lasts while the conversation stays open in this process. Closing the program never rewrites your Lua file.
 
@@ -125,7 +125,28 @@ return {
 
 Rows and columns start at 1. A number uses fixed cells, `"fill"` shares remaining space, and `"content"` sizes a row to fit its contents. Each layout needs a transcript and composer. Add a header, status, hints, inspector, or panels that display named `ui.presentation.components`. The inspector needs at least 30 columns and eight rows to hold a picker. Use F3 to move focus between the dock and conversation. Pick **From configuration** in `/layout` to clear a temporary layout selection.
 
-The `conversation` layout shows the start screen and expands after the first turn. `compact` uses a single draft row. `transcript` also removes the header. `focus` caps text at 88 columns unless you supply `reading_width`, hiding the header and idle hints. Pending approvals and questions still show controls. `split` uses a side inspector when the conversation area has at least 90 columns, the terminal has at least 20 rows and eight transcript rows fit. Dockable pages take its place. At smaller sizes they open full screen.
+The default `adaptive` layout shows the start screen, then adds a live inspector when the conversation area has at least 120 columns, the terminal has at least 20 rows, and eight transcript rows fit. The inspector shows the current agent, access policy, request usage, and active work. `conversation` uses the full width for the transcript. `split` opens the inspector starting at 90 columns. Dockable pages can take its place and open fullscreen at smaller sizes. `compact` uses a single draft row. `transcript` also removes the header. `focus` caps text at 88 columns unless you supply `reading_width`, hiding the header and idle hints. Pending approvals and questions still show controls.
+
+### Place pickers
+
+`popup` opens a focused picker over the conversation. Under 52 columns or 16 rows it becomes fullscreen, keeping the query and selection. Set `popup_width` from 44 to 144 columns and `popup_height` from 10 to 36 rows. The default limits are 88 columns and 18 rows, including the border. `inspector` docks a picker where the layout has room. `fullscreen` gives the full screen to the picker.
+
+`args.placement` takes precedence over `ui.picker.placements.NAME`, followed by `ui.picker.placement` as resolved by the current display preset. The command palette ships with a popup override. Pickers opened to complete a range in the draft use fullscreen. Picker names match `ui.keys.pickers`. For example, this keeps the palette fullscreen and opens the session browser in a popup.
+
+```lua
+return {
+  ui = {
+    picker = {
+      placements = { commands = "fullscreen", sessions = "popup" },
+      popup_width = 72,
+      popup_height = 14,
+      command_pins = { "sessions", "tasks", "diff" },
+    },
+  },
+}
+```
+
+`command_pins` orders up to 16 named commands ahead of the rest of the relevance-sorted palette. Use names without the leading slash. Search matches still rank by relevance. Alsvith omits pins for commands that are unavailable in the current catalog. Set `command_pins = alsvith.array({})` to restore alphabetical order before searching.
 
 ### Status commands
 
@@ -178,7 +199,7 @@ Hooks can observe model start and retry, a requested review, a finished tool, or
 | --- | --- | --- |
 | `displays` | Presets and scope mappings | [Set persistent display preferences](#display-presets). |
 | `theme` | `"terminal"`, `"light"`, `"contrast"`, `"default"`, `"mono"`, or a name under `themes`. Default `"terminal"` | Select a terminal palette. `default` and `mono` are built in and cannot be redefined. |
-| `layout` | `"conversation"`, `"compact"`, `"split"`, `"focus"`, `"transcript"`, or a custom grid. Default `"conversation"` | Select the startup arrangement. |
+| `layout` | `"adaptive"`, `"conversation"`, `"compact"`, `"split"`, `"focus"`, `"transcript"`, or a custom grid. Default `"adaptive"` | Select the startup arrangement. |
 | `layouts` | Map of layout names to grids | Place built-in panels and custom components. |
 | `input` | `"standard"` or `"vim"`. Default `"standard"` | Choose the composer editing mode. |
 | `mouse` | Boolean, `true` | Capture mouse input for shortcuts, scrolling, focus, and copying. |

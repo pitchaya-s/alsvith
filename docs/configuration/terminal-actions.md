@@ -48,7 +48,7 @@ The same argument table works in a key binding or named slash action. Use `confi
 | --- | --- | --- |
 | `query` | Searchable pickers | Seed the search text. |
 | `sort_by` | Searchable pickers | `"relevance"`, `"name"`, or `"source_order"`. Omit to use `ui.picker.sort_by`. |
-| `placement` | Searchable pickers | `"fullscreen"` or `"inspector"`. Omit to use `ui.picker.placement`. |
+| `placement` | Searchable pickers | `"fullscreen"`, `"inspector"`, or `"popup"`. Omit to use the [configured picker placement](terminal.md#place-pickers). |
 | `text` | Direct entry actions | Supply a name, path, prompt, or other text used by the action. Explicit slash text takes precedence. |
 | `scope` | `agents.open`, `agents.cycle` | `"all"`, `"profile"`, or `"outside"`. The picker defaults to all and cycling defaults to the profile. |
 | `profile_first` | `agents.open` | Group the roster first in the full picker. The shipped `/agents` uses `true`. |

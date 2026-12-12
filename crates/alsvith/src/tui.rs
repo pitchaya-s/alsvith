@@ -16,6 +16,7 @@ mod rendered;
 mod shell;
 mod state;
 mod status;
+mod stream;
 mod suggestions;
 mod view;
 pub(crate) mod window;
@@ -86,8 +87,7 @@ async fn interact(
     launch: Launch,
 ) -> Result<()> {
     let (settled, mut changes) = mpsc::unbounded_channel();
-    let (stream, mut deltas) = mpsc::channel(128);
-    let mut app = Controller::new(engine, options, ephemeral_key, Channels { settled, stream });
+    let mut app = Controller::new(engine, options, ephemeral_key, Channels { settled });
     app.open_at_launch(launch).await?;
     let mut input = EventStream::new();
     let mut ticks = tokio::time::interval(Duration::from_millis(33));
@@ -168,17 +168,6 @@ async fn interact(
                 None => break Ok(()),
             },
             Some(update) = changes.recv() => { dirty |= app.update(update); }
-            Some(delta) = deltas.recv() => {
-                // The channels can be polled in either order. Apply queued step
-                // boundaries before showing the model's provisional output.
-                for _ in 0..changes.len() {
-                    if let Ok(update) = changes.try_recv() {
-                        app.update(update);
-                    }
-                }
-                app.streamed(delta);
-                dirty = true;
-            }
             _ = task_updates.tick() => {
                 app.refresh_scoped_tasks();
                 dirty |= app.refresh_status();

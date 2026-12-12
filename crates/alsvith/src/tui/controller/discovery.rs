@@ -47,28 +47,41 @@ impl Controller {
         let placement = if completion.is_some() {
             PickerPlacement::Fullscreen
         } else {
-            placement.unwrap_or(defaults.placement)
+            defaults.placement_for(kind.context(), placement)
         };
-        let mut picker = Picker::new(kind, sort_by.unwrap_or(defaults.sort_by), placement);
-        picker.query = query;
+        let sort_by = sort_by.unwrap_or(defaults.sort_by);
+        let mut picker = Picker::new(kind, sort_by, placement);
+        picker.query.set(query);
         picker.completion = completion;
         picker.choices =
             match kind {
-                Kind::Commands => catalog(
-                    &session.engine.config.settings,
-                    session.engine.mcp_prompts(),
-                    session.engine.prompt_files(),
-                )
-                .into_iter()
-                .map(|command| Choice {
-                    primary: format!("/{}", command.name),
-                    detail: match command.key.filter(|_| defaults.show_keys) {
-                        Some(key) => format!("{} · {key}", command.label),
-                        None => command.label.into(),
-                    },
-                    select: Selection::Command(command.name.into()),
-                })
-                .collect(),
+                Kind::Commands => {
+                    let mut commands = catalog(
+                        &session.engine.config.settings,
+                        session.engine.mcp_prompts(),
+                        session.engine.prompt_files(),
+                    );
+                    if sort_by == PickerSort::Relevance {
+                        commands.sort_by_key(|command| {
+                            defaults
+                                .command_pins
+                                .iter()
+                                .position(|name| name == command.name)
+                                .unwrap_or(usize::MAX)
+                        });
+                    }
+                    commands
+                        .into_iter()
+                        .map(|command| Choice {
+                            primary: format!("/{}", command.name),
+                            detail: match command.key.filter(|_| defaults.show_keys) {
+                                Some(key) => format!("{} · {key}", command.label),
+                                None => command.label.into(),
+                            },
+                            select: Selection::Command(command.name.into()),
+                        })
+                        .collect()
+                }
                 Kind::History => session
                     .editor
                     .history()
@@ -148,12 +161,12 @@ impl Controller {
                 Kind::Tasks { children, scope } => self.task_choices(children, scope, &[]),
                 Kind::Reviews => self.review_choices(),
                 Kind::Questions => self.question_choices(),
-                Kind::Workspaces => self.workspace_choices(&picker.query),
+                Kind::Workspaces => self.workspace_choices(picker.query.text()),
                 Kind::Tools => self.tool_choices(),
                 Kind::Mcp => self.mcp_choices(),
                 _ => Vec::new(),
             };
-        self.set_page(Some(Page::Pick(picker)));
+        self.set_page(Some(Page::Pick(Box::new(picker))));
         match kind {
             Kind::Sessions { .. } => self.refresh_sessions(),
             Kind::Queue => self.refresh_queue_picker(self.current),
@@ -206,7 +219,7 @@ impl Controller {
         picker.loading = true;
         picker.choices.clear();
         picker.scan_limited = false;
-        let query = picker.query.trim().to_owned();
+        let query = picker.query.text().trim().to_owned();
         let tx = self.tx.settled.clone();
         let job = tokio::spawn(async move {
             let cancel = CancellationToken::new();

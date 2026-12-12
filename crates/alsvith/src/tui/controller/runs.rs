@@ -381,17 +381,12 @@ impl Controller {
         let engine = view.engine.clone();
         let tx = self.tx.clone();
         tokio::spawn(async move {
-            let emit_tx = tx.clone();
+            let emit_tx = tx.settled.clone();
+            let relay = crate::tui::stream::Relay::default();
             let reviewer = SessionService::new(engine.store.clone()).reviewer(session, |_| {});
             let signals = RunSignals {
                 reviewer,
-                emit: Arc::new(move |event| {
-                    if event.sequence.is_none() {
-                        let _ = emit_tx.stream.try_send(event);
-                    } else {
-                        let _ = emit_tx.settled.send(Update::Event(Box::new(event)));
-                    }
-                }),
+                emit: Arc::new(move |event| relay.send(&emit_tx, event)),
                 cancel,
             };
             let result = match launch {

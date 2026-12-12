@@ -86,6 +86,7 @@ const VIEW_LIMIT: usize = 24;
 
 pub(super) enum Update {
     Event(Box<Event>),
+    Preview(Arc<super::stream::Batch>),
     Activity(Uuid, u64, bool, Result<Box<activity::Observation>>),
     ActivityCancelled(Uuid, Result<Receipt>),
     ActivityDetail(Uuid, TaskTarget, Result<Box<TaskDetail>>),
@@ -116,7 +117,7 @@ pub(super) enum Update {
         TranscriptPosition,
         Result<Option<TranscriptPage>>,
     ),
-    Connection(u64, Options, Result<Arc<Engine>>),
+    Connection(u64, Uuid, Options, Result<Arc<Engine>>),
     PresetLoaded(u64, Uuid, Preset, Options, Result<Arc<Engine>>),
     Reloaded(u64, Uuid, Result<Box<ReloadedSession>>),
     Source(u64, String, Result<String>),
@@ -184,7 +185,6 @@ impl Preset {
 #[derive(Clone)]
 pub(super) struct Channels {
     pub settled: mpsc::UnboundedSender<Update>,
-    pub stream: mpsc::Sender<Event>,
 }
 
 pub(super) enum TerminalAction {
@@ -226,7 +226,7 @@ impl EditorTarget {
 }
 
 enum Page {
-    Pick(Picker),
+    Pick(Box<Picker>),
     TaskDetail(Box<activity::TaskPage>),
     Plan(Box<plans::PlanPage>),
     Detail {
@@ -525,6 +525,14 @@ impl Controller {
     pub(super) fn update(&mut self, update: Update) -> bool {
         match update {
             Update::Event(event) => self.streamed(*event),
+            Update::Preview(batch) => {
+                let mut foreground = false;
+                for event in batch.take() {
+                    foreground |= event.session_id == self.current;
+                    self.streamed(event);
+                }
+                return foreground;
+            }
             Update::Activity(session, generation, external, result) => {
                 return self.activity_updated(session, generation, external, result);
             }
@@ -593,7 +601,9 @@ impl Controller {
             {
                 self.transcript_loaded(position, result);
             }
-            Update::Connection(request, options, result) if self.request == request => match result {
+            Update::Connection(request, session, options, result)
+                if self.finish_settings_request(request, session)
+                    && self.request == request && self.current == session => match result {
                 Ok(engine) => {
                     let id = Uuid::new_v4();
                     let mut view = Session::new(id, engine, options);

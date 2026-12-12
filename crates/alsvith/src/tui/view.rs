@@ -112,7 +112,7 @@ pub(super) enum Overlay<'a> {
         title: &'a str,
         query_label: &'a str,
         empty_text: &'a str,
-        query: &'a str,
+        query: &'a Editor,
         rows: &'a [PickerRow],
         selected: usize,
         loading: bool,
@@ -185,6 +185,13 @@ pub(super) fn render(frame: &mut Frame<'_>, view: &View<'_>) -> RenderedFrame {
         && view.prompt_placement == Some(PromptPlacement::Inline);
     let rendered = if inline_prompt {
         panel::prompt(frame, area, view, palette)
+    } else if view.panel_focused && panel::is_popup(view) {
+        if let Some(popup) = panel::popup_area(area, &view.settings.picker) {
+            conversation_layout(frame, area, view, palette);
+            panel::popup(frame, popup, view, palette)
+        } else {
+            panel::fullscreen(frame, area, view, palette)
+        }
     } else if view.panel_focused && !panel::can_dock(view) && view.overlay.is_some() {
         panel::fullscreen(frame, area, view, palette)
     } else {
@@ -226,11 +233,11 @@ fn conversation(
         presentation.welcome.enabled
             && area.height >= 18
             && area.width >= 32
-            && matches!(layout, "conversation" | "split")
+            && matches!(layout, "adaptive" | "conversation" | "split")
             && view.transcript.last().is_none()
             && view.stream.is_empty()
             && view.reasoning_stream.is_empty()
-            && view.overlay.is_none()
+            && (view.overlay.is_none() || panel::is_popup(view))
             && !view.needs_attention()
     });
     let reading_width = welcome
@@ -279,14 +286,21 @@ fn conversation(
     );
     let regions = slots.areas(area, composer.height(), welcome.map(|_| transcript_reserve));
     let body = regions[Slot::Transcript.index()];
-    let (chat, dock) = if layout == "split"
+    let dock_width = match layout {
+        "adaptive" => Some(120),
+        "split" => Some(90),
+        _ => None,
+    };
+    let dockable = panel::can_dock(view);
+    let inspector = (view.overlay.is_none() || panel::is_popup(view))
+        && welcome.is_none()
+        && !presentation.inspector.is_empty();
+    let (chat, dock) = if dock_width.is_some_and(|min| body.width >= min)
         && terminal_area.height >= 20
-        && body.width >= 90
         && body.height >= 8
-        && (panel::can_dock(view)
-            || (view.overlay.is_none() && welcome.is_none() && !presentation.inspector.is_empty()))
+        && (dockable || inspector)
     {
-        let right = (body.width / 3).clamp(36, 64);
+        let right = (body.width / 3).clamp(36, if layout == "split" { 64 } else { 52 });
         let [chat, _, panel] = Layout::horizontal([
             Constraint::Min(0),
             Constraint::Length(2),
@@ -297,7 +311,7 @@ fn conversation(
     } else {
         (body, None)
     };
-    if view.panel_focused && dock.is_none() && view.overlay.is_some() {
+    if view.panel_focused && dock.is_none() && dockable {
         return panel::fullscreen(frame, terminal_area, view, palette);
     }
     let shortcuts = slots.draw(frame, &regions, gutter);
@@ -316,13 +330,13 @@ fn conversation(
         viewports: Viewports {
             transcript,
             composer: Some(editor),
-            dock: dock.filter(|_| view.overlay.is_some()),
+            dock: dock.filter(|_| dockable),
             shortcuts,
         },
         ..RenderedFrame::default()
     };
     if let Some(dock) = dock {
-        if view.overlay.is_some() {
+        if dockable {
             panel::draw(frame, dock, view, palette, &mut rendered);
         } else {
             values.inspector(frame, dock, palette);

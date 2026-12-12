@@ -156,6 +156,9 @@ impl Controller {
     }
 
     fn switch_with(&mut self, config: Arc<LoadedConfig>, mut options: Options) {
+        if !self.settings_ready() {
+            return;
+        }
         let engine = self.session().engine.clone();
         let destination = config
             .profile(options.profile.as_deref())
@@ -182,7 +185,8 @@ impl Controller {
         }
         let store = engine.store.clone();
         let tx = self.tx.settled.clone();
-        let request = self.next_request();
+        let session = self.current;
+        let request = self.start_settings_request();
         self.set_notice("Opening a new session".into());
         tokio::spawn(async move {
             let result = async {
@@ -192,7 +196,7 @@ impl Controller {
                     .map(Arc::new)
             }
             .await;
-            let _ = tx.send(Update::Connection(request, options, result));
+            let _ = tx.send(Update::Connection(request, session, options, result));
         });
     }
 

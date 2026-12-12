@@ -279,15 +279,27 @@ impl<'a, 'view> ChromeValues<'a, 'view> {
                     .unwrap_or_default()
             );
             rows.truncate(height.saturating_sub(4));
-            rows.push(Line::default());
+            if !rows.is_empty() {
+                rows.push(Line::default());
+            }
             rows.push(Line::styled(clipped(&heading, width), palette.heading()));
-            for (name, status) in &info.active {
-                if rows.len() + 2 > height {
-                    break;
-                }
+            let available = height.saturating_sub(rows.len());
+            let total = info.active.len();
+            let visible = if total <= available / 2 {
+                total
+            } else {
+                available.saturating_sub(1) / 2
+            };
+            for (name, status) in info.active.iter().take(visible) {
                 rows.push(Line::raw(clipped(&inline(name), width)));
                 rows.push(Line::styled(
                     clipped(&inline(status), width),
+                    palette.quiet(),
+                ));
+            }
+            if visible < total {
+                rows.push(Line::styled(
+                    clipped(&format!("+{} more", total - visible), width),
                     palette.quiet(),
                 ));
             }

@@ -1,11 +1,14 @@
-use std::num::{NonZeroU16, NonZeroU32};
+use std::{
+    collections::BTreeMap,
+    num::{NonZeroU16, NonZeroU32},
+};
 
 use crate::session::{ArchiveView, Scheduling, organization};
 use alsvith_protocol::{GrantScope, RememberApproval};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
-use super::ListScope;
+use super::{ListScope, PickerContext};
 
 /// Arguments belong to a single command or binding. Validate their applicability
 /// when loading configuration so mistakes are caught before the terminal opens.
@@ -49,6 +52,10 @@ pub enum PickerSort {
 pub struct PickerDefaults {
     pub sort_by: PickerSort,
     pub placement: PickerPlacement,
+    pub placements: BTreeMap<PickerContext, PickerPlacement>,
+    pub popup_width: u16,
+    pub popup_height: u16,
+    pub command_pins: Vec<String>,
     /// The most of a row's width, in percent, that the name column takes beside the detail.
     pub name_share: u8,
     /// Show the key bound to each command in the command palette.
@@ -60,6 +67,10 @@ impl Default for PickerDefaults {
         Self {
             sort_by: PickerSort::default(),
             placement: PickerPlacement::default(),
+            placements: BTreeMap::new(),
+            popup_width: 88,
+            popup_height: 18,
+            command_pins: Vec::new(),
             name_share: 60,
             show_keys: true,
         }
@@ -67,7 +78,31 @@ impl Default for PickerDefaults {
 }
 
 impl PickerDefaults {
+    pub fn placement_for(
+        &self,
+        context: PickerContext,
+        override_: Option<PickerPlacement>,
+    ) -> PickerPlacement {
+        override_
+            .or_else(|| self.placements.get(&context).copied())
+            .unwrap_or(self.placement)
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
+        ensure!(
+            self.command_pins.len() <= 16
+                && self.command_pins.iter().all(|name| name.len() <= 161
+                    && name.split(':').all(|part| super::validate_id(part).is_ok())),
+            "ui.picker.command_pins accepts up to 16 command names without the leading slash"
+        );
+        ensure!(
+            (44..=144).contains(&self.popup_width),
+            "ui.picker.popup_width must be from 44 to 144"
+        );
+        ensure!(
+            (10..=36).contains(&self.popup_height),
+            "ui.picker.popup_height must be from 10 to 36"
+        );
         ensure!(
             (20..=80).contains(&self.name_share),
             "ui.picker.name_share must be from 20 to 80"
@@ -82,6 +117,7 @@ pub enum PickerPlacement {
     #[default]
     Fullscreen,
     Inspector,
+    Popup,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]

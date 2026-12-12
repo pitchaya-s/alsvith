@@ -41,7 +41,7 @@ Tune paragraphs, headings, code, lists, tables, quotes, rules, links, and inline
 | Field | Value and effect |
 | --- | --- |
 | `slots` | Order of `"header"`, `"transcript"`, `"composer"`, `"status"`, and `"hints"` in layouts that use slots. Include the transcript and composer. |
-| `inspector` | Up to eight component names for the side panel in `split`. Use `alsvith.array({})` to hide the resting panel. Active tasks follow the components when space permits. |
+| `inspector` | Up to eight component names for the side panel in `adaptive` and `split`. Use `alsvith.array({})` to hide the resting panel. Active tasks follow the components when space permits. |
 | `header` | List of named components at the top of the terminal. |
 | `status.left`, `status.center`, `status.right` | Lists of named presentation components wrapping the status groups. Use `ui.status` to choose the underlying status modules. |
 | `components.NAME.text` | Template to render for the component. |
@@ -50,12 +50,15 @@ Tune paragraphs, headings, code, lists, tables, quotes, rules, links, and inline
 | `components.NAME.min_height` | Minimum number of rows for the component, default 0. |
 | `tool_title` | Default tool title template. |
 | `renderers.NAME.label`, `renderers.NAME.title` | Optional tool display label and title template for an exact tool name. |
+| `renderers.NAME.output` | Format expanded results as `"plain"` (default), `"markdown"`, or `"diff"`. Markdown uses the conversation's formatting settings. Diff uses the same colors as the review preview. |
 | `labels.empty_transcript` | Template for an empty conversation. |
 | `labels.composer_placeholder` | Template inside an empty composer. |
 | `labels.composer`, `labels.composer_normal` | Templates above the composer in insert and normal mode. |
 | `labels.streaming` | Template shown during streaming. |
 | `labels.window_title` | Template for the terminal window's title. The shipped title names the conversation and says when an approval or a question is waiting. Set it to `""` to leave the title alone. |
 | `labels.user`, `labels.assistant` | Plain author labels, empty by default. |
+
+For a custom tool that produces Markdown, set `ui.presentation.renderers.report.output = "markdown"` in Lua. To expand it by default, set `ui.tools.report = "expanded"`. The format applies to saved and live results after reload.
 
 Insert a template value with `{name}`, or show a fragment conditionally with `{?condition}text{/}`. Double braces display literal braces.
 

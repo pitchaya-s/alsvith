@@ -14,7 +14,7 @@ use crate::tui::{
     composer::Editor,
     dropped,
     keys::{self, Focus},
-    picker::{Kind, Selection},
+    picker::{Kind, QUERY_LIMIT, Selection},
     shell,
 };
 
@@ -41,11 +41,12 @@ impl Controller {
             }
             if let Some(Page::Pick(picker)) = self.page.as_mut() {
                 let line = clean.lines().next().unwrap_or("");
-                let room = 240usize.saturating_sub(picker.query.len());
-                picker
-                    .query
-                    .push_str(&line[..line.floor_char_boundary(room.min(line.len()))]);
-                self.query_changed();
+                let room = QUERY_LIMIT.saturating_sub(picker.query.text().len());
+                let piece = &line[..line.floor_char_boundary(room.min(line.len()))];
+                if !piece.is_empty() {
+                    picker.query.insert(piece);
+                    self.query_changed();
+                }
             }
         } else {
             let session = self.session_mut();
@@ -420,7 +421,8 @@ impl Controller {
     }
 
     pub(super) fn submit_editor(&mut self, scheduling: Scheduling) -> bool {
-        if self.session().editor.text().trim().is_empty()
+        if !self.settings_ready()
+            || self.session().editor.text().trim().is_empty()
             || self.complete_command_suggestion(true)
             || self.complete_mention()
         {
