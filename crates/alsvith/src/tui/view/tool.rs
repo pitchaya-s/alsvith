@@ -46,8 +46,7 @@ impl ToolView<'_> {
         } else {
             title
         };
-        let marker = if self.tool.expanded { "[-]" } else { "[+]" };
-        let identity = format!("{marker} {title}");
+        let identity = super::format::disclosure(presentation, self.tool.expanded, &title);
         let status_width = status.width() + 3;
         let mut spans = Vec::new();
         if width > status_width {
@@ -58,7 +57,7 @@ impl ToolView<'_> {
             spans.push(Span::raw(" | "));
         }
         let color = if self.tool.status == Status::Completed {
-            palette.quiet()
+            ratatui::style::Style::new().fg(palette.success)
         } else {
             palette.alert()
         };

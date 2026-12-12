@@ -3,8 +3,8 @@ use ratatui::{Frame, layout::Rect, text::Line};
 use unicode_width::UnicodeWidthStr;
 
 use super::{
-    CommandShortcut, Palette, View, chrome, compact_fields, draw_lines, inline, inset, key_legend,
-    status_rows, welcome, wrapped,
+    CommandShortcut, Palette, View, chrome, clipped, compact_fields, draw_lines, inline, inset,
+    key_legend, status_rows, welcome, wrapped,
 };
 
 pub(super) struct Composition {
@@ -20,10 +20,27 @@ impl Composition {
         palette: Palette,
         transcript_reserve: u16,
         welcome: Option<&[&str]>,
+        layout: &str,
     ) -> Self {
         let view = values.view;
         let presentation = &view.settings.presentation;
         let mut order = presentation.slots.clone();
+        let compact = matches!(layout, "compact" | "transcript")
+            || presentation.density == alsvith_local::config::presentation::Density::Compact;
+        if matches!(layout, "focus" | "transcript") {
+            order.retain(|slot| *slot != Slot::Header);
+        }
+        if layout == "focus"
+            && view.editor_focused
+            && !view.info.busy
+            && view.transcript.tail()
+            && view.submap.is_none()
+            && view.suggestions.is_none()
+            && view.panel_switch.is_none()
+            && !view.needs_attention()
+        {
+            order.retain(|slot| *slot != Slot::Hints);
+        }
         let mut chrome_rows: [_; Slot::COUNT] = std::array::from_fn(|_| Vec::new());
         let width = usize::from(area.width);
         if order.contains(&Slot::Header) {
@@ -33,11 +50,12 @@ impl Composition {
                 "header"
             };
             chrome_rows[Slot::Header.index()] = values.panel_rows(panel, &[], width, palette);
-            if (welcome.is_some()
-                || (area.height >= 12
-                    && order
-                        .windows(2)
-                        .any(|slots| slots == [Slot::Header, Slot::Transcript])))
+            if !compact
+                && (welcome.is_some()
+                    || (area.height >= 12
+                        && order
+                            .windows(2)
+                            .any(|slots| slots == [Slot::Header, Slot::Transcript])))
                 && !chrome_rows[Slot::Header.index()].is_empty()
             {
                 chrome_rows[Slot::Header.index()].push(Line::default());
@@ -73,13 +91,20 @@ impl Composition {
             && show_hints
             && view.suggestions.is_none()
         {
-            let (rows, targets) = welcome::shortcuts(
-                commands,
-                area.width,
-                palette.style(&presentation.welcome.command_style),
-            );
+            let (rows, targets) =
+                welcome::shortcuts(commands, area, &presentation.welcome, palette, compact);
             chrome_rows[Slot::Hints.index()].splice(0..0, rows);
             shortcuts = targets;
+            if !compact && area.height >= 20 && !shortcuts.is_empty() {
+                let rows = &mut chrome_rows[Slot::Hints.index()];
+                rows.insert(0, Line::default());
+                if rows.len() > 3 && !view.hints.is_empty() {
+                    rows.insert(rows.len() - 1, Line::default());
+                }
+                for target in &mut shortcuts {
+                    target.area.y += 1;
+                }
+            }
         }
 
         let suggestion_room = u16::from(view.suggestions.is_some());
@@ -229,6 +254,47 @@ impl<'a, 'view> ChromeValues<'a, 'view> {
         }
     }
 
+    pub(super) fn inspector(&self, frame: &mut Frame<'_>, area: Rect, palette: Palette) {
+        let width = usize::from(area.width);
+        let info = &self.view.info;
+        let components = &self.view.settings.presentation.inspector;
+        let mut rows = self.panel_rows("inspector", components, width, palette);
+        let height = usize::from(area.height);
+        if let Some(index) = rows
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find_map(|(index, row)| (row.style == palette.heading()).then_some(index))
+            && rows.len() < height
+        {
+            rows.insert(index, Line::default());
+        }
+        if !info.active.is_empty() {
+            let heading = format!(
+                "Active  {}{}",
+                info.active.len(),
+                info.tasks_key
+                    .as_ref()
+                    .map(|key| format!("   {key} tasks"))
+                    .unwrap_or_default()
+            );
+            rows.truncate(height.saturating_sub(4));
+            rows.push(Line::default());
+            rows.push(Line::styled(clipped(&heading, width), palette.heading()));
+            for (name, status) in &info.active {
+                if rows.len() + 2 > height {
+                    break;
+                }
+                rows.push(Line::raw(clipped(&inline(name), width)));
+                rows.push(Line::styled(
+                    clipped(&inline(status), width),
+                    palette.quiet(),
+                ));
+            }
+        }
+        draw_lines(frame, area, rows);
+    }
+
     fn status_rows(&self, width: usize, palette: Palette, welcome: bool) -> Vec<Line<'static>> {
         let presentation = &self.view.settings.presentation;
         let status = &presentation.status;
@@ -269,6 +335,15 @@ impl<'a, 'view> ChromeValues<'a, 'view> {
 
     fn value(&self, token: Token) -> &str {
         match token {
+            Token::Workspace => &self.view.info.workspace,
+            Token::Agent => &self.view.info.agent,
+            Token::Model => &self.view.info.model,
+            Token::Policy => &self.view.info.policy,
+            Token::Context => &self.view.info.context,
+            Token::Tokens => &self.view.info.tokens,
+            Token::Cost => &self.view.info.cost,
+            Token::Latency => &self.view.info.latency,
+            Token::Display => &self.view.info.display,
             Token::Title => self.view.title,
             Token::Metadata => &self.metadata,
             Token::StatusLeft => &self.status[0],
@@ -286,6 +361,10 @@ impl<'a, 'view> ChromeValues<'a, 'view> {
 
     fn test(&self, condition: Condition) -> bool {
         match condition {
+            Condition::HasRequest => !self.view.info.tokens.is_empty(),
+            Condition::HasContext => !self.view.info.context.is_empty(),
+            Condition::HasCost => !self.view.info.cost.is_empty(),
+            Condition::HasDisplay => !self.view.info.display.is_empty(),
             Condition::HasMetadata => !self.metadata.trim().is_empty(),
             Condition::HasAttachments => !self.view.attachments.is_empty(),
             Condition::HasStatusLeft => !self.status[0].trim().is_empty(),
@@ -297,7 +376,11 @@ impl<'a, 'view> ChromeValues<'a, 'view> {
             Condition::TranscriptFocused => {
                 self.view.conversation_focused() && !self.view.editor_focused
             }
-            Condition::Streaming => !self.view.stream.is_empty(),
+            Condition::Streaming => {
+                !self.view.stream.is_empty()
+                    || (self.view.settings.presentation.reasoning.enabled
+                        && !self.view.reasoning_stream.is_empty())
+            }
             Condition::ReviewPending => self.view.review_pending,
             Condition::QuestionPending => self.view.question_pending,
             _ => false,

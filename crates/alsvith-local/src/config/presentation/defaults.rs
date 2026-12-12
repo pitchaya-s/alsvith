@@ -27,6 +27,11 @@ impl Default for Presentation {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct BuiltinPresentation {
+            density: super::Density,
+            tool_preview: u16,
+            collapsed_marker: String,
+            expanded_marker: String,
+            inspector: Vec<String>,
             slots: Vec<Slot>,
             header: Vec<String>,
             status: StatusComponents,
@@ -50,6 +55,11 @@ impl Default for Presentation {
                     lua::read(DEFAULT_PRESENTATION_LUA, "bundled presentation")
                         .expect("embedded presentation declaration parses");
                 let BuiltinPresentation {
+                    density,
+                    tool_preview,
+                    collapsed_marker,
+                    expanded_marker,
+                    inspector,
                     slots,
                     header,
                     status,
@@ -66,6 +76,11 @@ impl Default for Presentation {
                     command_suggestions,
                 } = defaults.ui.presentation;
                 let presentation = Self {
+                    density,
+                    tool_preview,
+                    collapsed_marker,
+                    expanded_marker,
+                    inspector,
                     slots,
                     header,
                     status,

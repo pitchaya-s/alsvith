@@ -52,7 +52,7 @@ impl Controller {
             session.focus = Focus::Editor;
             if !self.attach_dropped(&clean) {
                 let session = self.session_mut();
-                let settings = &session.engine.config.settings.ui.paste;
+                let settings = &session.ui.paste;
                 let (lines, placeholder) = (settings.collapse_lines, settings.placeholder.clone());
                 session.editor.paste(&clean, lines.into(), &placeholder);
             }
@@ -64,7 +64,7 @@ impl Controller {
     /// `ui.paste.attach_extensions` lists, as a terminal pastes files dropped on it.
     fn attach_dropped(&mut self, text: &str) -> bool {
         let session = self.session();
-        let settings = &session.engine.config.settings.ui.paste;
+        let settings = &session.ui.paste;
         let Some(paths) = dropped::paths(text) else {
             return false;
         };
@@ -155,12 +155,34 @@ impl Controller {
                 return None;
             }
         } else if self.page_has_focus() {
+            // Only scrolling crosses the prompt boundary. Never dispatch a
+            // conversation command or transfer focus while a decision is open.
+            if matches!(
+                mouse.kind,
+                MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+            ) && self
+                .viewports()
+                .and_then(|view| view.transcript.as_ref())
+                .is_some_and(|pane| pane.contains(position))
+            {
+                let session = self.session();
+                let chord = keys::mouse_chord(mouse)?;
+                let binding = keys::binding(
+                    &chord,
+                    &session.ui.keys,
+                    session.focus,
+                    session.editor.normal,
+                )?;
+                let (direction, page) = Self::scroll_request(binding.action())?;
+                self.scroll_transcript(direction, page);
+                return Some(false);
+            }
             return self.panel_mouse(mouse);
         }
         let chord = keys::mouse_chord(mouse)?;
         if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Right)) {
             let session = self.session();
-            let settings = &session.engine.config.settings.ui.keys;
+            let settings = &session.ui.keys;
             if keys::binding(&chord, settings, session.focus, session.editor.normal)
                 .is_some_and(|binding| binding.action() == "transcript.copy")
             {
@@ -243,7 +265,7 @@ impl Controller {
             .and_then(|view| view.editor_width())
             .unwrap_or_else(|| {
                 let available = width.saturating_sub(2);
-                let limit = session.engine.config.settings.ui.reading_width;
+                let limit = session.ui.reading_width;
                 usize::from(available.min(limit.unwrap_or(available)).max(1))
             });
         if self.session().focus != Focus::Editor {
@@ -267,7 +289,7 @@ impl Controller {
         let session = self.session();
         let action = keys::binding(
             chord,
-            &session.engine.config.settings.ui.keys,
+            &session.ui.keys,
             session.focus,
             session.editor.normal,
         )?
@@ -277,7 +299,7 @@ impl Controller {
 
     pub(super) fn editor_key(&mut self, key: KeyEvent, width: usize) {
         let session = self.session_mut();
-        let ui = &session.engine.config.settings.ui;
+        let ui = &session.ui;
         edit_key(&mut session.editor, key, width, &ui.keys, ui.input == "vim");
     }
 
@@ -348,6 +370,7 @@ impl Controller {
             Selection::Policy(policy) => self.select_policy(&policy),
             Selection::Effort(level) => self.select_effort(level),
             Selection::Layout(name) => self.select_layout(name),
+            Selection::Display(name) => self.select_display(name),
             Selection::Theme(name) => self.select_theme(name),
             Selection::Provider(id) => self.select_provider(&id),
             Selection::ConnectProvider => self.connect_provider(),

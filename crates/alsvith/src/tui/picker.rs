@@ -60,6 +60,7 @@ pub(super) enum Selection {
     Policy(String),
     Effort(ReasoningEffort),
     Layout(Option<String>),
+    Display(Option<String>),
     Theme(Option<String>),
     Provider(String),
     ConnectProvider,
@@ -150,6 +151,7 @@ pub(super) enum Kind {
     Models,
     Effort,
     Layouts,
+    Displays,
     Themes,
     Profiles,
     Agents {
@@ -187,6 +189,7 @@ impl Kind {
             Self::Models => PickerContext::Models,
             Self::Effort => PickerContext::Effort,
             Self::Layouts => PickerContext::Layouts,
+            Self::Displays => PickerContext::Displays,
             Self::Themes => PickerContext::Themes,
             Self::Profiles => PickerContext::Profiles,
             Self::Agents { .. } => PickerContext::Agents,
@@ -281,6 +284,7 @@ impl Picker {
             Kind::Models => "Models",
             Kind::Effort => "Reasoning effort",
             Kind::Layouts => "Terminal layouts",
+            Kind::Displays => "Display presets",
             Kind::Themes => "Color themes",
             Kind::Profiles => "Profiles",
             Kind::Agents {
@@ -372,7 +376,11 @@ impl Picker {
                 None,
                 &[("picker.toggle", "toggle"), ("picker.edit", "edit")],
             ),
-            _ => ("choose", Some("Type to filter"), &[]),
+            _ => (
+                "choose",
+                self.query.is_empty().then_some("Type to filter"),
+                &[],
+            ),
         };
         let context = self.kind.context();
         let movement = [Direction::Previous, Direction::Next]
@@ -389,28 +397,25 @@ impl Picker {
             })
             .collect::<Vec<_>>()
             .join("/");
-        let mut hints: Vec<_> = guidance
-            .into_iter()
-            .map(str::to_owned)
-            .chain(
-                extra
-                    .iter()
-                    .copied()
-                    .chain([("picker.accept", accept), ("picker.dismiss", "back")])
-                    .filter_map(|(action, label)| {
-                        key_for_picker(keys, context, |binding| binding.action() == action)
-                            .map(|key| format!("{key} {label}"))
-                    }),
-            )
-            .collect();
-        if !movement.is_empty() {
-            let position = if matches!(self.kind, Kind::Sessions { .. } | Kind::Branches) {
-                hints.len()
-            } else {
-                usize::from(guidance.is_some())
-            };
-            hints.insert(position, format!("{movement} move"));
+        // Keep the primary action and escape route at the ends. The legend
+        // preserves those before less important hints on a small screen.
+        let shortcut = |action, label| {
+            key_for_picker(keys, context, |binding| binding.action() == action)
+                .map(|key| format!("{key} {label}"))
+        };
+        let mut hints = Vec::new();
+        hints.extend(shortcut("picker.accept", accept));
+        for &(action, label) in extra {
+            hints.extend(shortcut(action, label));
         }
+        if !self.query.is_empty() && self.kind != Kind::Workspaces {
+            hints.extend(shortcut("picker.clear_query", "clear"));
+        }
+        if !movement.is_empty() {
+            hints.push(format!("{movement} move"));
+        }
+        hints.extend(guidance.map(str::to_owned));
+        hints.extend(shortcut("picker.dismiss", "back"));
         hints.join(" · ")
     }
 

@@ -14,6 +14,16 @@ use crate::{
 use super::{Controller, Page, Update};
 
 impl Controller {
+    pub(super) fn scroll_request(action: &str) -> Option<(isize, bool)> {
+        match action {
+            "transcript.scroll_up" => Some((-1, false)),
+            "transcript.scroll_down" => Some((1, false)),
+            "transcript.page_up" => Some((-1, true)),
+            "transcript.page_down" => Some((1, true)),
+            _ => None,
+        }
+    }
+
     pub(super) fn scroll_transcript(&mut self, direction: isize, page: bool) {
         let Some((id, viewports)) = self.viewports.as_ref() else {
             return;
@@ -26,13 +36,15 @@ impl Controller {
             return;
         };
         let session = self.sessions.get_mut(id).expect("active session exists");
-        let config = session.engine.config.clone();
-        viewport.scroll(
-            session.timeline_mut(),
-            &config.settings.ui.presentation,
-            direction,
-            page,
-        );
+        let ui = session.ui.clone();
+        if direction < 0 {
+            session.hold_stream();
+        }
+        let transcript = session.timeline_mut();
+        viewport.scroll(transcript, &ui.presentation, direction, page);
+        if transcript.tail() {
+            transcript.discard_preview();
+        }
     }
 
     pub(super) fn step_transcript(&mut self, direction: isize) {

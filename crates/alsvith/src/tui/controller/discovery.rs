@@ -42,7 +42,7 @@ impl Controller {
         placement: Option<PickerPlacement>,
     ) {
         let session = self.session();
-        let defaults = &session.engine.config.settings.ui.picker;
+        let defaults = &session.ui.picker;
         // A completion range belongs to the draft held when the picker opened.
         let placement = if completion.is_some() {
             PickerPlacement::Fullscreen
@@ -80,6 +80,7 @@ impl Controller {
                     .collect(),
                 Kind::Effort => super::effort::choices(&session.engine),
                 Kind::Layouts => self.layout_choices(),
+                Kind::Displays => self.display_choices(),
                 Kind::Themes => self.theme_choices(),
                 Kind::Agents {
                     scope,
@@ -112,7 +113,7 @@ impl Controller {
                     .collect(),
                 Kind::Policies => super::approval::choices(&session.engine),
                 Kind::Providers => {
-                    let display = &session.engine.config.settings.ui.onboarding;
+                    let display = &session.ui.onboarding;
                     let connect = Choice {
                         primary: display.prompt(OnboardingPrompt::ConnectProvider).into(),
                         detail: display

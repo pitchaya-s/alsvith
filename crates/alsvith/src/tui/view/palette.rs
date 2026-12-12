@@ -1,15 +1,13 @@
 use std::env;
 
-use alsvith_local::config::presentation::StyleSpec;
+use alsvith_local::config::{Theme, presentation::StyleSpec};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::Span,
 };
 
-use super::View;
-
 #[derive(Clone, Copy, Default, Hash)]
-pub(super) struct Palette {
+pub(in crate::tui) struct Palette {
     colors: ColorDepth,
     pub(super) accent: Color,
     pub(super) muted: Color,
@@ -66,8 +64,8 @@ fn indexed_rgb(rgb: [u8; 3]) -> Color {
 }
 
 impl Palette {
-    pub(super) fn new(view: &View<'_>) -> Self {
-        if view.theme_name == "mono"
+    pub(in crate::tui) fn new(name: &str, theme: Option<&Theme>) -> Self {
+        if name == "mono"
             || env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty())
             || env::var("TERM").is_ok_and(|value| value == "dumb")
         {
@@ -86,7 +84,6 @@ impl Palette {
             let chosen = name.and_then(|name| name.parse().ok()).unwrap_or(fallback);
             colors.adapt(chosen, fallback)
         };
-        let theme = view.theme;
         let surface = theme.and_then(|theme| theme.composer_background.as_deref());
         let surface_text = theme.and_then(|theme| theme.composer_foreground.as_deref());
         Self {
@@ -147,15 +144,23 @@ impl Palette {
         self.colors.adapt(color, Color::Reset)
     }
 
-    pub(super) fn heading(self) -> Style {
+    pub(in crate::tui) fn heading(self) -> Style {
         Style::new().fg(self.accent).add_modifier(Modifier::BOLD)
     }
 
-    pub(super) fn quiet(self) -> Style {
+    pub(in crate::tui) fn selection(self) -> Style {
+        if self.has_composer_surface() {
+            self.composer().add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+        }
+    }
+
+    pub(in crate::tui) fn quiet(self) -> Style {
         Style::new().fg(self.muted)
     }
 
-    pub(super) fn alert(self) -> Style {
+    pub(in crate::tui) fn alert(self) -> Style {
         Style::new().fg(self.warning).add_modifier(Modifier::BOLD)
     }
 
@@ -163,7 +168,7 @@ impl Palette {
         self.composer_background != Color::Reset
     }
 
-    pub(super) fn composer(self) -> Style {
+    pub(in crate::tui) fn composer(self) -> Style {
         Style::new()
             .bg(self.composer_background)
             .fg(self.composer_foreground)

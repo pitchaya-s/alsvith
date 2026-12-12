@@ -1,8 +1,5 @@
 use alsvith_local::config::presentation::CommandSuggestions;
-use ratatui::{
-    style::Modifier,
-    text::{Line, Span},
-};
+use ratatui::text::{Line, Span};
 
 use unicode_width::UnicodeWidthStr;
 
@@ -51,8 +48,9 @@ pub(super) fn rows(
     let mut rows = Vec::with_capacity(visible + usize::from(show_position));
     for (index, row) in window.iter().enumerate() {
         let name = clipped(&inline(&row.text), name_width);
-        let style = if start + index == menu.selected {
-            palette.heading().add_modifier(Modifier::REVERSED)
+        let selected = start + index == menu.selected;
+        let style = if selected {
+            palette.selection()
         } else {
             palette.heading()
         };
@@ -65,7 +63,13 @@ pub(super) fn rows(
                 palette.quiet(),
             ));
         }
-        rows.push(Line::from(spans));
+        let mut line = Line::from(spans);
+        if selected {
+            line.spans
+                .push(Span::raw(" ".repeat(width.saturating_sub(line.width()))));
+            line.style = palette.selection();
+        }
+        rows.push(line);
     }
     if show_position {
         let position = format!("{}/{total}", menu.selected + 1);

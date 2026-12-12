@@ -7,6 +7,15 @@ use serde::{Deserialize, Serialize, Serializer, de::value::StrDeserializer};
 #[serde(rename_all = "snake_case")]
 pub enum Token {
     Title,
+    Workspace,
+    Agent,
+    Model,
+    Policy,
+    Context,
+    Tokens,
+    Cost,
+    Latency,
+    Display,
     Metadata,
     Mode,
     AttachmentCount,
@@ -39,6 +48,10 @@ impl Token {
 #[serde(rename_all = "snake_case")]
 pub enum Condition {
     HasMetadata,
+    HasRequest,
+    HasContext,
+    HasCost,
+    HasDisplay,
     HasAttachments,
     HasStatusLeft,
     HasStatusCenter,
@@ -202,5 +215,11 @@ impl FromStr for Condition {
     fn from_str(name: &str) -> Result<Self> {
         Self::deserialize(StrDeserializer::<serde::de::value::Error>::new(name))
             .with_context(|| format!("unknown presentation condition {name:?}"))
+    }
+}
+
+impl std::hash::Hash for Template {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.source.hash(state);
     }
 }

@@ -45,6 +45,25 @@ impl TaskPage {
 }
 
 impl Controller {
+    pub(in crate::tui::controller) fn inspector_tasks(&self) -> Vec<(String, String)> {
+        let session = self.session();
+        let mut rows = Vec::new();
+        if session.task.is_some() {
+            let task = local_task(session);
+            rows.push((task.primary, task.detail));
+        }
+        if let Some(activity) = &session.activity {
+            for task in activity
+                .active()
+                .filter(|task| session.task.is_none() || task.receipt.session_id != session.id)
+            {
+                let choice = durable_task(activity, task);
+                rows.push((choice.primary, choice.detail));
+            }
+        }
+        rows
+    }
+
     pub(in crate::tui::controller) fn task_choices(
         &self,
         children: TaskChildren,

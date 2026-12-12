@@ -43,6 +43,15 @@ The local crate implements the core's traits for one machine.
 
 The executable. `main.rs` defines the command line and dispatches each command to `cli`. `tui` is the terminal interface, split into `state` (what is shown), `controller` (what a key or an event changes), and `view` (how it is drawn). `setup` and `auth` hold the first-launch wizard and the sign-in commands.
 
+### Extending the terminal
+
+- Define bundled preferences in `alsvith-local/defaults/terminal.lua` or `presentation.lua`. The matching types, template scopes and checks live under `alsvith-local/src/config`. A display preset applies a bounded set of visual overrides to the base UI. `tui/state/display.rs` resolves it when a session opens, switches displays or replaces its engine. Use the session's resolved `ui` for rendering, measurement and panel placement.
+- For an indicator, add a module to `config::STATUS_MODULES` and supply its value in `tui/controller/painting.rs`. For a value reusable across layouts, add a chrome token in `config/presentation/template.rs` and map it in `view/composition.rs`. Expose the data through `SessionInfo`. Named components can then use it in a header, inspector, custom grid or status group.
+- For a new picker, register the action in `config/ui.rs` and its argument types in `config/actions.rs`. Add the picker context, kind and selection, then route opening through `controller/actions.rs`, populate choices in `controller/discovery.rs`, and handle selection in `controller/input.rs`. Reuse picker key lookup for hints. Permission decisions remain in the dedicated review flow.
+- Map events to entries in `state/transcript.rs`. Render them with semantic styles from `view/palette.rs` and preserve link regions when indenting. Include new formatting inputs in `TranscriptContent`'s cache key. Scrolling and painting use the same row measurements. A paused live reply uses a temporary transcript entry until settlement or follow. It never writes to the journal.
+- For approval and question prompts, `controller/painting.rs` resolves placement before loading completes. `view/panel.rs` draws the live transcript and passes the remaining rows to the same review or question renderer used in fullscreen mode. Only transcript scrolling crosses the focus boundary. The controller checks the painted target before accepting a decision.
+- Cover new geometry in `view/tests.rs` and interactive behavior in `tests/terminal`. [Display presets](docs/configuration/terminal.md#display-presets) and [presentation components](docs/configuration/presentation.md) show how users can extend the shipped interface from Lua.
+
 ## Rules the code keeps
 
 - `unsafe` is forbidden in every crate.

@@ -10,6 +10,7 @@ use super::{
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Ui {
+    pub displays: super::Displays,
     pub theme: String,
     pub layout: String,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -40,6 +41,7 @@ pub struct Ui {
 impl Default for Ui {
     fn default() -> Self {
         Self {
+            displays: Default::default(),
             theme: "terminal".into(),
             layout: "conversation".into(),
             layouts: BTreeMap::new(),
@@ -336,6 +338,15 @@ impl PasteSettings {
 #[serde(default, deny_unknown_fields)]
 pub struct PromptSettings {
     pub auto_open: PromptAutoOpen,
+    pub placement: PromptPlacement,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PromptPlacement {
+    #[default]
+    Inline,
+    Fullscreen,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -414,6 +425,11 @@ pub const STATUS_MODULES: &[&str] = &[
     "processes",
     "todo",
     "usage",
+    "tokens",
+    "cost",
+    "latency",
+    "queue",
+    "display",
 ];
 
 /// A status module that shows what a command prints.
@@ -545,6 +561,8 @@ pub const UI_ACTIONS: &[&str] = &[
     "effort.open",
     "layout.open",
     "layout.reset",
+    "display.open",
+    "display.reset",
     "theme.open",
     "theme.reset",
     "profile.open",

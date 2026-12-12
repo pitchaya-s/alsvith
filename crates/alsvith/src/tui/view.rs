@@ -1,9 +1,9 @@
-use alsvith_local::config::{PickerPlacement, Theme, Ui, presentation::Slot};
+use alsvith_local::config::{PickerPlacement, PromptPlacement, Theme, Ui, presentation::Slot};
 use alsvith_protocol::RememberApproval;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
     widgets::Paragraph,
 };
@@ -34,18 +34,36 @@ mod transcript;
 mod user;
 mod welcome;
 
-use format::{clipped, inline, literal_rows, wrapped};
+pub(super) use format::{clipped, literal_rows};
+use format::{inline, wrapped};
 pub(super) use organization::{OrganizationView, fits as organization_fits};
-use palette::Palette;
+pub(super) use palette::Palette;
 pub(super) use plan::{PlanView, fits as plan_fits};
 pub(super) use question::{QuestionView, QuestionViewport, fits as question_fits};
 pub(super) use review::ReviewContent;
 pub(super) use review::review_fits;
 pub(super) use transcript::{TranscriptTarget, TranscriptViewport};
 
+#[derive(Default)]
+pub(super) struct SessionInfo {
+    pub busy: bool,
+    pub workspace: String,
+    pub agent: String,
+    pub model: String,
+    pub policy: String,
+    pub context: String,
+    pub tokens: String,
+    pub cost: String,
+    pub latency: String,
+    pub display: String,
+    pub active: Vec<(String, String)>,
+    pub tasks_key: Option<String>,
+}
+
 pub(super) struct View<'a> {
     pub title: &'a str,
     pub metadata: &'a str,
+    pub info: SessionInfo,
     pub editor: &'a Editor,
     pub submap: Option<&'a str>,
     pub editor_focused: bool,
@@ -67,6 +85,7 @@ pub(super) struct View<'a> {
     pub welcome_commands: Option<&'a [&'a str]>,
     pub clipboard_toast: bool,
     pub panel_focused: bool,
+    pub prompt_placement: Option<PromptPlacement>,
     pub panel_switch: Option<&'a str>,
     pub overlay: Option<Overlay<'a>>,
 }
@@ -160,14 +179,19 @@ pub(super) fn render(frame: &mut Frame<'_>, view: &View<'_>) -> RenderedFrame {
     if area.is_empty() {
         return RenderedFrame::default();
     }
-    let palette = Palette::new(view);
-    let rendered = if view.panel_focused && !panel::can_dock(view) && view.overlay.is_some() {
+    let palette = Palette::new(view.theme_name, view.theme);
+    let inline_prompt = view.panel_focused
+        && view.overlay.is_some()
+        && view.prompt_placement == Some(PromptPlacement::Inline);
+    let rendered = if inline_prompt {
+        panel::prompt(frame, area, view, palette)
+    } else if view.panel_focused && !panel::can_dock(view) && view.overlay.is_some() {
         panel::fullscreen(frame, area, view, palette)
     } else {
         conversation_layout(frame, area, view, palette)
     };
     let settings = &view.settings.presentation.clipboard_toast;
-    if view.clipboard_toast && settings.enabled {
+    if view.clipboard_toast && settings.enabled && !inline_prompt {
         toast::render(frame, area, settings, palette);
     }
     rendered
@@ -211,7 +235,8 @@ fn conversation(
     });
     let reading_width = welcome
         .map(|_| presentation.welcome.width)
-        .or(view.settings.reading_width);
+        .or(view.settings.reading_width)
+        .or((layout == "focus").then_some(88));
     let (area, gutter) = prose_area(area, reading_width);
     let text_area = inset(area, gutter);
     let width = usize::from(text_area.width);
@@ -230,9 +255,15 @@ fn conversation(
     } else {
         1
     };
-    let slots =
-        composition::Composition::new(text_area, &values, palette, transcript_reserve, welcome);
-    let line_limit = if layout == "compact" {
+    let slots = composition::Composition::new(
+        text_area,
+        &values,
+        palette,
+        transcript_reserve,
+        welcome,
+        layout,
+    );
+    let line_limit = if matches!(layout, "compact" | "transcript") {
         1
     } else {
         view.settings.composer_lines
@@ -252,7 +283,8 @@ fn conversation(
         && terminal_area.height >= 20
         && body.width >= 90
         && body.height >= 8
-        && panel::can_dock(view)
+        && (panel::can_dock(view)
+            || (view.overlay.is_none() && welcome.is_none() && !presentation.inspector.is_empty()))
     {
         let right = (body.width / 3).clamp(36, 64);
         let [chat, _, panel] = Layout::horizontal([
@@ -284,13 +316,17 @@ fn conversation(
         viewports: Viewports {
             transcript,
             composer: Some(editor),
-            dock,
+            dock: dock.filter(|_| view.overlay.is_some()),
             shortcuts,
         },
         ..RenderedFrame::default()
     };
     if let Some(dock) = dock {
-        panel::draw(frame, dock, view, palette, &mut rendered);
+        if view.overlay.is_some() {
+            panel::draw(frame, dock, view, palette, &mut rendered);
+        } else {
+            values.inspector(frame, dock, palette);
+        }
     }
     rendered
 }
@@ -337,7 +373,10 @@ fn status_rows(
         if rest.is_empty() || width < 8 {
             return Line::styled(compact_fields(state, width), palette.heading());
         }
-        let state_width = state.width().min(width / 2).min(width - 3);
+        if state.width() + 3 + 8 > width && state.width() > width / 2 {
+            return Line::styled(compact_fields(state, width), palette.heading());
+        }
+        let state_width = state.width().min(width - 3);
         let state = compact_fields(state, state_width);
         let rest = compact_fields(rest, width - state.width() - 3);
         Line::from(vec![
@@ -377,7 +416,7 @@ fn compact_fields(text: &str, width: usize) -> String {
 }
 
 fn key_legend(text: &str, width: usize, alert: bool, palette: Palette) -> Line<'static> {
-    const GAP: &str = "   ";
+    let gap = if width < 40 { "  " } else { "   " };
     let fields: Vec<_> = text
         .split(" | ")
         .filter(|field| !field.is_empty())
@@ -390,7 +429,7 @@ fn key_legend(text: &str, width: usize, alert: bool, palette: Palette) -> Line<'
         .chain((1..fields.len()).rev().take(1))
         .chain(1..fields.len().saturating_sub(1));
     for index in priority {
-        let needed = fields[index].width() + if used > 0 { GAP.len() } else { 0 };
+        let needed = fields[index].width() + if used > 0 { gap.len() } else { 0 };
         if needed <= width.saturating_sub(used) {
             chosen[index] = true;
             used += needed;
@@ -410,12 +449,12 @@ fn key_legend(text: &str, width: usize, alert: bool, palette: Palette) -> Line<'
             continue;
         }
         if !spans.is_empty() {
-            spans.push(Span::raw(GAP));
+            spans.push(Span::raw(gap));
         }
         let style = if alert && index == 0 {
             palette.alert()
         } else {
-            Style::new().add_modifier(Modifier::BOLD)
+            palette.heading()
         };
         let (key, label) = field.split_once(' ').unwrap_or((field, ""));
         spans.push(Span::styled(key.to_owned(), style));

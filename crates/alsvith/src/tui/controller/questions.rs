@@ -107,8 +107,8 @@ impl Controller {
                 .map(|task| safe_text(&format!("Child {}", task.receipt.profile)))
         });
         let shown = &mut self.session_mut().shown_questions;
-        if !shown.contains(&target.id) {
-            shown.push(target.id);
+        if !shown.iter().any(|(id, _)| *id == target) {
+            shown.push((target, None));
         }
         self.set_modal(Some(Modal::Question(Box::new(QuestionPage {
             target,
@@ -124,6 +124,24 @@ impl Controller {
         });
     }
 
+    pub(super) fn defer_question(&mut self) {
+        if let Some(Modal::Question(page)) = &mut self.modal
+            && !page.sending
+            && let Some(form) = page.form.take()
+        {
+            let target = page.target;
+            if let Some((_, draft)) = self
+                .session_mut()
+                .shown_questions
+                .iter_mut()
+                .find(|(id, _)| *id == target)
+            {
+                *draft = Some(form);
+            }
+        }
+        self.dismiss_modal();
+    }
+
     pub(super) fn sync_questions(&mut self) -> bool {
         let closing = match &self.modal {
             Some(Modal::Question(page)) if !page.sending => Some(page.target),
@@ -133,11 +151,11 @@ impl Controller {
         let Some(activity) = &session.activity else {
             return false;
         };
-        session.shown_questions.retain(|id| {
+        session.shown_questions.retain(|(target, _)| {
             activity
                 .questions
                 .iter()
-                .any(|question| question.target.id == *id)
+                .any(|question| question.target == *target)
         });
         let dismissed = closing.is_some_and(|target| {
             !activity
@@ -162,7 +180,12 @@ impl Controller {
                 .activity
                 .iter()
                 .flat_map(|activity| &activity.questions)
-                .find(|question| !session.shown_questions.contains(&question.target.id))
+                .find(|question| {
+                    !session
+                        .shown_questions
+                        .iter()
+                        .any(|(target, _)| *target == question.target)
+                })
         {
             self.open_question(question.target);
             return true;
@@ -182,12 +205,31 @@ impl Controller {
         let Some(Modal::Question(page)) = &mut self.modal else {
             return;
         };
-        if page.target != target {
+        if page.target != target || page.form.is_some() {
             return;
         }
-        let form = result
-            .and_then(|record| Ok(serde_json::from_value::<QuestionForm>(record.form)?))
-            .and_then(Questionnaire::new);
+        let form = result.and_then(|record| {
+            anyhow::ensure!(
+                record.target == target && record.reply.is_none(),
+                "Question is no longer pending"
+            );
+            let form = serde_json::from_value::<QuestionForm>(record.form)?;
+            // Restore only after a successful fetch for the exact task and form.
+            let draft = self
+                .sessions
+                .get_mut(&session)
+                .and_then(|state| {
+                    state
+                        .shown_questions
+                        .iter_mut()
+                        .find(|(id, _)| *id == target)
+                })
+                .and_then(|(_, draft)| draft.take());
+            match draft {
+                Some(draft) if draft.matches(&form) => Ok(draft),
+                _ => Questionnaire::new(form),
+            }
+        });
         match form {
             Ok(form) => page.form = Some(form),
             Err(error) => {

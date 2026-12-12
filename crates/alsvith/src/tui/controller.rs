@@ -377,7 +377,8 @@ impl Controller {
         let now = Instant::now();
         let view = self.current;
         let engine = self.session().engine.clone();
-        let status = &engine.config.settings.ui.status;
+        let ui = self.session().ui.clone();
+        let status = &ui.status;
         let directory = engine.workspace.as_ref().map(PathBuf::from);
         let mut changed =
             status.shows("branch") && self.status.refresh_branch(directory.as_deref(), now);
@@ -569,7 +570,7 @@ impl Controller {
                     let OpenedSession { engine, options, history, transcript, preset_problem, draft } = *opened;
                     if let Some(loaded) = self.sessions.get_mut(&id) {
                         if loaded.task.is_none() && !loaded.queue.save.saving() {
-                            loaded.engine = engine;
+                            loaded.replace_engine(engine);
                             loaded.options = options;
                             loaded.preset_problem = preset_problem;
                             if let Some(history) = history { loaded.load(history); }
@@ -618,7 +619,7 @@ impl Controller {
                     if let Some(view) = self.sessions.get_mut(&id) {
                         let ReloadedSession { engine, options, preset, history } = *reloaded;
                         view.preset_problem = None;
-                        view.engine = engine;
+                        view.replace_engine(engine);
                         view.options = options;
                         if let Some(history) = history { view.load(history); }
                         view.saved_preset = preset;

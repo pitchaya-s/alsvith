@@ -16,8 +16,7 @@ pub(super) fn render(
         return Vec::new();
     }
     let style = palette.style(&settings.style);
-    let marker = if expanded { "[-]" } else { "[+]" };
-    let label = format!("{marker} {}", settings.label);
+    let label = super::format::disclosure(presentation, expanded, &settings.label);
     let mut lines = vec![Line::styled(clipped(&label, width), style).into()];
     if expanded {
         lines.extend(

@@ -1,8 +1,13 @@
 return {
   ui = {
     presentation = {
+      density = "standard",
+      tool_preview = 0,
+      collapsed_marker = "[+]",
+      expanded_marker = "[-]",
       slots = { "header", "transcript", "composer", "status", "hints" },
       header = { "title", "metadata" },
+      inspector = { "recipient", "model", "access", "last_request", "tokens", "timing", "context" },
       tool_title = "{tool.label}{?tool.has_source} {tool.source}{/}",
       renderers = {
         files_read = {
@@ -48,10 +53,20 @@ return {
       },
       welcome = {
         enabled = true,
-        width = 76,
+        width = 82,
         header = { "welcome_title", "metadata" },
-        commands = { "sessions", "workspace", "profile", "tools", "tasks", "skills", "mcps" },
-        command_style = { foreground = "accent", underline = true },
+        commands = { "sessions", "workspace", "profile", "tools", "tasks", "skills", "mcps", "display" },
+        descriptions = {
+          sessions = "Resume a conversation",
+          workspace = "Choose a project",
+          profile = "Switch profiles",
+          tools = "Review permissions",
+          tasks = "Monitor running work",
+          skills = "Browse installed skills",
+          mcps = "Manage connections",
+          display = "Change display preset",
+        },
+        command_style = { foreground = "accent", bold = true },
       },
       composer = {
         focus_rail = true,
@@ -150,8 +165,15 @@ return {
         right = { "status_right" },
       },
       components = {
+        recipient = { text = "Agent   {agent}", style = "heading" },
+        model = { text = "{model}" },
+        access = { text = "{policy}" },
+        last_request = { text = "Last request", style = "heading", when = "has_request" },
+        tokens = { text = "{tokens}", when = "has_request" },
+        timing = { text = "{latency}{?has_cost}   {cost}{/}", when = "has_request" },
+        context = { text = "{context}", when = "has_context" },
         welcome_title = {
-          text = "Alsvith",
+          text = "Alsvith   /   {agent}{?has_display}   /   {display}{/}",
           style = "heading",
         },
         title = {

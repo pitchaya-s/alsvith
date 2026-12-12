@@ -17,14 +17,14 @@ use ratatui::{
 use crate::review_text;
 
 use super::{
-    Palette, centered, draw_lines,
+    Palette, draw_lines,
     format::{clipped, literal_rows, wrapped},
-    inspection::{action_hint, scroll_hint, scroll_lines},
+    inspection::{action_hint, diff_style, scroll_hint, scroll_lines},
     key_legend,
 };
 
 const MIN_WIDTH: u16 = 42;
-const MIN_HEIGHT: u16 = 12;
+pub(super) const MIN_HEIGHT: u16 = 12;
 
 /// Whether the terminal can show the focused review with approval controls.
 pub(crate) fn review_fits(width: u16, height: u16) -> bool {
@@ -183,7 +183,6 @@ pub(super) fn render(
         );
         return None;
     }
-    let area = centered(area, 104);
     let width = usize::from(area.width);
 
     let (scope, consequence) = match effect {
@@ -288,15 +287,7 @@ pub(super) fn render(
     };
     for line in preview.split_terminator('\n') {
         let style = if diff {
-            if line.starts_with("--- ") || line.starts_with("+++ ") || line.starts_with("@@") {
-                Style::new().fg(palette.accent)
-            } else if line.starts_with('+') {
-                Style::new().fg(palette.success)
-            } else if line.starts_with('-') {
-                Style::new().fg(palette.warning)
-            } else {
-                Style::default()
-            }
+            diff_style(line, palette)
         } else {
             Style::default()
         };

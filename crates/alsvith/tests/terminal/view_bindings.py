@@ -61,12 +61,15 @@ def scoped_view_bindings(root: Path):
             resize(terminal, 29, 118)
             turn(terminal, "Apply the fixture edit after review.")
             wait_for(terminal, "Review pending | files_replace")
+            screen = terminal.logfile_read.text()
+            assert screen.index("▎  Apply the fixture edit after review.") < screen.index("Review pending | files_replace"), screen
             for hint in ("F6 apply", "F7 decline", "Ctrl+G back", "K/J scroll 1-"):
                 wait_for(terminal, hint)
             terminal.sendcontrol("y")
             terminal.send("j")
             wait_for(terminal, "K/J scroll 7-")
-            terminal.send("\x1b[<65;2;8M")
+            terminal.send("\x1b[<65;4;8M")  # Wheel over the transcript leaves the diff in place.
+            terminal.send("\x1b[<65;4;22M")
             wait_for(terminal, "K/J scroll 9-")
             assert journey.file.read_text() == "Before review.\n"
 

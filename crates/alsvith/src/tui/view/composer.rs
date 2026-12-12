@@ -2,7 +2,6 @@ use alsvith_local::config::presentation::ComposerPresentation;
 use ratatui::{
     Frame,
     layout::Rect,
-    style::Modifier,
     text::{Line, Span},
     widgets::Block,
 };
@@ -76,7 +75,17 @@ impl Composer {
         });
         let surface = palette.has_composer_surface();
         let room = remaining.saturating_sub(suggestions.len());
-        let padding = u16::from(surface && width >= 32 && available >= 14 && room >= 2);
+        let density = view.settings.presentation.density;
+        let padding = if !surface || line_limit == 1 || width < 32 || available < 14 || room < 2 {
+            0
+        } else {
+            use alsvith_local::config::presentation::Density;
+            match density {
+                Density::Compact => 0,
+                Density::Spacious if room >= 4 && available >= 22 => 2,
+                _ => 1,
+            }
+        };
         let rule = !surface && width >= 16 && available >= 7 && room > 0;
         Self {
             draft,
@@ -151,10 +160,7 @@ impl Composer {
                 inset()
             };
             let content = if let (0, Some(placeholder)) = (index, &self.placeholder) {
-                Span::styled(
-                    clipped(placeholder, width),
-                    palette.composer().add_modifier(Modifier::DIM),
-                )
+                Span::styled(clipped(placeholder, width), palette.quiet())
             } else {
                 Span::raw(safe_text(&row))
             };

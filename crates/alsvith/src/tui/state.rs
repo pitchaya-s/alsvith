@@ -1,3 +1,4 @@
+mod display;
 mod journal;
 mod spending;
 mod transcript;
@@ -11,7 +12,7 @@ use alsvith_local::{
     store::{ResumeBlocker, SessionHistory, SessionPreset, SessionState},
     tools::TodoList,
 };
-use alsvith_protocol::SessionActivity;
+use alsvith_protocol::{QuestionTarget, SessionActivity};
 use anyhow::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -23,6 +24,7 @@ use super::{
     composer::Editor,
     entry::{Entry, Transcript},
     keys::Focus,
+    questionnaire::Questionnaire,
     suggestions::Mentions,
 };
 
@@ -38,6 +40,8 @@ pub(super) struct Session {
     pub command_cursor: CommandCursor,
     pub mentions: Mentions,
     pub focus: Focus,
+    pub ui: Arc<alsvith_local::config::Ui>,
+    display_override: Option<String>,
     pub layout_override: Option<String>,
     transcript: Transcript,
     archive: Option<Transcript>,
@@ -48,7 +52,7 @@ pub(super) struct Session {
     pub local_settlement: Option<(Uuid, RequestStatus)>,
     pub session_state_stale: bool,
     pub shown_reviews: Vec<Uuid>,
-    pub shown_questions: Vec<Uuid>,
+    pub shown_questions: Vec<(QuestionTarget, Option<Questionnaire>)>,
     journal: journal::JournalView,
     pub task: Option<Task>,
     pub queue: Queue,
@@ -118,6 +122,8 @@ impl Session {
             name: "New conversation".into(),
             archived: false,
             imported: false,
+            ui: display::resolve(&engine, None),
+            display_override: None,
             engine,
             options,
             editor: Editor::default(),
@@ -230,7 +236,7 @@ impl Session {
     }
 
     fn apply(&mut self, event: Event, live: bool) {
-        if let Some(entry) = transcript::project(&event, &self.engine.config.settings.ui, live) {
+        if let Some(entry) = transcript::project(&event, &self.ui, live) {
             self.transcript.push(entry);
         }
         match event.body {
@@ -254,6 +260,7 @@ impl Session {
                 self.notice = "Steering applied".into();
             }
             EventBody::ModelStarted { step, context } => {
+                self.transcript.discard_preview();
                 self.stream.clear();
                 self.reasoning_stream.clear();
                 self.model_step = Some((event.run_id, step));
@@ -286,7 +293,7 @@ impl Session {
                     &text,
                     alsvith_core::MAX_REASONING_SUMMARY_BYTES,
                 );
-                let reasoning = &self.engine.config.settings.ui.presentation.reasoning;
+                let reasoning = &self.ui.presentation.reasoning;
                 if reasoning.enabled && self.stream.is_empty() {
                     self.notice.clone_from(&reasoning.label);
                 }
@@ -297,7 +304,7 @@ impl Session {
                 argument_bytes,
                 ..
             } if live && self.model_step == Some((event.run_id, step)) => {
-                let renderers = &self.engine.config.settings.ui.presentation.renderers;
+                let renderers = &self.ui.presentation.renderers;
                 let label = name.as_deref().map_or("tool call", |name| {
                     renderers
                         .get(name)
@@ -312,6 +319,7 @@ impl Session {
             }
             EventBody::ModelFinished { response, .. } => {
                 self.model_step = None;
+                self.transcript.discard_preview();
                 self.stream.clear();
                 self.reasoning_stream.clear();
                 if let Some(usage) = response.usage {
@@ -396,6 +404,7 @@ impl Session {
                 true,
             ));
         }
+        self.transcript.discard_preview();
         self.stream.clear();
         self.reasoning_stream.clear();
         self.notice = notice;

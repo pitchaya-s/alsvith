@@ -53,6 +53,46 @@ return {
 
 A submap uses one action by default. Set `mode = "sticky"` for a mode that stays active. Bind another submap to create a sequence, use `submap.leave` to return to its parent, or `submap.reset` to return to the ordinary keymap. Set `fallback = true` to pass unbound keys through.
 
+## Display presets
+
+Use `/display` to try a preset in the current conversation. Save preferences in your Lua configuration so they apply on launch and after `/reload`. Alsvith checks every preset, including inactive ones. A rejected reload leaves the previous settings in place.
+
+```lua
+return {
+  ui = {
+    displays = {
+      default = "workbench",
+      agents = { general = "reading" },
+      workspaces = { ["/home/me/src/engine"] = "audit" },
+      presets = {
+        audit = {
+          label = "Inspect changes and track model usage",
+          theme = "contrast", layout = "split", placement = "inspector",
+          density = "compact", composer_lines = 5,
+          markdown = true, line_numbers = true,
+          reasoning = "collapsed", tool_preview = 3,
+          left = { "policy", "agent", "display" },
+          center = { "run" },
+          right = { "tokens", "cost", "context", "tasks" },
+        },
+      },
+    },
+    keys = {
+      global = {
+        f6 = { action = "display.open", args = { text = "audit" } },
+        f7 = "display.reset",
+      },
+    },
+  },
+}
+```
+
+Use an existing agent ID and the absolute workspace root as shown by `/context`. A temporary selection takes priority, followed by an exact workspace path, the current agent, then `default`. The first match supplies one preset. Missing fields inherit the base `ui` settings. Omit `default` to keep the base settings on unmatched sessions. The shipped presets are `workbench`, `reading`, and `trace`. You can extend those names in Lua.
+
+Each preset accepts the fields above plus `reading_width` and `slots`. Dimensions and slot lists follow the same limits as the base settings. The three status lists can reference your existing status commands. `placement` accepts `"fullscreen"` or `"inspector"`. `reasoning` accepts `"hidden"`, `"collapsed"`, or `"expanded"` and controls summaries provided by the model. Manually toggled entries keep their disclosure state. Presets affect presentation only. They leave model selection, workspace sharing, keymaps and approval rules unchanged.
+
+Choosing a display clears the temporary layout for that conversation. A temporary `/theme` selection remains in effect across conversations until reset or exit. Use **From configuration** in the theme picker to see the display's own colors. A temporary display choice lasts while the conversation stays open in this process. Closing the program never rewrites your Lua file.
+
 ## Arrange panels and status
 
 Choose a layout with `/layout` or set `ui.layout` in Lua. This grid puts an inspector beside the transcript on larger screens and falls back to the built-in conversation layout on smaller screens.
@@ -84,6 +124,8 @@ return {
 ```
 
 Rows and columns start at 1. A number uses fixed cells, `"fill"` shares remaining space, and `"content"` sizes a row to fit its contents. Each layout needs a transcript and composer. Add a header, status, hints, inspector, or panels that display named `ui.presentation.components`. The inspector needs at least 30 columns and eight rows to hold a picker. Use F3 to move focus between the dock and conversation. Pick **From configuration** in `/layout` to clear a temporary layout selection.
+
+The `conversation` layout shows the start screen and expands after the first turn. `compact` uses a single draft row. `transcript` also removes the header. `focus` caps text at 88 columns unless you supply `reading_width`, hiding the header and idle hints. Pending approvals and questions still show controls. `split` uses a side inspector when the conversation area has at least 90 columns, the terminal has at least 20 rows and eight transcript rows fit. Dockable pages take its place. At smaller sizes they open full screen.
 
 ### Status commands
 
@@ -134,6 +176,7 @@ Hooks can observe model start and retry, a requested review, a finished tool, or
 
 | Key under `ui` | Value and default | Effect |
 | --- | --- | --- |
+| `displays` | Presets and scope mappings | [Set persistent display preferences](#display-presets). |
 | `theme` | `"terminal"`, `"light"`, `"contrast"`, `"default"`, `"mono"`, or a name under `themes`. Default `"terminal"` | Select a terminal palette. `default` and `mono` are built in and cannot be redefined. |
 | `layout` | `"conversation"`, `"compact"`, `"split"`, `"focus"`, `"transcript"`, or a custom grid. Default `"conversation"` | Select the startup arrangement. |
 | `layouts` | Map of layout names to grids | Place built-in panels and custom components. |
@@ -166,6 +209,7 @@ Hooks can observe model start and retry, a requested review, a finished tool, or
 | `picker.name_share` | Integer from 20 to 80, default 60 | Cap the name column of a picker at this share of the row, in percent. Shorter names take only the room they need and leave the rest to the detail. |
 | `picker.show_keys` | Boolean, `true` | Show the key bound to each command in the command palette. |
 | `reviews.auto_open`, `questions.auto_open` | `"local"`, `"always"`, or `"manual"`. Default `"local"` | Open prompts for the active local turn, every eligible prompt, or on an explicit request. |
+| `reviews.placement`, `questions.placement` | `"inline"` (default) or `"fullscreen"` | Set each prompt independently. Inline keeps the transcript above the prompt when at least two conversation rows and a divider fit. Fullscreen dedicates the terminal to the prompt. |
 | `status.left`, `status.center`, `status.right` | Lists of status modules | Arrange the indicators in three groups. |
 | `status.commands.NAME` | A command with `argv`, `interval_seconds` from 1 to 3,600, default 10, and `timeout_seconds` from 1 to 30, default 2 | Add the status module `NAME`, which shows the first line the command prints. [Status commands](#status-commands) |
 | `tools.NAME` | `"collapsed"` or `"expanded"` | Set transcript detail disclosure for a tool. Use `tools.default` for the default disclosure. The shipped settings expand `todo_update`. |
@@ -175,6 +219,8 @@ Hooks can observe model start and retry, a requested review, a finished tool, or
 | `onboarding` | Provider wizard settings | [Setup wizard](onboarding.md) |
 
 Status modules show `archive` and `imported` flags, `workspace`, the workspace's Git `branch`, `profile`, `agent`, `policy`, editing `mode`, `run` state, `model`, `effort`, `context` usage, `todo` progress while the model's list has open items, active `tasks`, running background `processes`, or latest request `usage`. The `branch` module names the checked-out branch, or the start of the commit when no branch is checked out, and follows a change within two seconds.
+
+For the latest model request, `tokens` shows input and output counts, `cost` the estimated USD charge when pricing is available, and `latency` elapsed milliseconds. **Reserved** distinguishes token reservations from provider counts. The existing `usage` combines accumulated output and the latest estimated charge. Add `queue` for pending requests or `display` for the active preset.
 
 Set `themes.NAME.label` to describe the theme in `/theme`, in up to 80 characters. Set `accent` for highlights, `muted` for secondary text, `warning` for warnings, and `success` for successful states. The palette accepts `cyan`, `blue`, `green`, `magenta`, `yellow`, `white`, and RGB hex. Set `composer_background` and `composer_foreground` for the input and user-message surface.
 

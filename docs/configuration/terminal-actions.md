@@ -21,7 +21,7 @@ All keymaps live under `ui.keys`. Set a key to an action string or to `{ action 
 | `editing_normal` | The same edits in the composer's Vim-style normal mode. |
 | `submaps.NAME` | A named set of keys entered with `submap.enter.NAME`. |
 
-Picker names are `commands`, `sessions`, `history`, `forks`, `rewinds`, `timeline`, `branches`, `tasks`, `reviews`, `grants`, `edits`, `checkpoints`, `questions`, `plans`, `queue`, `providers`, `models`, `effort`, `layouts`, `themes`, `profiles`, `agents`, `policies`, `files`, `workspaces`, `tools`, `mcp`, `skills`, and `find`.
+Picker names are `commands`, `sessions`, `history`, `forks`, `rewinds`, `timeline`, `branches`, `tasks`, `reviews`, `grants`, `edits`, `checkpoints`, `questions`, `plans`, `queue`, `providers`, `models`, `effort`, `layouts`, `themes`, `displays`, `profiles`, `agents`, `policies`, `files`, `workspaces`, `tools`, `mcp`, `skills`, and `find`.
 
 Use lowercase key names. Combine modifiers in `ctrl`, `alt`, `shift` order, as in `"ctrl+alt+y"`. Bind single characters, `f1` through `f12`, `space`, `enter`, `tab`, `escape`, the four arrows, `home`, `end`, `pageup`, `pagedown`, `backspace`, `delete`, `wheelup`, `wheeldown`, or `rightclick`. Ctrl+C and Ctrl+D have reserved behavior. Approval and form decisions require a keypress.
 
@@ -68,13 +68,14 @@ The same argument table works in a key binding or named slash action. Use `confi
 | `ttl_seconds` | `review.remember` | Requested grant lifetime, default 900 seconds, within the policy cap. |
 | `grant_scope` | `review.remember` | `"session"` by default or `"request"` for one originating request and recovery. |
 
-Picker arguments cover commands, sessions, tasks, queue, history, tools, MCP, skills, providers, models, effort, layouts, themes, profiles, agents, policies, reviews, grants, edits, checkpoints, forks, rewinds, branches, timeline, questions, plans, file attachment, skill selection, and workspace selection. Direct `text` is available for choosing a provider, model, effort, layout, theme, policy, or agent, attaching a file or skill, resuming, exporting, importing, organizing, planning or steering a session, saving a note or checkpoint, and submitting a prompt.
+Picker arguments cover commands, sessions, tasks, queue, history, tools, MCP, skills, providers, models, effort, layouts, themes, displays, profiles, agents, policies, reviews, grants, edits, checkpoints, forks, rewinds, branches, timeline, questions, plans, file attachment, skill selection, and workspace selection. Direct `text` is available for choosing a provider, model, effort, layout, theme, display, policy, or agent, attaching a file or skill, resuming, exporting, importing, organizing, planning or steering a session, saving a note or checkpoint, and submitting a prompt.
 
 ## Dispatcher catalog
 
 | Actions | Behavior |
 | --- | --- |
 | `commands.open`, `sessions.open`, `workspace.open`, `tasks.open`, `queue.open`, `history.open` | Open the corresponding navigation or activity picker. |
+| `display.open`, `display.reset` | Choose a display preset or return to the configured selection. Accepts picker arguments or a preset name in `text` on open. |
 | `provider.open`, `model.open`, `effort.open`, `profile.open`, `layout.open`, `layout.reset`, `theme.open`, `theme.reset` | Select or reset an inference, profile, layout, or theme setting. |
 | `agents.open`, `agents.select`, `agents.cycle`, `policy.open`, `policy.cycle` | Browse, choose, or cycle agents and policies. |
 | `tools.open`, `mcp.open`, `skills.open`, `skill.use` | Inspect tool access or manage and apply integration choices. |

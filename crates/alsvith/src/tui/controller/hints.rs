@@ -7,7 +7,7 @@ use super::Controller;
 
 impl Controller {
     pub(super) fn conversation_hints(session: &Session, suggestions_open: bool) -> String {
-        let ui = &session.engine.config.settings.ui;
+        let ui = &session.ui;
         let keys = &ui.keys;
         let needs_input = session.has_reviews() || session.has_questions();
         if suggestions_open && !needs_input {
@@ -42,12 +42,23 @@ impl Controller {
             || !matches!(session.queue.save, crate::tui::state::SaveState::Idle)
         {
             ui.actions.iter().find_map(|(name, action)| {
-                (action.enabled && action.action == "queue.open")
-                    .then(|| format!("/{name} · {} queued", session.queue.pending))
+                (action.enabled && action.action == "queue.open").then(|| {
+                    match session.queue.save {
+                        crate::tui::state::SaveState::Saving(_) => format!("/{name} saving"),
+                        crate::tui::state::SaveState::Retry(_) => format!("/{name} retry save"),
+                        crate::tui::state::SaveState::Idle => {
+                            format!("/{name} · {} queued", session.queue.pending)
+                        }
+                    }
+                })
             })
         } else {
             None
         };
+        let paused = session
+            .timeline()
+            .position()
+            .filter(|_| !needs_input && !session.is_archived());
         let pieces = if needs_input {
             let input_hint = |action_name, label| {
                 shortcut(action_name, label).or_else(|| {
@@ -73,7 +84,6 @@ impl Controller {
                 shortcut("transcript.toggle", "expand"),
                 shortcut("transcript.open_source", "source"),
                 shortcut("transcript.copy", "copy"),
-                shortcut("transcript.follow", "follow"),
                 shortcut("editor.complete_or_focus", "editor")
                     .or_else(|| shortcut("focus.toggle", "editor")),
             ]
@@ -107,11 +117,26 @@ impl Controller {
                 queue.or_else(|| Some("/ commands".into())),
                 Some("@ files".into()),
                 shortcut("transcript.page_up", "scroll"),
+                shortcut("editor.complete_or_focus", "transcript")
+                    .or_else(|| shortcut("focus.toggle", "transcript")),
                 shortcut("transcript.copy", "copy"),
-                shortcut("commands.open", "palette"),
                 shortcut("policy.cycle", "policy"),
+                shortcut("commands.open", "palette"),
             ]
         };
-        pieces.into_iter().flatten().collect::<Vec<_>>().join(" · ")
+        let mut hints = pieces.into_iter().flatten().collect::<Vec<_>>();
+        if let Some((index, total)) = paused {
+            let mut label = format!("Reading {index}/{total}");
+            if let Some(key) = shortcut("transcript.follow", "latest") {
+                label = format!("{key} · {label}");
+            }
+            hints.insert(0, label);
+        } else if session.focus == Focus::Transcript
+            && !needs_input
+            && let Some(key) = shortcut("transcript.follow", "follow")
+        {
+            hints.push(key);
+        }
+        hints.join(" · ")
     }
 }

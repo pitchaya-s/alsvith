@@ -8,6 +8,16 @@ use super::{Presentation, Slot, template::Scope};
 
 impl Presentation {
     pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.tool_preview <= 12,
+            "ui.presentation.tool_preview must be 0–12 rows"
+        );
+        for marker in [&self.collapsed_marker, &self.expanded_marker] {
+            ensure!(
+                marker.chars().count() <= 8 && !marker.chars().any(char::is_control),
+                "disclosure markers must fit on one line in up to eight characters"
+            );
+        }
         self.markdown
             .validate()
             .context("ui.presentation.markdown")?;
@@ -20,6 +30,13 @@ impl Presentation {
             welcome.commands.len() <= 8,
             "ui.presentation.welcome.commands supports up to eight commands"
         );
+        for (name, text) in &welcome.descriptions {
+            validate_id(name).context("ui.presentation.welcome.descriptions")?;
+            ensure!(
+                text.chars().count() <= 80 && !text.chars().any(char::is_control),
+                "welcome descriptions must be one line of up to 80 characters"
+            );
+        }
         let mut shortcuts = BTreeSet::new();
         for name in &welcome.commands {
             validate_id(name).context("ui.presentation.welcome.commands")?;
@@ -122,6 +139,7 @@ impl Presentation {
                 .with_context(|| format!("presentation component {name:?}"))?;
         }
         for (slot, components) in [
+            ("inspector", &self.inspector),
             ("header", &self.header),
             ("welcome.header", &self.welcome.header),
             ("status.left", &self.status.left),

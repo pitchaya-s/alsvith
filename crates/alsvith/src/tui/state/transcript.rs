@@ -13,6 +13,17 @@ impl Session {
         self.archive.as_ref().unwrap_or(&self.transcript)
     }
 
+    pub(crate) fn hold_stream(&mut self) {
+        if !self.is_archived() {
+            let summary = if self.ui.presentation.reasoning.enabled {
+                self.reasoning_stream.as_str()
+            } else {
+                ""
+            };
+            self.transcript.hold_preview(&self.stream, summary);
+        }
+    }
+
     pub(crate) fn timeline_mut(&mut self) -> &mut Transcript {
         self.archive.as_mut().unwrap_or(&mut self.transcript)
     }
@@ -29,7 +40,7 @@ impl Session {
     pub(crate) fn show_archive(&mut self, page: TranscriptPage) {
         let mut transcript = Transcript::default();
         for event in page.events {
-            if let Some(entry) = project(&event, &self.engine.config.settings.ui, false) {
+            if let Some(entry) = project(&event, &self.ui, false) {
                 transcript.push(entry);
             }
         }

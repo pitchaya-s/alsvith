@@ -38,6 +38,27 @@ plan_keys["alt+z"] = "editor.redo"
 return {
   ui = {
     theme = "terminal",
+    displays = {
+      presets = {
+        workbench = {
+          label = "Live inspector and tool previews",
+          layout = "split", placement = "inspector", tool_preview = 2,
+          left = { "policy", "workspace", "agent" },
+          right = { "model", "context", "tasks", "queue", "processes" },
+        },
+        reading = {
+          label = "Quiet reading column with extra space",
+          layout = "focus", density = "spacious", reading_width = 84, reasoning = "hidden",
+        },
+        trace = {
+          label = "Dense transcript with request metrics",
+          layout = "transcript", density = "compact", reasoning = "expanded",
+          tool_preview = 4, line_numbers = true,
+          left = { "policy", "agent", "tasks" },
+          right = { "tokens", "cost", "latency", "context" },
+        },
+      },
+    },
     layout = "conversation",
     input = "standard",
     mouse = true,
@@ -65,8 +86,8 @@ return {
       },
       picture_name = "pasted picture {number}",
     },
-    reviews = { auto_open = "local" },
-    questions = { auto_open = "local" },
+    reviews = { auto_open = "local", placement = "inline" },
+    questions = { auto_open = "local", placement = "inline" },
     status = {
       left = { "policy", "archive", "imported", "workspace", "profile" },
       center = { "run" },
@@ -316,6 +337,10 @@ return {
         action = "layout.open",
         label = "Choose a terminal layout",
       },
+      display = {
+        action = "display.open",
+        label = "Choose a display preset",
+      },
       theme = {
         action = "theme.open",
         label = "Choose a color theme",
@@ -522,6 +547,7 @@ return {
     terminal = {
       label = "Soft colors for a dark terminal",
       accent = "#86D4C2",
+      muted = "#A2B1C4",
       warning = "#F1C27B",
       success = "#8FD3A2",
       composer_background = "#202B38",

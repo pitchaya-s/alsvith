@@ -36,7 +36,18 @@ pub(super) fn render(
         return false;
     };
     frame.render_widget(Clear, area);
-    let area = centered(area, 86);
+    let mut area = centered(area, 86);
+    // Keep short menus and their controls together. Filtering never moves the search field.
+    if area.height >= 18 && area.width >= 64 && focus.shortcut.is_none() {
+        let margin = (area.height / 8).min(4);
+        area.y += margin;
+        area.height -= 2 * margin;
+        if area.width >= 66 {
+            area.height = area
+                .height
+                .min((rows.len().saturating_add(5)).clamp(9, usize::from(area.height)) as u16);
+        }
+    }
     let gutter = if area.width >= 16 { 2 } else { 0 };
     let width = usize::from(area.width - gutter);
     let [heading, filter, status, body, footer] = Layout::vertical([
@@ -173,14 +184,21 @@ pub(super) fn render(
                 line.spans.push(Span::raw(
                     " ".repeat(row_width.saturating_sub(line.width())),
                 ));
-                line.style = Style::new().add_modifier(Modifier::REVERSED);
+                line.style = palette.selection();
+                if palette.has_composer_surface() {
+                    line.spans[0].style = palette.heading();
+                }
             }
             lines.push(line);
             if row_height(index) > 1 && lines.len() < height {
-                lines.push(Line::styled(
-                    clipped(&format!("  {detail}"), row_width),
-                    palette.quiet(),
-                ));
+                let mut detail = clipped(&format!("  {detail}"), row_width);
+                let style = if focused && focus.active {
+                    detail.push_str(&" ".repeat(row_width.saturating_sub(detail.width())));
+                    palette.selection()
+                } else {
+                    palette.quiet()
+                };
+                lines.push(Line::styled(detail, style));
             }
         }
     }
@@ -196,15 +214,11 @@ pub(super) fn render(
             return painted_selection;
         }
     }
+    let hint = chrome(hint);
     draw_lines(
         frame,
         inset(footer),
-        vec![key_legend(
-            &focus.footer(&chrome(hint)),
-            width,
-            false,
-            palette,
-        )],
+        vec![key_legend(&focus.footer(&hint), width, false, palette)],
     );
     painted_selection
 }

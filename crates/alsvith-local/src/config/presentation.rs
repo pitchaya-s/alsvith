@@ -19,6 +19,11 @@ pub use text::{BlockSize, Marker, Reasoning, StyleSpec, TodoRow, TodoRows, UserM
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(from = "Overrides")]
 pub struct Presentation {
+    pub density: Density,
+    pub tool_preview: u16,
+    pub collapsed_marker: String,
+    pub expanded_marker: String,
+    pub inspector: Vec<String>,
     pub slots: Vec<Slot>,
     pub header: Vec<String>,
     pub status: StatusComponents,
@@ -47,6 +52,11 @@ struct TodoOverrides {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Overrides {
+    density: Option<Density>,
+    tool_preview: Option<u16>,
+    collapsed_marker: Option<String>,
+    expanded_marker: Option<String>,
+    inspector: Option<Vec<String>>,
     slots: Option<Vec<Slot>>,
     header: Option<Vec<String>>,
     status: Option<StatusOverrides>,
@@ -71,6 +81,7 @@ pub struct Welcome {
     pub width: u16,
     pub header: Vec<String>,
     pub commands: Vec<String>,
+    pub descriptions: BTreeMap<String, String>,
     pub command_style: StyleSpec,
 }
 
@@ -81,6 +92,7 @@ struct WelcomeOverrides {
     width: Option<u16>,
     header: Option<Vec<String>>,
     commands: Option<Vec<String>>,
+    descriptions: Option<BTreeMap<String, String>>,
     command_style: Option<StyleSpec>,
 }
 
@@ -147,7 +159,7 @@ struct CommandSuggestionOverrides {
     hints: Option<Vec<SuggestionHint>>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, Hash)]
 #[serde(deny_unknown_fields)]
 pub struct ToolRenderer {
     pub label: Option<String>,
@@ -200,6 +212,21 @@ pub struct StatusComponents {
 impl From<Overrides> for Presentation {
     fn from(overrides: Overrides) -> Self {
         let mut result = Self::default();
+        if let Some(value) = overrides.density {
+            result.density = value;
+        }
+        if let Some(value) = overrides.tool_preview {
+            result.tool_preview = value;
+        }
+        if let Some(value) = overrides.collapsed_marker {
+            result.collapsed_marker = value;
+        }
+        if let Some(value) = overrides.expanded_marker {
+            result.expanded_marker = value;
+        }
+        if let Some(value) = overrides.inspector {
+            result.inspector = value;
+        }
         if let Some(slots) = overrides.slots {
             result.slots = slots;
         }
@@ -248,6 +275,7 @@ impl From<Overrides> for Presentation {
                 width: welcome.width.unwrap_or(defaults.width),
                 header: welcome.header.unwrap_or(defaults.header),
                 commands: welcome.commands.unwrap_or(defaults.commands),
+                descriptions: welcome.descriptions.unwrap_or(defaults.descriptions),
                 command_style: welcome.command_style.unwrap_or(defaults.command_style),
             };
         }
@@ -324,4 +352,12 @@ pub enum TextStyle {
     #[default]
     Muted,
     Heading,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum Density {
+    Compact,
+    Standard,
+    Spacious,
 }

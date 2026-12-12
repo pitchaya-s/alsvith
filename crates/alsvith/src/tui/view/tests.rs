@@ -1,7 +1,7 @@
 use alsvith_core::{Status, ToolResult};
 use alsvith_local::config::LoadedConfig;
 use alsvith_protocol::{Effect, Plan, ProposedReview};
-use ratatui::{Terminal, backend::TestBackend};
+use ratatui::{Terminal, backend::TestBackend, style::Modifier};
 
 use super::*;
 use crate::tui::entry::{Entry, Role};
@@ -123,6 +123,7 @@ impl Default for Fixture {
 impl Fixture {
     fn view(&self) -> View<'_> {
         View {
+            info: SessionInfo::default(),
             title: "Fixture conversation",
             metadata: "Personal · fixture-model",
             editor: &self.editor,
@@ -148,6 +149,7 @@ impl Fixture {
             welcome_commands: Some(&["sessions", "tools"]),
             clipboard_toast: false,
             panel_focused: true,
+            prompt_placement: None,
             panel_switch: None,
             overlay: None,
         }
@@ -512,7 +514,7 @@ fn compact_conversation_keeps_draft_attachments_and_status() {
 }
 
 #[test]
-fn review_owns_the_screen_and_keeps_controls_and_scope_during_scroll() {
+fn inline_review_keeps_context_controls_and_scope_during_scroll() {
     let mut fixture = Fixture {
         settings: declared_settings(
             r#"return {
@@ -528,6 +530,9 @@ fn review_owns_the_screen_and_keeps_controls_and_scope_during_scroll() {
     };
     fixture.settings.layout = "split".into();
     fixture.editor.insert("Unrelated draft");
+    fixture
+        .transcript
+        .push(Entry::message(Role::User, "Update the cache"));
     let request = ProposedReview {
         id: Default::default(),
         call_id: Some("edit".into()),
@@ -544,6 +549,7 @@ fn review_owns_the_screen_and_keeps_controls_and_scope_during_scroll() {
     };
     let mut view = fixture.view();
     view.review_pending = true;
+    view.prompt_placement = Some(PromptPlacement::Inline);
     view.hints = "F2 review · Ctrl+T tasks";
     let pending = snapshot(42, 3, &view);
     assert!(pending.contains("F2 review") && !pending.contains("F1 palette"));
@@ -583,6 +589,65 @@ fn review_owns_the_screen_and_keeps_controls_and_scope_during_scroll() {
     assert!(scrolled.contains("src/cache.rs") && scrolled.contains("+last line"));
     assert!(scrolled.contains("reviewed file version") && !scrolled.contains("Unrelated draft"));
     assert!(scrolled.lines().last().unwrap().contains("Ctrl+Y apply"));
+    assert!(scrolled.contains("Update the cache"), "{scrolled}");
+    view.prompt_placement = Some(PromptPlacement::Fullscreen);
+    let expanded = snapshot(100, 30, &view);
+    assert!(expanded.contains("+last line") && !expanded.contains("Update the cache"));
+}
+
+#[test]
+fn inline_questions_keep_streaming_context_and_require_a_visible_answer() {
+    use crate::tui::questionnaire::Questionnaire;
+    let fixture = Fixture {
+        settings: declared_settings(
+            r#"return { ui = { reviews = { placement = "fullscreen" } } }"#,
+        ),
+        ..Fixture::default()
+    };
+    assert_eq!(
+        fixture.settings.reviews.placement,
+        PromptPlacement::Fullscreen
+    );
+    let form = Questionnaire::new(
+        serde_json::from_value(serde_json::json!({
+            "questions": [{"id":"destination", "mode":"text", "prompt":"Which folder?"}]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let mut view = fixture.view();
+    view.stream = "Checking the workspace";
+    view.question_pending = true;
+    view.prompt_placement = Some(view.settings.questions.placement);
+    view.overlay = Some(Overlay::Question(QuestionView {
+        form: Some(&form),
+        recipient: "fixture-model",
+        origin: Some("Child writer"),
+        notice: None,
+        sending: false,
+    }));
+    let screen = snapshot(80, 24, &view);
+    for text in [
+        "Checking the workspace",
+        "Child writer",
+        "Which folder?",
+        "Enter send",
+    ] {
+        assert!(screen.contains(text), "{screen}");
+    }
+    for (width, height, answer_visible) in [(80, 24, true), (80, 9, true), (16, 5, false)] {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal
+            .draw(|frame| {
+                let rendered = render(frame, &view);
+                assert_eq!(rendered.question.is_some_and(|v| v.ready), answer_visible);
+                assert!(rendered.viewports.composer.is_none() && rendered.viewports.dock.is_none());
+            })
+            .unwrap();
+    }
+    view.prompt_placement = Some(PromptPlacement::Fullscreen);
+    let full = snapshot(80, 24, &view);
+    assert!(full.contains("Which folder?") && !full.contains("Checking the workspace"));
 }
 
 #[test]
@@ -718,5 +783,89 @@ fn picker_names_take_the_room_they_need_up_to_their_share_of_the_row() {
             .unwrap();
         let before = line.split("Yesterday").next().unwrap();
         assert_eq!(before.chars().count(), column, "{long}");
+    }
+}
+
+#[test]
+fn disclosure_changes_apply_to_the_same_cached_entries() {
+    let mut fixture = Fixture::default();
+    fixture.transcript.push(Entry::tool(
+        &ToolResult {
+            call_id: "1".into(),
+            name: "files_read".into(),
+            status: Status::Completed,
+            content: "first\nsecond\nthird".into(),
+            source: Some("lib.rs".into()),
+            media: Vec::new(),
+        },
+        false,
+    ));
+    fixture
+        .transcript
+        .push(Entry::assistant("Answer", "Summary text"));
+    let initial = snapshot(70, 24, &fixture.view());
+    assert!(initial.contains("[+] Read lib.rs"));
+    assert!(!initial.contains("first"));
+    let p = &mut fixture.settings.presentation;
+    p.collapsed_marker = "▶".into();
+    p.tool_preview = 2;
+    p.reasoning.expanded = true;
+    let changed = snapshot(70, 24, &fixture.view());
+    assert!(changed.contains("▶ Read lib.rs") && changed.contains("second"));
+    assert!(changed.contains("... more") && !changed.contains("third"));
+    assert!(changed.contains("Summary text"));
+    fixture.settings.presentation.reasoning.enabled = false;
+    fixture.settings.presentation.tool_preview = 0;
+    let hidden = snapshot(70, 24, &fixture.view());
+    assert!(!hidden.contains("Summary text") && !hidden.contains("first"));
+}
+
+#[test]
+fn split_inspector_yields_to_docked_pages_and_small_screens() {
+    let mut fixture = Fixture::default();
+    fixture
+        .transcript
+        .push(Entry::message(Role::Assistant, "History"));
+    let mut view = fixture.view();
+    view.layout = Some("split");
+    view.info.agent = "reviewer".into();
+    view.info.tokens = "120 in / 15 out".into();
+    view.info
+        .active
+        .push(("Check formatting".into(), "Running".into()));
+    let wide = snapshot(114, 26, &view);
+    for value in ["History", "reviewer", "120 in / 15 out", "Check formatting"] {
+        assert!(wide.contains(value), "{wide}");
+    }
+    assert!(!snapshot(63, 20, &view).contains("Check formatting"));
+    view.overlay = Some(Overlay::Detail {
+        title: "Logs",
+        body: "Activity log",
+        scroll: 0,
+        dockable: true,
+        diff: false,
+    });
+    let docked = snapshot(114, 26, &view);
+    assert!(docked.contains("Activity log") && !docked.contains("Check formatting"));
+}
+
+#[test]
+fn every_layout_keeps_the_editor_and_surfaces_pending_input() {
+    let mut fixture = Fixture::default();
+    fixture.editor.insert("Continue");
+    for layout in alsvith_local::config::BUILTIN_LAYOUTS {
+        let mut view = fixture.view();
+        view.layout = Some(layout);
+        view.review_pending = true;
+        view.hints = "F2 approvals · F4 questions";
+        for (width, height) in [(1, 1), (8, 2), (28, 7), (75, 18), (150, 40)] {
+            let screen = snapshot(width, height, &view);
+            if height >= 7 {
+                assert!(
+                    screen.contains("Continue") && screen.contains("F2 approvals"),
+                    "{layout}\n{screen}"
+                );
+            }
+        }
     }
 }

@@ -223,6 +223,9 @@ def responsive_layouts(root, port):
         wait_for(terminal, "second-line")
         terminal.send("\r")
         wait_for(terminal, "Fixture response.")
+        # The streamed reply can arrive before the turn commits. Rewriting
+        # the config during that interval invalidates the running turn.
+        wait_for(terminal, "Ready")
         assert Fixture.requests[-1]["messages"][-1]["content"] == (
             draft[:8] + "!" + draft[8:] + "\nsecond-line"
         )

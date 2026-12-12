@@ -6,7 +6,7 @@ use super::{Overlay, Palette, RenderedFrame, View, inspection, picker, plan, que
 #[derive(Clone, Copy)]
 pub(super) struct PanelFocus<'a> {
     pub active: bool,
-    shortcut: Option<&'a str>,
+    pub(super) shortcut: Option<&'a str>,
 }
 
 impl PanelFocus<'_> {
@@ -45,6 +45,92 @@ pub(super) fn can_dock(view: &View<'_>) -> bool {
 
 pub(super) fn fits(view: &View<'_>, area: Rect) -> bool {
     minimum(view).is_some_and(|(width, height)| area.width >= width && area.height >= height)
+}
+
+/// Keep input exclusive to the prompt. The transcript is live, but exposing
+/// composer or dock hit targets here would let clicks change the input owner.
+pub(super) fn prompt(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    view: &View<'_>,
+    palette: Palette,
+) -> RenderedFrame {
+    use super::{composition::ChromeValues, draw_lines, inset, prose_area, transcript};
+    use ratatui::text::Line;
+
+    let (minimum, desired) = match &view.overlay {
+        Some(Overlay::Question(question)) => (6, question.preferred_height()),
+        Some(Overlay::Picker { rows, .. }) => (6, 5 + rows.len().min(8) as u16),
+        Some(Overlay::Review {
+            content: review::ReviewContent::Tool(request),
+            ..
+        }) => (
+            review::MIN_HEIGHT,
+            9 + request.plan.preview.lines().take(12).count() as u16,
+        ),
+        // Keep the loading state in the same region as the approval.
+        _ => (review::MIN_HEIGHT, review::MIN_HEIGHT),
+    };
+    let height = desired.min(area.height / 2).max(minimum);
+    if area.height < height + 3 {
+        return fullscreen(frame, area, view, palette);
+    }
+    let layout = view.layout.unwrap_or(&view.settings.layout);
+    let reading_width = view
+        .settings
+        .reading_width
+        .or((layout == "focus").then_some(88));
+    let (mut chat, gutter) = prose_area(area, reading_width);
+    chat.height -= height + 1;
+    let values = ChromeValues::new(view, area.height);
+    let column = inset(chat, gutter);
+    if chat.height >= 6
+        && !matches!(layout, "focus" | "transcript")
+        && view
+            .settings
+            .presentation
+            .slots
+            .contains(&super::Slot::Header)
+    {
+        let header = values.panel_rows("header", &[], usize::from(column.width), palette);
+        let rows = header.len().min(usize::from(chat.height - 4)) as u16;
+        draw_lines(
+            frame,
+            Rect {
+                height: rows,
+                ..column
+            },
+            header,
+        );
+        chat.y += rows;
+        chat.height -= rows;
+    }
+    let transcript = transcript::render(frame, chat, view, &values, gutter, palette);
+    let rule = Rect {
+        y: chat.bottom(),
+        height: 1,
+        ..column
+    };
+    draw_lines(
+        frame,
+        rule,
+        vec![Line::from(palette.rule(usize::from(rule.width)))],
+    );
+    let mut prompt = Rect {
+        y: rule.bottom(),
+        height,
+        ..area
+    };
+    if matches!(view.overlay, Some(Overlay::Review { .. }))
+        && review::review_fits(column.width, height)
+    {
+        prompt.x = column.x;
+        prompt.width = column.width;
+    }
+    let mut rendered = RenderedFrame::default();
+    rendered.viewports.transcript = transcript;
+    draw(frame, prompt, view, palette, &mut rendered);
+    rendered
 }
 
 pub(super) fn fullscreen(
@@ -122,6 +208,11 @@ pub(super) fn draw(
             deciding,
             scroll,
         }) => {
+            let area = if view.prompt_placement == Some(super::PromptPlacement::Inline) {
+                area
+            } else {
+                super::centered(area, 104)
+            };
             rendered.overlay_scroll = review::render(
                 frame,
                 area,

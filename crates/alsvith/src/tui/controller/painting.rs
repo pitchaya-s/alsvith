@@ -1,7 +1,7 @@
 use crate::{
     safe_text,
     tui::{
-        keys::Focus,
+        keys::{Focus, key_for},
         picker::{Kind, Selection},
         view::{self, Overlay, PickerRow, View},
     },
@@ -14,7 +14,7 @@ impl Controller {
         let session = self.session();
         let session_id = session.id;
         let engine = &session.engine;
-        let settings = &engine.config.settings.ui;
+        let settings = session.ui.as_ref();
         let theme_name = self.painted_theme();
         let submap = self.submap_label();
         let scope = match engine.workspace.as_deref() {
@@ -41,7 +41,7 @@ impl Controller {
                     })
                     .collect::<Vec<_>>()
             });
-        let status = self.status_line();
+
         let suggestions = self.suggestions();
         let needs_input = session.has_reviews() || session.has_questions();
         let mut hints = if !needs_input {
@@ -59,6 +59,9 @@ impl Controller {
                 hints.push_str(" · ");
             }
             hints.push_str(&format!("{key} focus panel"));
+        }
+        if self.page_has_focus() && !needs_input {
+            hints.clear();
         }
         let page = self.page.as_ref().filter(|_| self.modal.is_none());
         let plan_recipient = matches!(page, Some(Page::Plan(_))).then(|| {
@@ -159,7 +162,57 @@ impl Controller {
                 None => None,
             },
         };
+        let (tokens, cost, latency) = session.request_metrics();
+        let mut info = view::SessionInfo {
+            busy: session.task.is_some()
+                || session.queue.pending > 0
+                || session.resume_blocker.is_some()
+                || session.is_archived(),
+            workspace: engine
+                .workspace
+                .as_deref()
+                .and_then(|path| std::path::Path::new(path).file_name())
+                .and_then(|name| name.to_str())
+                .unwrap_or("Personal")
+                .into(),
+            agent: engine.agent_name().into(),
+            model: format!("{}/{}", engine.provider_id, engine.model.model_name()),
+            policy: engine
+                .config
+                .policy_label(engine.policy_id.as_deref())
+                .into(),
+            context: session.context_summary(),
+            tokens,
+            cost,
+            latency,
+            display: session.display_name().unwrap_or_default().into(),
+            ..Default::default()
+        };
+        if overlay.is_none() && (session.task.is_some() || session.activity.is_some()) {
+            info.active = self.inspector_tasks();
+            info.tasks_key = key_for(
+                &settings.keys,
+                session.focus,
+                session.editor.normal,
+                "tasks.open",
+            );
+        }
+        let prompt_placement = match (&self.modal, page) {
+            (Some(Modal::Review(_)), _) => Some(settings.reviews.placement),
+            (Some(Modal::Question(_)), _) => Some(settings.questions.placement),
+            (None, Some(Page::Pick(picker)))
+                if picker.placement == alsvith_local::config::PickerPlacement::Fullscreen =>
+            {
+                match picker.kind {
+                    Kind::Reviews => Some(settings.reviews.placement),
+                    Kind::Questions => Some(settings.questions.placement),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
         let view = View {
+            prompt_placement,
             title: &session.name,
             metadata: scope,
             editor: &session.editor,
@@ -185,7 +238,8 @@ impl Controller {
                 .map(|name| name.to_string_lossy().into_owned())
                 .chain(session.pictures.iter().map(|picture| picture.name.clone()))
                 .collect(),
-            status,
+            status: self.status_line(&info),
+            info,
             hints: &hints,
             settings,
             layout: session
@@ -240,10 +294,10 @@ impl Controller {
         }
     }
 
-    fn status_line(&self) -> [String; 3] {
+    fn status_line(&self, info: &view::SessionInfo) -> [String; 3] {
         let session = self.session();
         let engine = &session.engine;
-        let settings = &engine.config.settings.ui;
+        let settings = session.ui.as_ref();
         let submap = self.submap_label();
         let pending = session
             .activity
@@ -279,23 +333,10 @@ impl Controller {
                 .filter_map(|name| match name.as_str() {
                     "archive" => session.archived.then(|| "Archived".into()),
                     "imported" => session.imported.then(|| "Imported history".into()),
-                    "workspace" => Some(
-                        engine
-                            .workspace
-                            .as_deref()
-                            .and_then(|value| std::path::Path::new(value).file_name())
-                            .and_then(|value| value.to_str())
-                            .unwrap_or("Personal")
-                            .into(),
-                    ),
+                    "workspace" => Some(info.workspace.clone()),
                     "profile" => Some(engine.profile.clone()),
-                    "agent" => Some(engine.agent_name().to_owned()),
-                    "policy" => Some(
-                        engine
-                            .config
-                            .policy_label(engine.policy_id.as_deref())
-                            .to_owned(),
-                    ),
+                    "agent" => Some(info.agent.clone()),
+                    "policy" => Some(info.policy.clone()),
                     "mode" => Some(
                         self.page_has_focus()
                             .then_some("Panel")
@@ -313,15 +354,11 @@ impl Controller {
                         Some(format!("Planning · {}", session.notice))
                     }
                     "run" => Some(session.notice.clone()),
-                    "model" => Some(format!(
-                        "{}/{}",
-                        engine.provider_id,
-                        engine.model.model_name()
-                    )),
+                    "model" => Some(info.model.clone()),
                     "effort" if !engine.effort.is_default() => {
                         Some(format!("Effort {}", engine.effort))
                     }
-                    "context" => Some(session.context_summary()),
+                    "context" => Some(info.context.clone()),
                     "todo" => session
                         .todo
                         .as_ref()
@@ -329,6 +366,13 @@ impl Controller {
                         .map(|list| format!("To-do {}/{}", list.done(), list.items.len())),
                     "tasks" if count > 0 || pending > 0 => Some(tasks.clone()),
                     "usage" => session.usage_summary(),
+                    "tokens" => Some(info.tokens.clone()),
+                    "cost" => Some(info.cost.clone()),
+                    "latency" => Some(info.latency.clone()),
+                    "display" => session.display_name().map(str::to_owned),
+                    "queue" if session.queue.pending > 0 => {
+                        Some(format!("{} queued", session.queue.pending))
+                    }
                     "branch" => self.status.branch().map(str::to_owned),
                     "processes" => match session.engine.running_background_processes() {
                         0 => None,

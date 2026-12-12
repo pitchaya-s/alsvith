@@ -3,7 +3,7 @@ use std::{
     sync::Arc,
 };
 
-use alsvith_local::config::presentation::Presentation;
+use alsvith_local::config::presentation::{Density, Presentation};
 use ratatui::{
     Frame,
     layout::{Position, Rect},
@@ -24,7 +24,6 @@ use crate::tui::{
 struct TranscriptGeometry {
     width: usize,
     height: usize,
-    gutter: u16,
     palette: Palette,
 }
 
@@ -78,7 +77,7 @@ impl TranscriptViewport {
         transcript.scroll(
             direction * rows as isize,
             self.geometry.height,
-            |entry, next| content.entry_lines(entry, next, false, false).len(),
+            |entry, next| content.entry_lines(entry, next, false).len(),
         );
     }
 }
@@ -98,6 +97,13 @@ impl<'a> TranscriptContent<'a> {
         presentation.todo.hash(&mut hash);
         presentation.user_message.hash(&mut hash);
         presentation.labels.user.hash(&mut hash);
+        presentation.labels.assistant.hash(&mut hash);
+        presentation.collapsed_marker.hash(&mut hash);
+        presentation.expanded_marker.hash(&mut hash);
+        presentation.tool_preview.hash(&mut hash);
+        presentation.density.hash(&mut hash);
+        presentation.tool_title.hash(&mut hash);
+        presentation.renderers.hash(&mut hash);
         Self {
             viewport,
             presentation,
@@ -109,41 +115,40 @@ impl<'a> TranscriptContent<'a> {
         &self,
         entry: &Entry,
         next: Option<&Entry>,
-        selected: bool,
         streaming: bool,
-    ) -> Vec<RenderedLine> {
-        let next_is_tool = next
-            .map(|entry| entry.tool.is_some())
-            .or(streaming.then_some(false));
-        let gap =
-            next_is_tool == Some(false) || (next_is_tool.is_some() && entry.role == Role::User);
-        let mut lines = if entry.role == Role::User {
-            entry.rendered(self.viewport.width, self.formatting, |entry| {
-                user::render(
-                    &entry.text,
-                    self.viewport.width,
-                    self.presentation,
-                    self.viewport.palette,
-                )
-            })
-        } else {
-            self.response_lines(entry)
+    ) -> Arc<[RenderedLine]> {
+        let gap = next.map_or(streaming, |next| {
+            next.tool.is_none() || entry.role == Role::User
+        });
+        let spacing = match self.presentation.density {
+            Density::Compact => 0,
+            Density::Standard => 1,
+            Density::Spacious => 2,
         };
-        for (index, line) in lines.iter_mut().enumerate() {
-            if selected && index == 0 {
-                line.line.style = line.line.style.add_modifier(Modifier::BOLD);
+        let width = self.viewport.width;
+        entry.rendered(width, self.formatting ^ u64::from(gap), |entry| {
+            let mut lines = if entry.role == Role::User {
+                user::render(&entry.text, width, self.presentation, self.viewport.palette)
+            } else {
+                self.response_lines(entry)
+            };
+            if entry.truncated && entry.tool.as_ref().is_none_or(|tool| tool.expanded) {
+                lines.push(
+                    Line::styled(
+                        clipped("Output limited to 64 KiB", width),
+                        self.viewport.palette.alert(),
+                    )
+                    .into(),
+                );
             }
-            indent(
-                line,
-                self.viewport.gutter,
-                selected && index == 0,
-                self.viewport.palette,
-            );
-        }
-        if gap || lines.is_empty() {
-            lines.push(RenderedLine::default());
-        }
-        lines
+            if gap {
+                lines.resize_with(lines.len() + spacing, RenderedLine::default);
+            }
+            if lines.is_empty() {
+                lines.push(RenderedLine::default());
+            }
+            lines
+        })
     }
 
     fn response_lines(&self, entry: &Entry) -> Vec<RenderedLine> {
@@ -159,6 +164,22 @@ impl<'a> TranscriptContent<'a> {
                 .heading(self.presentation, width, palette)
                 .into(),
             );
+            if !tool.expanded && self.presentation.tool_preview > 0 && !entry.text.is_empty() {
+                let limit = usize::from(self.presentation.tool_preview);
+                let mut preview = entry.text.lines();
+                for line in preview.by_ref().take(limit) {
+                    lines.push(
+                        Line::styled(
+                            clipped(&format!("  {}", inline(line)), width),
+                            palette.quiet(),
+                        )
+                        .into(),
+                    );
+                }
+                if preview.next().is_some() || entry.truncated {
+                    lines.push(Line::styled(clipped("  ... more", width), palette.quiet()).into());
+                }
+            }
             tool.expanded
         } else {
             let label = inline(if entry.role == Role::Assistant {
@@ -172,31 +193,27 @@ impl<'a> TranscriptContent<'a> {
             true
         };
         if show_content && (!entry.text.is_empty() || entry.reasoning.is_some()) {
-            lines.extend(entry.rendered(width, self.formatting, |entry| {
-                let mut content = Vec::new();
-                if let Some(summary) = &entry.reasoning {
-                    content.extend(reasoning::render(
-                        &summary.text,
-                        width,
-                        self.presentation,
-                        palette,
-                        summary
-                            .expanded
-                            .unwrap_or(self.presentation.reasoning.expanded),
-                    ));
-                }
-                if let Some(list) = entry.tool.as_ref().and_then(|tool| tool.todo.as_ref()) {
-                    content.extend(todo::render(list, width, &self.presentation.todo, palette));
-                } else if !entry.text.is_empty() {
-                    let answer = if entry.markdown {
-                        markdown::render(&entry.text, width, &self.presentation.markdown, palette)
-                    } else {
-                        markdown::plain(&entry.text, width)
-                    };
-                    content.extend(answer);
-                }
-                content
-            }));
+            if let Some(summary) = &entry.reasoning {
+                lines.extend(reasoning::render(
+                    &summary.text,
+                    width,
+                    self.presentation,
+                    palette,
+                    summary
+                        .expanded
+                        .unwrap_or(self.presentation.reasoning.expanded),
+                ));
+            }
+            if let Some(list) = entry.tool.as_ref().and_then(|tool| tool.todo.as_ref()) {
+                lines.extend(todo::render(list, width, &self.presentation.todo, palette));
+            } else if !entry.text.is_empty() {
+                let answer = if entry.markdown {
+                    markdown::render(&entry.text, width, &self.presentation.markdown, palette)
+                } else {
+                    markdown::plain(&entry.text, width)
+                };
+                lines.extend(answer);
+            }
         }
         lines
     }
@@ -218,7 +235,6 @@ pub(super) fn render(
     let geometry = TranscriptGeometry {
         width,
         height,
-        gutter,
         palette,
     };
     let active = view.conversation_focused() && !view.editor_focused;
@@ -259,11 +275,15 @@ pub(super) fn render(
     let mut rows = Vec::new();
     let mut lines = if live.len() < height {
         view.transcript
-            .visible(height - live.len(), |entry, next, selected| {
-                content.entry_lines(entry, next, selected && active, !live.is_empty())
+            .visible(height - live.len(), |entry, next| {
+                content.entry_lines(entry, next, !live.is_empty())
             })
             .into_iter()
-            .map(|(entry, line)| {
+            .map(|(entry, selected, mut line)| {
+                if active && selected {
+                    line.line.style = line.line.style.add_modifier(Modifier::BOLD);
+                }
+                indent(&mut line, gutter, selected && active, palette);
                 rows.push((TranscriptTarget::Entry(entry), line.links));
                 line.line
             })

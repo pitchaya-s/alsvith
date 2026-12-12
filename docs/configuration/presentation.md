@@ -2,6 +2,12 @@
 
 The settings here live under `ui.presentation`. Use `/reload` to apply valid presentation changes to the current transcript. [Customize the terminal](terminal.md)
 
+## Density and disclosure
+
+Set `density` to `"standard"` for normal spacing, `"compact"` to remove gaps between messages and composer padding, or `"spacious"` for extra room where it fits. Set `tool_preview` to 0–12 to show the first few lines of collapsed tool results. The default is 0. Long lines are clipped to the available width. Expand an entry to read its wrapped contents. The terminal marks text shortened at the 64 KiB entry limit.
+
+`collapsed_marker` and `expanded_marker` control the tool and reasoning indicators. Each accepts up to eight characters on one line. For example, use `collapsed_marker = "▶"` and `expanded_marker = "▼"`. The defaults are `[+]` and `[-]`.
+
 ## Style Markdown
 
 Each Markdown section has separate style and size settings. Set colors with terminal color names, RGB values such as `#90C2FF`, or theme names such as `accent`. The terminal controls glyph sizes. Alsvith sizes blocks in columns and rows.
@@ -35,6 +41,7 @@ Tune paragraphs, headings, code, lists, tables, quotes, rules, links, and inline
 | Field | Value and effect |
 | --- | --- |
 | `slots` | Order of `"header"`, `"transcript"`, `"composer"`, `"status"`, and `"hints"` in layouts that use slots. Include the transcript and composer. |
+| `inspector` | Up to eight component names for the side panel in `split`. Use `alsvith.array({})` to hide the resting panel. Active tasks follow the components when space permits. |
 | `header` | List of named components at the top of the terminal. |
 | `status.left`, `status.center`, `status.right` | Lists of named presentation components wrapping the status groups. Use `ui.status` to choose the underlying status modules. |
 | `components.NAME.text` | Template to render for the component. |
@@ -55,7 +62,28 @@ Insert a template value with `{name}`, or show a fragment conditionally with `{?
 | Template area | Tokens | Conditions |
 | --- | --- | --- |
 | Panels and interface labels | `title`, `metadata`, `mode`, `attachment_count`, `status.left`, `status.center`, `status.right` | `has_metadata`, `has_attachments`, `has_status_left`, `has_status_center`, `has_status_right`, `editor_focused`, `transcript_focused`, `streaming`, `review_pending`, `question_pending` |
+| Session and request data in panels and labels | `workspace`, `agent`, `model`, `policy`, `display`, `context`, `tokens`, `latency`, `cost` | `has_display`, `has_context`, `has_request`, `has_cost` |
 | Tool titles | `tool.label`, `tool.name`, `tool.source`, `tool.status` | `tool.has_source`, `tool.expanded` |
+
+For example, this inspector shows the model receiving the next prompt, then the duration and estimated charge of the last request. The same component names work in a custom grid.
+
+```lua
+return {
+  ui = {
+    layout = "split",
+    presentation = {
+      inspector = { "recipient", "request_time" },
+      components = {
+        recipient = { text = "{agent} / {model}", style = "heading" },
+        request_time = {
+          when = "has_request",
+          text = "{latency}{?has_cost}   {cost}{/}",
+        },
+      },
+    },
+  },
+}
+```
 
 ## Shared style and size fields
 
@@ -77,10 +105,12 @@ A new conversation in the conversation or split layout has a centered heading, c
 | Key under `ui.presentation.welcome` | Value and effect |
 | --- | --- |
 | `enabled` | Boolean, `true` by default. Set `false` to use the conversation layout from the first prompt. |
-| `width` | Maximum width of the start screen content, 32–240 columns. Default 76. |
+| `width` | Maximum width of the start screen content, 32–240 columns. Default 82. |
+| `inspector` | Up to eight component names for the side panel in `split`. Use `alsvith.array({})` to hide the resting panel. Active tasks follow the components when space permits. |
 | `header` | Components to show in the header slot. Defaults to `welcome_title` and `metadata`. |
-| `commands` | Up to eight slash command names or aliases, without the leading `/`, in display order. By default, show sessions, workspace, profile, tools, tasks, skills, and MCP. Available shortcuts wrap within the hints slot. Use `alsvith.array({})` to clear the list. |
-| `command_style` | Style for the shortcuts. The shipped style uses the accent color and underline. |
+| `commands` | Up to eight slash command names or aliases, without the leading `/`, in display order. By default, show sessions, workspace, profile, tools, tasks, skills, MCP and display. Available shortcuts wrap within the hints slot. Use `alsvith.array({})` to clear the list. |
+| `descriptions` | Short captions keyed by command name. If all captions fit and the screen has at least 22 rows, shortcuts appear in two columns. An empty caption or compact density selects the short list. |
+| `command_style` | Style for the shortcuts. The shipped style uses bold accent text. |
 
 Click a shortcut with mouse input enabled, or type its slash command. The shortcuts respect your enabled commands and keep each action's configured arguments. A command that takes an argument opens in the composer when the draft is empty. While slash suggestions are open, the hints show how to navigate them.
 

@@ -44,4 +44,23 @@ impl Session {
             (output, cost) => output.or(cost),
         }
     }
+
+    pub(crate) fn request_metrics(&self) -> (String, String, String) {
+        let Some(request) = &self.latest_model_request else {
+            return Default::default();
+        };
+        let spend = &request.spend;
+        let basis = if request.reported { "" } else { "Reserved " };
+        (
+            format!(
+                "{basis}{} in / {} out",
+                spend.input_tokens, spend.output_tokens
+            ),
+            spend
+                .cost_usd
+                .map(|value| format!("~${value}"))
+                .unwrap_or_default(),
+            format!("{} ms", request.elapsed_ms),
+        )
+    }
 }

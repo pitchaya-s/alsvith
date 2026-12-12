@@ -171,6 +171,9 @@ def operator_terminal(root):
                 release.set()
                 wait_for(terminal, "What format should the brief use?")
                 wait_for(terminal, "F6 next")
+                screen = terminal.logfile_read.text()
+                assert screen.index("▎  " + PROMPT) < screen.index("Question 1 of 3"), screen
+                assert "Keep this draft" not in screen
                 session = journey.cli("sessions", "list").stdout.split()[0]
                 entry, = pending(journey, session)
                 target = entry["target"]["id"]
@@ -197,6 +200,11 @@ def operator_terminal(root):
                 wait_for(terminal, "Any constraints?")
                 terminal.send("\x1b[200~Keep café details.\x1b[201~")
                 wait_for(terminal, "Keep café details.")
+                terminal.send("\x1b")
+                wait_for(terminal, "> Keep this draft")
+                terminal.send("\x1bOS")
+                wait_for(terminal, "Question 3 of 3")
+                wait_for(terminal, "Keep café details.")
                 terminal.send("\x1b[Z")
                 wait_for(terminal, "> [x] Budget")
                 terminal.send("\x1b[17~")
@@ -206,7 +214,13 @@ def operator_terminal(root):
                 wait_for(terminal, "Enlarge")
                 terminal.send("\x1b[17~")
                 assert pending(journey, session)[0]["target"]["id"] == target
+                resize(terminal, 80, 9)
+                wait_for(terminal, "Any constraints?")
+                wait_for(terminal, "Keep café details.")
+                wait_for(terminal, "F6 send")
+                wait_for(terminal, "▎  " + PROMPT)
                 resize(terminal, 118, 29)
+                wait_for(terminal, "Your answer")
                 wait_for(terminal, "Keep café details.")
                 wait_for(terminal, "F6 send")
                 terminal.send("\x1b[17~")

@@ -118,7 +118,7 @@ impl Controller {
                     view.saved_preset = Some(engine.session_preset().clone());
                 }
                 view.preset_problem = None;
-                view.engine = engine;
+                view.replace_engine(engine);
                 view.options = options;
                 view.command_cursor = Default::default();
                 view.mentions.clear();

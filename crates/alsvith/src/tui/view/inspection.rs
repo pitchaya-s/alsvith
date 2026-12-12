@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use alsvith_local::config::{ActionArgs, KeyBinding};
 use ratatui::{
@@ -13,7 +13,7 @@ use crate::{safe_text, tui::keys};
 
 use super::{
     Palette, draw_lines,
-    format::{clipped, inline, literal_rows},
+    format::{clipped, inline, literal_slices},
     key_legend,
     panel::PanelFocus,
 };
@@ -27,7 +27,7 @@ pub(super) struct Detail<'a> {
 }
 
 /// The color of one line of a unified diff.
-fn diff_style(line: &str, palette: Palette) -> Style {
+pub(super) fn diff_style(line: &str, palette: Palette) -> Style {
     if line.starts_with("diff ")
         || line.starts_with("--- ")
         || line.starts_with("+++ ")
@@ -62,24 +62,12 @@ pub(super) fn render(
     ])
     .areas(area);
     let width = usize::from(area.width);
-    let lines: Vec<_> = safe_text(detail.body)
-        .split('\n')
-        .flat_map(|line| {
-            let style = if detail.diff {
-                diff_style(line, palette)
-            } else {
-                Style::default()
-            };
-            literal_rows(&line.replace('\t', "    "), width)
-                .into_iter()
-                .map(move |row| Line::styled(row, style))
-        })
-        .collect();
     let height = usize::from(content.height);
-    let limit = lines.len().saturating_sub(height);
-    let scroll = detail.scroll.min(limit);
+    let (lines, scroll, more) = detail_page(&detail, width, height, palette);
     let hints = [
-        (limit > 0).then(|| scroll_hint(bindings)).flatten(),
+        (more || scroll > 0)
+            .then(|| scroll_hint(bindings))
+            .flatten(),
         action_hint(bindings, "view.dismiss", "back"),
     ]
     .into_iter()
@@ -98,13 +86,47 @@ pub(super) fn render(
             },
         )],
     );
-    draw_lines(frame, content, scroll_lines(lines, scroll, height));
+    draw_lines(frame, content, lines);
     draw_lines(
         frame,
         footer,
         vec![key_legend(&focus.footer(&hints), width, false, palette)],
     );
     scroll
+}
+
+/// Keep a rolling page so scrolling past the end or resizing clamps to a full
+/// final screen. Stop at the first unseen row even for a multi-megabyte diff.
+fn detail_page(
+    detail: &Detail<'_>,
+    width: usize,
+    height: usize,
+    palette: Palette,
+) -> (Vec<Line<'static>>, usize, bool) {
+    if height == 0 {
+        return (Vec::new(), detail.scroll, false);
+    }
+    let mut rows = VecDeque::with_capacity(height);
+    let mut scroll = 0;
+    for source in detail.body.split('\n') {
+        let line = safe_text(source).replace('\t', "    ");
+        let style = if detail.diff {
+            diff_style(&line, palette)
+        } else {
+            Style::default()
+        };
+        for text in literal_slices(&line, width) {
+            if rows.len() == height {
+                if scroll == detail.scroll {
+                    return (rows.into(), scroll, true);
+                }
+                rows.pop_front();
+                scroll += 1;
+            }
+            rows.push_back(Line::styled(text.to_owned(), style));
+        }
+    }
+    (rows.into(), scroll, false)
 }
 
 pub(super) fn scroll_lines(lines: Vec<Line<'_>>, scroll: usize, height: usize) -> Vec<Line<'_>> {
@@ -120,14 +142,46 @@ pub(super) fn action_hint(
 }
 
 pub(super) fn scroll_hint(bindings: &BTreeMap<String, KeyBinding>) -> Option<String> {
+    direction_hint(bindings, "view.scroll", "scroll")
+}
+
+pub(super) fn direction_hint(
+    bindings: &BTreeMap<String, KeyBinding>,
+    action: &str,
+    label: &str,
+) -> Option<String> {
     let keys = [-1, 1]
         .into_iter()
         .filter_map(|direction| {
             keys::key_in(bindings, |binding| {
-                binding.action() == "view.scroll"
+                binding.action() == action
                     && binding.args().map_or(1, ActionArgs::step_delta).signum() == direction
             })
         })
         .collect::<Vec<_>>();
-    (!keys.is_empty()).then(|| format!("{} scroll", keys.join("/")))
+    (!keys.is_empty()).then(|| format!("{} {label}", keys.join("/")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detail_pages_wrap_graphemes_and_clamp_after_resize() {
+        let mut detail = Detail {
+            title: "",
+            body: "a界b\n\nlast",
+            scroll: 0,
+            diff: false,
+        };
+        let (first, offset, more) = detail_page(&detail, 3, 2, Palette::default());
+        assert!(more && offset == 0);
+        assert_eq!(first[0].to_string(), "a界");
+        assert_eq!(first[1].to_string(), "b");
+        detail.scroll = usize::MAX;
+        let (last, offset, more) = detail_page(&detail, 4, 2, Palette::default());
+        assert!(!more && offset == 1);
+        assert_eq!(last[0].to_string(), "");
+        assert_eq!(last[1].to_string(), "last");
+    }
 }

@@ -64,6 +64,10 @@ impl Questionnaire {
         (&self.form.questions[self.index], &self.drafts[self.index])
     }
 
+    pub(super) fn matches(&self, form: &QuestionForm) -> bool {
+        &self.form == form
+    }
+
     pub(super) fn count(&self) -> usize {
         self.drafts.len()
     }

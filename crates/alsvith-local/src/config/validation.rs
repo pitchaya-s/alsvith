@@ -299,16 +299,8 @@ impl Settings {
                 "ui.editor requires a bounded executable and arguments"
             );
         }
-        ensure!(
-            self.ui
-                .reading_width
-                .is_none_or(|width| (40..=240).contains(&width)),
-            "ui.reading_width must be 40–240 columns or alsvith.null"
-        );
-        ensure!(
-            (2..=12).contains(&self.ui.composer_lines),
-            "ui.composer_lines must be 2–12 rows"
-        );
+        self.ui.validate_dimensions()?;
+        self.ui.displays.validate(self)?;
         ensure!(
             matches!(
                 self.notifications.completion.as_str(),

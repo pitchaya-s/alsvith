@@ -41,6 +41,10 @@ impl Controller {
     pub(super) fn action(&mut self, action: &str, args: Option<&ActionArgs>, input: &str) -> bool {
         let defaults = ActionArgs::default();
         let args = args.unwrap_or(&defaults);
+        if let Some((direction, page)) = Self::scroll_request(action) {
+            self.scroll_transcript(direction, page);
+            return false;
+        }
         if action.starts_with("picker.") {
             return self.picker_action(action, args);
         }
@@ -86,6 +90,7 @@ impl Controller {
             "model.open" if selection.is_empty() => Some(Kind::Models),
             "effort.open" if selection.is_empty() => Some(Kind::Effort),
             "layout.open" if selection.is_empty() => Some(Kind::Layouts),
+            "display.open" if selection.is_empty() => Some(Kind::Displays),
             "theme.open" if selection.is_empty() => Some(Kind::Themes),
             "profile.open" => Some(Kind::Profiles),
             "agents.open" => {
@@ -119,6 +124,8 @@ impl Controller {
             "effort.open" => self.parse_effort(selection),
             "layout.open" => self.select_layout(Some(selection.into())),
             "layout.reset" => self.select_layout(None),
+            "display.open" => self.select_display(Some(selection.into())),
+            "display.reset" => self.select_display(None),
             "theme.open" => self.select_theme(Some(selection.into())),
             "theme.reset" => self.select_theme(None),
             "policy.open" => self.select_policy(selection),
@@ -240,10 +247,6 @@ impl Controller {
             }
             "transcript.next" => self.step_transcript(1),
             "transcript.previous" => self.step_transcript(-1),
-            "transcript.scroll_up" => self.scroll_transcript(-1, false),
-            "transcript.scroll_down" => self.scroll_transcript(1, false),
-            "transcript.page_up" => self.scroll_transcript(-1, true),
-            "transcript.page_down" => self.scroll_transcript(1, true),
             "transcript.older_page" => self.page_transcript(false),
             "transcript.newer_page" => self.page_transcript(true),
             "transcript.first" => {
@@ -253,14 +256,7 @@ impl Controller {
             "transcript.follow" => self.return_to_latest(),
             "transcript.toggle" => {
                 let session = self.session_mut();
-                let expanded = session
-                    .engine
-                    .config
-                    .settings
-                    .ui
-                    .presentation
-                    .reasoning
-                    .expanded;
+                let expanded = session.ui.presentation.reasoning.expanded;
                 session.timeline_mut().toggle(expanded);
             }
             "transcript.open_source" => self.open_source(),
@@ -306,6 +302,7 @@ impl Controller {
         let view = self.session_mut();
         view.focus = match view.focus {
             Focus::Editor => {
+                view.hold_stream();
                 view.timeline_mut().select_latest();
                 Focus::Transcript
             }

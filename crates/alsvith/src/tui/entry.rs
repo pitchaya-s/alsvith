@@ -1,4 +1,4 @@
-use std::{cell::RefCell, collections::VecDeque};
+use std::{cell::RefCell, collections::VecDeque, sync::Arc};
 
 use crate::safe_text;
 use alsvith_core::{Status, ToolResult};
@@ -6,7 +6,7 @@ use alsvith_local::tools::TodoList;
 
 use super::rendered::RenderedLine;
 
-type Cached = (usize, u64, Vec<RenderedLine>);
+type Cached = (usize, u64, Arc<[RenderedLine]>);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Role {
@@ -20,6 +20,7 @@ pub(super) struct Entry {
     pub sequence: Option<i64>,
     pub label: String,
     pub text: String,
+    pub truncated: bool,
     pub markdown: bool,
     pub role: Role,
     pub tool: Option<Tool>,
@@ -60,6 +61,7 @@ impl Entry {
             id: 0,
             sequence: None,
             label: label.into(),
+            truncated: text.len() > 64 * 1024,
             text: text[..text.floor_char_boundary(text.len().min(64 * 1024))].to_owned(),
             markdown,
             role: Role::Notice,
@@ -110,7 +112,7 @@ impl Entry {
         width: usize,
         formatting: u64,
         render: impl FnOnce(&Self) -> Vec<RenderedLine>,
-    ) -> Vec<RenderedLine> {
+    ) -> Arc<[RenderedLine]> {
         let mut cache = self.cache.borrow_mut();
         if let Some((cached_width, cached_formatting, lines)) = &*cache
             && width == *cached_width
@@ -118,7 +120,7 @@ impl Entry {
         {
             return lines.clone();
         }
-        let lines = render(self);
+        let lines: Arc<[_]> = render(self).into();
         *cache = Some((width, formatting, lines.clone()));
         lines
     }
@@ -130,7 +132,10 @@ pub(super) struct Transcript {
     serial: u64,
     bytes: usize,
     anchor: Option<u64>,
-    offset: usize,
+    /// Exclusive last visible row of an anchored entry, counted from the start
+    /// so a final answer that grows past a paused stream cannot move the reader.
+    anchor_end: Option<usize>,
+    preview: bool,
 }
 
 impl Transcript {
@@ -140,7 +145,32 @@ impl Transcript {
         self.entries.get(index).filter(|entry| entry.key() == key)
     }
 
+    /// Freeze the bounded stream only when the reader scrolls. It borrows the
+    /// next sequence slot and never contributes to history or eviction limits.
+    pub(super) fn hold_preview(&mut self, text: &str, summary: &str) {
+        if !self.tail() || self.preview || (text.is_empty() && summary.is_empty()) {
+            return;
+        }
+        let mut entry = Entry::assistant(text, summary);
+        entry.id = self.serial + 1;
+        self.entries.push_back(entry);
+        self.preview = true;
+    }
+
+    pub(super) fn discard_preview(&mut self) {
+        if std::mem::take(&mut self.preview) {
+            self.entries.pop_back();
+            if self.anchor == Some(self.serial + 1) {
+                self.anchor = None;
+                self.anchor_end = None;
+            }
+        }
+    }
+
     pub(super) fn push(&mut self, mut block: Entry) {
+        if std::mem::take(&mut self.preview) {
+            self.entries.pop_back();
+        }
         self.serial += 1;
         block.id = self.serial;
         self.bytes += block.bytes();
@@ -152,7 +182,7 @@ impl Transcript {
             self.bytes -= removed.bytes();
             if self.anchor == Some(removed.id) {
                 self.anchor = self.entries.front().map(|entry| entry.id);
-                self.offset = 0;
+                self.anchor_end = None;
             }
         }
     }
@@ -165,14 +195,20 @@ impl Transcript {
         self.anchor.is_none()
     }
 
+    pub(super) fn position(&self) -> Option<(usize, usize)> {
+        self.anchor?;
+        Some((self.viewport_end()? + 1, self.entries.len()))
+    }
+
     pub(super) fn follow(&mut self) {
+        self.discard_preview();
         self.anchor = None;
-        self.offset = 0;
+        self.anchor_end = None;
     }
 
     pub(super) fn first(&mut self) {
         self.anchor = self.entries.front().map(|entry| entry.id);
-        self.offset = 0;
+        self.anchor_end = None;
     }
 
     pub(super) fn first_sequence(&self) -> Option<i64> {
@@ -190,7 +226,7 @@ impl Transcript {
             .find(|entry| entry.sequence == Some(sequence))
         {
             self.anchor = Some(entry.id);
-            self.offset = 0;
+            self.anchor_end = None;
         }
     }
 
@@ -203,7 +239,7 @@ impl Transcript {
             && self.entries.back().is_some_and(|entry| entry.id >= target)
         {
             self.anchor = Some(target);
-            self.offset = 0;
+            self.anchor_end = None;
             return true;
         }
         false
@@ -239,7 +275,7 @@ impl Transcript {
                 *entry.cache.get_mut() = None;
             }
         }
-        self.offset = 0;
+        self.anchor_end = None;
     }
 
     pub(super) fn scroll(
@@ -258,7 +294,9 @@ impl Transcript {
         let mut size =
             |index: usize| measure(&self.entries[index], self.entries.get(index + 1)).max(1);
         let current_rows = size(index);
-        let mut offset = self.offset.min(current_rows - 1);
+        let mut offset = self
+            .anchor_end
+            .map_or(0, |end| current_rows.saturating_sub(end));
         if rows < 0 {
             let requested = rows.unsigned_abs();
             let mut available = current_rows - offset;
@@ -293,7 +331,7 @@ impl Transcript {
             }
         }
         self.anchor = Some(self.entries[index].id);
-        self.offset = offset;
+        self.anchor_end = Some(size(index) - offset);
     }
 
     fn viewport_end(&self) -> Option<usize> {
@@ -307,8 +345,8 @@ impl Transcript {
     pub(super) fn visible(
         &self,
         height: usize,
-        mut render: impl FnMut(&Entry, Option<&Entry>, bool) -> Vec<RenderedLine>,
-    ) -> Vec<(EntryKey, RenderedLine)> {
+        mut render: impl FnMut(&Entry, Option<&Entry>) -> Arc<[RenderedLine]>,
+    ) -> Vec<(EntryKey, bool, RenderedLine)> {
         let Some(end) = self.viewport_end() else {
             return Vec::new();
         };
@@ -316,19 +354,20 @@ impl Transcript {
         for index in (0..=end).rev() {
             let entry = &self.entries[index];
             let selected = self.anchor == Some(entry.id);
-            let mut lines = render(entry, self.entries.get(index + 1), selected);
-            if selected && self.offset > 0 {
-                let end = lines
-                    .len()
-                    .saturating_sub(self.offset.min(lines.len().saturating_sub(1)));
-                lines.truncate(end);
-            }
-            for line in lines
-                .into_iter()
-                .rev()
-                .take(height.saturating_sub(visible.len()))
-            {
-                visible.push_front((entry.key(), line));
+            let lines = render(entry, self.entries.get(index + 1));
+            // Slice before cloning. A large result may contain tens of thousands of rows.
+            let end = if selected {
+                self.anchor_end.unwrap_or(lines.len()).min(lines.len())
+            } else {
+                lines.len()
+            };
+            let start = end.saturating_sub(height - visible.len());
+            for index in (start..end).rev() {
+                visible.push_front((
+                    entry.key(),
+                    selected && index == start,
+                    lines[index].clone(),
+                ));
             }
             if visible.len() >= height {
                 break;

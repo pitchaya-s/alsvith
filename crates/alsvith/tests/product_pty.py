@@ -35,6 +35,7 @@ from terminal.goal_reports import goal_report_journeys
 from terminal.goal_verification import artifact_verification
 from terminal.goals import persistent_goals
 from terminal.launch import launch_journeys
+from terminal.displays import display_presets, scroll_live_reply
 from terminal.layouts import responsive_layouts, welcome_layout
 from terminal.mcp_prompts import mcp_prompt_journeys
 from terminal.status_line import status_line_journeys
@@ -130,6 +131,8 @@ def main():
             tables_and_clipboard(Path(temporary), server.server_port)
             nested_markdown_fences(Path(temporary), server.server_port)
             welcome_layout(Path(temporary), server.server_port)
+            display_presets(Path(temporary), server.server_port)
+            scroll_live_reply(Path(temporary))
             responsive_layouts(Path(temporary), server.server_port)
             docked_panel_focus(Path(temporary))
             operator_backend(Path(temporary))

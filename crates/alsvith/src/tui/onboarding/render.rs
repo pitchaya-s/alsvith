@@ -1,5 +1,6 @@
 //! Responsive setup views and theme styles.
 
+use crate::tui::view::{Palette, clipped as clip, literal_rows};
 use alsvith_local::config::{
     OnboardingPrompt::{
         SetupBrand, SetupChooseHint, SetupClipboardUnavailable, SetupCopyHint, SetupEmpty,
@@ -10,11 +11,10 @@ use alsvith_local::config::{
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Padding, Paragraph},
+    widgets::{Block, Borders, Padding, Paragraph},
 };
-use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::input::{Edit, Picker};
@@ -23,6 +23,7 @@ const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
 
 pub(super) struct Appearance {
     pub(super) settings: OnboardingSettings,
+    palette: Palette,
     accent: Style,
     muted: Style,
     warning: Style,
@@ -33,30 +34,16 @@ pub(super) struct Appearance {
 
 impl Appearance {
     pub(super) fn new(ui: &Ui, theme: Option<&Theme>) -> Self {
-        let color =
-            ui.theme != "mono" && std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty());
-        let style = |value: Option<&str>, fallback: Color| {
-            if color {
-                Style::new().fg(value
-                    .and_then(|value| value.parse().ok())
-                    .unwrap_or(fallback))
-            } else {
-                Style::new()
-            }
-        };
+        let palette = Palette::new(&ui.theme, theme);
         Self {
             settings: ui.onboarding.clone(),
-            accent: style(
-                theme.and_then(|theme| theme.accent.as_deref()),
-                Color::Magenta,
-            ),
-            muted: style(theme.and_then(|theme| theme.muted.as_deref()), Color::Reset),
-            warning: style(
-                theme.and_then(|theme| theme.warning.as_deref()),
-                Color::Yellow,
-            ),
+            palette,
+            accent: palette.heading(),
+            muted: palette.quiet(),
+            warning: palette.alert(),
             width: ui.reading_width.unwrap_or(96),
-            compact: ui.layout == "compact",
+            compact: matches!(ui.layout.as_str(), "compact" | "transcript")
+                || ui.presentation.density == alsvith_local::config::presentation::Density::Compact,
             split: ui.layout == "split",
         }
     }
@@ -133,17 +120,23 @@ impl Appearance {
             let choice = picker.choice(index).expect("visible choice");
             let active = index == picker.selected;
             let (marker, style) = if active {
-                ("› ", BOLD)
+                ("> ", self.palette.selection())
             } else {
                 ("  ", Style::new())
             };
             let marker = if area.width > 2 { marker } else { "" };
             let label = crate::safe_text(&choice.label).replace(['\n', '\t'], " ");
             let width = usize::from(area.width) - marker.width();
-            let line = Line::from(vec![
-                Span::styled(marker, self.accent.patch(BOLD)),
+            let mut line = Line::from(vec![
+                Span::styled(marker, self.accent),
                 Span::styled(clip(&label, width), style),
             ]);
+            if active {
+                line.spans.push(Span::raw(
+                    " ".repeat(usize::from(area.width).saturating_sub(line.width())),
+                ));
+                line.style = style;
+            }
             frame.render_widget(line, Rect::new(area.x, area.y + y as u16, area.width, 1));
         }
     }
@@ -165,10 +158,10 @@ impl Appearance {
         let field = if body.width >= 8 && body.height >= 3 && !self.compact {
             let area = take_rows(&mut body, 3);
             let block = Block::new()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
+                .borders(Borders::LEFT)
                 .border_style(self.accent)
-                .padding(Padding::horizontal(1));
+                .style(self.palette.composer())
+                .padding(Padding::uniform(1));
             let inner = block.inner(area);
             frame.render_widget(block, area);
             inner
@@ -314,14 +307,12 @@ impl Appearance {
         if area.height >= 10 {
             let header = take_rows(&mut area, 1);
             frame.render_widget(
-                Line::from(vec![
-                    Span::styled("◇  ", self.accent),
-                    Span::styled(crate::safe_text(self.settings.prompt(SetupBrand)), BOLD),
-                ]),
+                Line::styled(
+                    crate::safe_text(self.settings.prompt(SetupBrand)),
+                    self.accent,
+                ),
                 header,
             );
-            let rule = take_rows(&mut area, 1);
-            frame.render_widget(Line::styled("─".repeat(width.into()), self.muted), rule);
             if !self.compact {
                 take_rows(&mut area, 1);
             }
@@ -353,42 +344,13 @@ fn take_rows(area: &mut Rect, height: u16) -> Rect {
     result
 }
 
-fn clip(text: &str, width: usize) -> String {
-    if text.width() <= width {
-        return text.to_owned();
-    }
-    let marker = if width >= 4 { "…" } else { "" };
-    let mut remaining = width - marker.width();
-    let mut result = String::new();
-    for piece in text.graphemes(true) {
-        let Some(room) = remaining.checked_sub(piece.width()) else {
-            break;
-        };
-        result.push_str(piece);
-        remaining = room;
-    }
-    result.push_str(marker);
-    result
-}
-
 fn wrap(text: &str, width: u16) -> Vec<Line<'static>> {
     let width = usize::from(width);
     let options = textwrap::Options::new(width).break_words(false);
     let mut rows = Vec::new();
     for line in text.split('\n') {
         for part in textwrap::wrap(line, &options) {
-            let mut row = String::new();
-            let mut cells = 0;
-            for piece in part.graphemes(true) {
-                let span = piece.width();
-                if cells + span > width && !row.is_empty() {
-                    rows.push(Line::raw(std::mem::take(&mut row)));
-                    cells = 0;
-                }
-                row.push_str(piece);
-                cells += span;
-            }
-            rows.push(Line::raw(row));
+            rows.extend(literal_rows(&part, width).into_iter().map(Line::raw));
         }
     }
     rows

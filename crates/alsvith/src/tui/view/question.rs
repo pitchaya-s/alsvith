@@ -27,10 +27,29 @@ pub(in crate::tui) struct QuestionView<'a> {
     pub sending: bool,
 }
 
+impl QuestionView<'_> {
+    pub(super) fn preferred_height(&self) -> u16 {
+        let Some(form) = self.form else { return 9 };
+        let (question, draft) = form.current();
+        let rows = if draft.text_mode {
+            1 + draft.editor.text().lines().take(8).count().max(1)
+        } else {
+            question
+                .choices
+                .iter()
+                .map(|choice| 1 + usize::from(!choice.detail.is_empty()))
+                .sum()
+        };
+        // Heading, destination, gap, status and controls plus the prompt.
+        (5 + question.prompt.lines().take(8).count() + rows).clamp(9, 20) as u16
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::tui) struct QuestionViewport {
     pub index: usize,
     pub top: usize,
+    pub limit: usize,
     pub width: usize,
     pub ready: bool,
 }
@@ -116,9 +135,14 @@ pub(super) fn render(
         .into_iter()
         .map(Line::raw)
         .collect::<Vec<_>>();
-    lines.push(Line::default());
+    // On short terminals keep the question and the first editable row together.
+    if body.height >= 4 {
+        lines.push(Line::default());
+    }
     let (focus, cursor) = if draft.text_mode {
-        lines.push(Line::styled("Your answer", palette.heading()));
+        if body.height >= 3 {
+            lines.push(Line::styled("Your answer", palette.heading()));
+        }
         let draft = draft.editor.composition(width, MAX_ANSWER_BYTES + 1);
         let caret = lines.len() + draft.cursor.0;
         lines.extend(draft.rows.into_iter().map(Line::raw));
@@ -138,7 +162,7 @@ pub(super) fn render(
             };
             let style = if draft.cursor == index {
                 focus = lines.len();
-                palette.heading()
+                palette.selection()
             } else {
                 ratatui::style::Style::default()
             };
@@ -164,6 +188,27 @@ pub(super) fn render(
         .unwrap_or_else(|| focus.saturating_sub(height.saturating_sub(1)))
         .min(limit);
     let ready = (top..top + height).contains(&focus) && !view.sending;
+    if notice.is_none() {
+        let mut hints = Vec::new();
+        if limit > 0 {
+            let range = format!("{}-{}/{}", top + 1, top + height, lines.len());
+            hints.push(match scroll_hint(bindings) {
+                Some(keys) => format!("{keys} {range}"),
+                None => range,
+            });
+        }
+        if !draft.text_mode
+            && let Some(keys) = super::inspection::direction_hint(bindings, "question.move", "move")
+        {
+            hints.push(keys);
+        }
+        let hint = hints.join(" · ");
+        draw_lines(
+            frame,
+            status,
+            vec![Line::styled(clipped(&hint, width), palette.quiet())],
+        );
+    }
     if let Some(column) = cursor.filter(|_| ready) {
         frame.set_cursor_position((body.x + column as u16, body.y + (focus - top) as u16));
     }
@@ -197,7 +242,6 @@ pub(super) fn render(
     .into_iter()
     .flatten()
     .filter_map(|(action, label)| hint(bindings, action, label))
-    .chain((limit > 0).then(|| scroll_hint(bindings)).flatten())
     .collect::<Vec<_>>()
     .join(" | ");
     draw_lines(
@@ -208,6 +252,7 @@ pub(super) fn render(
     Some(QuestionViewport {
         index: form.index,
         top,
+        limit,
         width,
         ready,
     })

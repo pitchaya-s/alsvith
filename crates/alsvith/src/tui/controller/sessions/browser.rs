@@ -35,7 +35,7 @@ impl Controller {
                 return;
             }
         };
-        let defaults = &settings.ui.picker;
+        let defaults = &self.session().ui.picker;
         let mut picker = Picker::new(
             Kind::Sessions { scope },
             args.sort_by.unwrap_or(defaults.sort_by),

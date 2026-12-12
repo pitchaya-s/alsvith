@@ -25,7 +25,7 @@ impl Controller {
             return false;
         };
         if binding.action() == "view.dismiss" {
-            self.dismiss_modal();
+            self.defer_question();
             return true;
         }
         let Some(Modal::Question(page)) = &mut self.modal else {
@@ -45,8 +45,10 @@ impl Controller {
         match binding.action() {
             "question.move" => form.move_selection(delta, viewport.map_or(80, |view| view.width)),
             "view.scroll" | "question.scroll" => {
-                let top = viewport.map_or(0, |view| view.top);
-                form.scroll = Some(form.scroll.unwrap_or(top).saturating_add_signed(delta));
+                if let Some(view) = viewport {
+                    let top = form.scroll.unwrap_or(view.top).min(view.limit);
+                    form.scroll = Some(top.saturating_add_signed(delta).min(view.limit));
+                }
             }
             "question.previous" => form.previous(),
             "question.toggle" => form.toggle_choice(),

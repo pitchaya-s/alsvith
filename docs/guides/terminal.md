@@ -6,6 +6,18 @@ Type `@` and part of a file name to list matching workspace files. Tab or Enter 
 
 In a new session, the start screen groups the composer with the active workspace, model, and approval policy. Click `/sessions` to resume a conversation, `/workspace` to select a folder, `/profile` to apply a preset, or `/tools`, `/tasks`, `/skills`, and `/mcps` to inspect what the session can use. You can also type any of those commands. Once the first turn starts, the conversation uses the full terminal width with the composer at the bottom. [Start screen settings](../configuration/presentation.md#start-screen)
 
+## Choose a display
+
+Open `/display`, type part of a name and press Enter. Esc leaves the current display in place. The three shipped presets serve different kinds of work.
+
+| Command | Use it for |
+| --- | --- |
+| `/display workbench` | Monitor active work and the last request beside the transcript. On wide screens, open a picker in that space and use F3 to move between it and your draft. |
+| `/display reading` | Read longer replies in a centered column. Hides reasoning summaries and idle shortcuts. |
+| `/display trace` | Inspect numbered code, reasoning summaries, tool previews and the latest request's token, cost and timing information. |
+
+Choose **From configuration** to return to your [saved display preferences](../configuration/terminal.md#display-presets). Switches keep your draft and conversation.
+
 ## Find your way around
 
 | Control | Behavior with the shipped bindings |
@@ -19,6 +31,8 @@ In a new session, the start screen groups the composer with the active workspace
 | Right-click | Copy a message's source text or a link's URL |
 | Ctrl+C | Interrupt the active turn or restore |
 | Esc | Close a picker or back out of a preview |
+
+Page Up and the mouse wheel can scroll through an answer while it streams. The hints show your position among loaded entries and the shortcut for following new output. Ctrl+Space focuses the transcript when there is no completion to accept. Use Up and Down to select an entry, Enter to toggle tool output or a reasoning summary, and Esc to return to the composer. Press Ctrl+End to follow the latest output.
 
 Press Ctrl+F or run `/find` and type words from a message. The list shows your messages and the model's answers that contain each word, newest first. A word matches the start of a longer word, so `road` finds `roadmap`. Choose one to show the transcript up to it, step to the messages around it with Up and Down, and press Ctrl+End to return to the latest output. Set `ui.find.limit` and `ui.find.newest_first` to change the list. [Find options](../configuration/terminal.md#terminal-options)
 
@@ -36,7 +50,13 @@ Open `/diff` to read the workspace's uncommitted changes, including files Git do
 
 Use `/code-review` for a read-only model review of staged, unstaged, and untracked files. Use `/code-review base main` to compare committed branch changes or `/code-review commit HEAD` to review one commit. Add a focus after the selector and revision, or enter `/code-review working FOCUS` for working changes. [Code review options](../commands/conversations.md#alsvth-code-review)
 
-Open `/tasks` for running tasks and `/queue` for saved requests. Open `/processes` for the commands the model left running in the background, with their latest output, and stop one with `/stop-process NUMBER`. [Keep a command running](../configuration/execution.md#keep-a-command-running) Open `/review` or press F2 for pending approvals. Read the proposed effect and destination before deciding. Ctrl+Y approves a review and Ctrl+N declines. Open `/questions` to answer a question from a running turn.
+Open `/tasks` for running tasks and `/queue` for saved requests. Open `/processes` for the commands the model left running in the background, with their latest output, and stop one with `/stop-process NUMBER`. [Keep a command running](../configuration/execution.md#keep-a-command-running)
+
+Approvals and questions appear below the live transcript, in place of the composer. Scroll over the transcript to read earlier messages or over the prompt to inspect a long diff or question. On very short screens the prompt uses the available space. [Prompt settings](../configuration/terminal.md#terminal-options)
+
+- **F2** or `/review` opens pending approvals. Check the target and effect. Ctrl+Y approves once and Ctrl+N declines.
+- **F4** or `/questions` opens pending questions. Use Up and Down to move, Space to select multiple answers, Enter to advance or submit, and Shift+Tab to go back. Tab switches between choices and text when available.
+- **Esc** returns to your draft without deciding. Alsvith keeps unfinished answers in memory for that pending question. Reopen it with F4 to continue. Closing Alsvith discards unfinished answers.
 
 Use `/pause` to hold a turn at its next safe boundary and `/continue` to resume it. Use `/plan MESSAGE` to draft a plan and `/plans` to inspect the saved plan or approve execution. [Plans and background work](automation.md)
 
