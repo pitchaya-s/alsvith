@@ -354,6 +354,19 @@ impl Settings {
                     "unsupported theme color {color:?}"
                 );
             }
+            for (field, color) in [
+                ("panel_background", &theme.panel_background),
+                ("panel_foreground", &theme.panel_foreground),
+                ("diff_added_background", &theme.diff_added_background),
+                ("diff_removed_background", &theme.diff_removed_background),
+            ] {
+                ensure!(
+                    color
+                        .as_deref()
+                        .is_none_or(super::presentation::valid_literal_color),
+                    "themes.{name}.{field} has invalid color {color:?}"
+                );
+            }
         }
         self.ui.keys.validate(&command_names)
     }

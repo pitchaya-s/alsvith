@@ -8,6 +8,7 @@ import pexpect
 
 from .fixture import Fixture, tool_call, turn, wait_for
 from .recovery import Journey, provider
+from .themes import wait_for_background, wait_for_color
 from .workspace_paths import file_group, receipts
 
 
@@ -151,12 +152,19 @@ def write_diff_journey(root):
 
     with provider(WriteProvider) as server:
         journey = Journey(root, "write-diff", server.server_port)
+        journey.env["COLORTERM"] = "truecolor"
+        journey.env.pop("NO_COLOR", None)
         target = journey.workspace / "test.txt"
         with journey.attended("Ask a question", size=(90, 27)) as terminal:
             turn(terminal, "Write a greeting.")
             wait_for(terminal, "Review edit | test.txt")
             wait_for(terminal, "Create  +1  Mode 0600")
             wait_for(terminal, "+ Hello!")
+            wait_for_background(terminal, "Review edit", "20242c")
+            wait_for_background(terminal, "+ Hello!", "23352d")
+            display = terminal.logfile_read
+            added_row = next(row for row, line in enumerate(display.text().splitlines()) if "+ Hello!" in line)
+            assert display.screen.buffer[added_row][display.screen.columns - 8].bg == "23352d"
             wait_for(terminal, "No newline at end of file")
             assert "--- /dev/null" not in terminal.logfile_read.text()
             assert not target.exists()
@@ -165,10 +173,13 @@ def write_diff_journey(root):
             wait_for(terminal, "Ready")
             wait_for(terminal, "Edit test.txt | applied")
             wait_for(terminal, "+ Hello!")
+            wait_for_background(terminal, "+ Hello!", "23352d")
+            wait_for_color(terminal, "Hello!", "e7edf5", "fg")
             assert target.read_text() == "Hello!"
 
             turn(terminal, "Replace the greeting.")
             wait_for(terminal, "+ Goodbye!")
+            wait_for_background(terminal, "- Hello!", "38272f")
             terminal.sendcontrol("n")
             wait_for(terminal, "Second write settled.")
             wait_for(terminal, "+ Goodbye!", present=False)

@@ -22,6 +22,7 @@ struct FileDiff<'a> {
     new_mode: Option<&'a str>,
     added: usize,
     removed: usize,
+    last_line: usize,
     lines: Vec<Change<'a>>,
 }
 
@@ -61,6 +62,7 @@ impl<'a> EditDiff<'a> {
                 new_mode: None,
                 added: 0,
                 removed: 0,
+                last_line: 0,
                 lines: Vec::new(),
             };
             while source.peek().is_some_and(|line| line.starts_with("@@ ")) {
@@ -113,6 +115,9 @@ impl<'a> EditDiff<'a> {
                 rows.push(heading);
             }
             let mut remaining = cap - rows.len();
+            let digits = file.last_line.checked_ilog10().unwrap_or(0) as usize + 1;
+            let gutter = if width >= digits + 9 { digits + 2 } else { 0 };
+            let indentation = " ".repeat(gutter + 2);
             for line in &file.lines {
                 if remaining == 0 {
                     break 'files;
@@ -133,13 +138,11 @@ impl<'a> EditDiff<'a> {
                             '-' => Style::new().fg(palette.danger),
                             _ => palette.quiet(),
                         };
-                        let number = format!("{number:>4}");
-                        let gutter = if width >= number.len() + 8 {
-                            number.len() + 1
+                        let text_style = if palette.change_background(*sign).is_some() {
+                            Style::new().fg(palette.panel_foreground)
                         } else {
-                            0
+                            sign_style
                         };
-                        let indentation = " ".repeat(gutter + 2);
                         let text = self.visible(text);
                         for (i, part) in
                             literal_slices(&text, width.saturating_sub(gutter + 2).max(1))
@@ -149,14 +152,17 @@ impl<'a> EditDiff<'a> {
                             let mut spans = Vec::with_capacity(3);
                             if i == 0 {
                                 if gutter != 0 {
-                                    spans.push(Span::styled(format!("{number} "), palette.quiet()));
+                                    spans.push(Span::styled(
+                                        format!(" {number:>digits$} "),
+                                        palette.quiet(),
+                                    ));
                                 }
                                 spans.push(Span::styled(format!("{sign} "), sign_style));
                             } else {
                                 spans.push(Span::raw(indentation.clone()));
                             }
-                            spans.push(Span::styled(part.to_owned(), sign_style));
-                            rows.push(Line::from(spans));
+                            spans.push(Span::styled(part.to_owned(), text_style));
+                            rows.push(palette.paint_change(Line::from(spans), width, *sign));
                         }
                     }
                 }
@@ -217,6 +223,7 @@ impl<'a> FileDiff<'a> {
                 }
                 _ => return None,
             };
+            self.last_line = self.last_line.max(number);
             self.lines.push(Change::Text {
                 number,
                 sign,
@@ -304,7 +311,7 @@ mod tests {
             .collect();
         assert_eq!(
             rows,
-            ["Edit  +1  -1", "   1 - -- previous", "   1 + ++ current"]
+            ["Edit  +1  -1", " 1 - -- previous", " 1 + ++ current"]
         );
     }
 

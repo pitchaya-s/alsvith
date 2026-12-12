@@ -27,20 +27,37 @@ pub(super) struct Detail<'a> {
 }
 
 /// The color of one line of a unified diff.
-pub(super) fn diff_style(line: &str, palette: Palette) -> Style {
+fn diff_style(line: &str, palette: Palette) -> (Style, char) {
     if line.starts_with("diff ")
         || line.starts_with("--- ")
         || line.starts_with("+++ ")
         || line.starts_with("@@")
     {
-        Style::new().fg(palette.accent)
+        (Style::new().fg(palette.accent), ' ')
     } else if line.starts_with('+') {
-        Style::new().fg(palette.success)
+        (Style::new().fg(palette.success), '+')
     } else if line.starts_with('-') {
-        Style::new().fg(palette.danger)
+        (Style::new().fg(palette.danger), '-')
     } else {
-        Style::default()
+        (Style::default(), ' ')
     }
+}
+
+pub(super) fn preview_rows(
+    line: &str,
+    width: usize,
+    diff_palette: Option<Palette>,
+) -> impl Iterator<Item = Line<'static>> {
+    let (style, sign) =
+        diff_palette.map_or((Style::default(), ' '), |palette| diff_style(line, palette));
+    literal_slices(line, width).map(move |part| {
+        let row = Line::styled(part.to_owned(), style);
+        if let Some(palette) = diff_palette {
+            palette.paint_change(row, width, sign)
+        } else {
+            row
+        }
+    })
 }
 
 pub(super) fn render(
@@ -110,12 +127,7 @@ fn detail_page(
     let mut scroll = 0;
     for source in detail.body.split('\n') {
         let line = safe_text(source).replace('\t', "    ");
-        let style = if detail.diff {
-            diff_style(&line, palette)
-        } else {
-            Style::default()
-        };
-        for text in literal_slices(&line, width) {
+        for row in preview_rows(&line, width, detail.diff.then_some(palette)) {
             if rows.len() == height {
                 if scroll == detail.scroll {
                     return (rows.into(), scroll, true);
@@ -123,7 +135,7 @@ fn detail_page(
                 rows.pop_front();
                 scroll += 1;
             }
-            rows.push_back(Line::styled(text.to_owned(), style));
+            rows.push_back(row);
         }
     }
     (rows.into(), scroll, false)

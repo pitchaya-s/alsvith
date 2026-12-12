@@ -59,6 +59,8 @@ def theme_picker(root, port):
     with terminal:
         wait_for(terminal, "Ask a question")
         terminal.sendcontrol("p")
+        wait_for_background(terminal, "Commands", "20242c")
+        wait_for_background(terminal, "Search:", "202b38")
         wait_for_background(terminal, "> /sessions", "29443f")
         wait_for_color(terminal, "Search or resume sessions", "eaf8f3", "fg")
         terminal.send("\x1b")
@@ -66,7 +68,7 @@ def theme_picker(root, port):
         turn(terminal, "Hello themes.")
         wait_for(terminal, "Fixture response.")
         message = "▎  Hello themes."
-        wait_for_background(terminal, message, "202b38")
+        wait_for_background(terminal, message, "20242c")
 
         turn(terminal, "/theme")
         wait_for(terminal, "Color themes")
@@ -80,10 +82,10 @@ def theme_picker(root, port):
         wait_for_background(terminal, "Deeper colors for a light terminal", "d6ebe7")
         terminal.send("\x1b")
         wait_for(terminal, "Color themes", present=False)
-        wait_for_background(terminal, message, "202b38")
+        wait_for_background(terminal, message, "20242c")
 
         turn(terminal, "/theme contrast")
-        wait_for_background(terminal, message, "000000")
+        wait_for_background(terminal, message, "282828")
         terminal.sendcontrol("p")
         wait_for_background(terminal, "> /sessions", "00ffff")
         wait_for_color(terminal, "Search or resume sessions", "000000", "fg")
@@ -106,7 +108,7 @@ def theme_picker(root, port):
         wait_for(terminal, "Use terminal from Lua")
         terminal.send("\r")
         wait_for(terminal, "Color themes", present=False)
-        wait_for_background(terminal, message, "202b38")
+        wait_for_background(terminal, message, "20242c")
         terminal.sendcontrol("c")
 
 
@@ -118,6 +120,7 @@ def theme_settings_are_checked(root, port):
     settings["themes"] = {"paper": {
         "label": "A theme of my own", "composer_background": "#FFF8E7",
         "danger": "#A32237", "success": "#1D7A3A",
+        "diff_added_background": "#D8EFDC", "diff_removed_background": "#F6E3E7",
     }}
     terminal, config = spawn(root / "theme_settings", settings)
     with terminal:
@@ -132,6 +135,8 @@ def theme_settings_are_checked(root, port):
         turn(terminal, "/diff")
         wait_for_color(terminal, "-Paper before", "a32237", "fg")
         wait_for_color(terminal, "+Paper after", "1d7a3a", "fg")
+        wait_for_background(terminal, "-Paper before", "f6e3e7")
+        wait_for_background(terminal, "+Paper after", "d8efdc")
         terminal.send("\x1b")
         wait_for(terminal, "-Paper before", present=False)
         turn(terminal, "/theme")
@@ -142,6 +147,7 @@ def theme_settings_are_checked(root, port):
     for themes, reason in [
         ({"paper": {}, "mono": {"accent": "cyan"}}, 'theme "mono" is built in'),
         ({"paper": {"label": "x" * 81}}, "themes.paper.label needs 1 to 80 characters"),
+        ({"paper": {"diff_added_background": "#345"}}, "themes.paper.diff_added_background has invalid color"),
     ]:
         settings["themes"] = themes
         write_config(config, settings)

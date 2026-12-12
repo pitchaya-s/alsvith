@@ -184,7 +184,7 @@ fn declared_settings(source: &str) -> Ui {
 }
 
 #[test]
-fn welcome_centers_the_draft_and_chrome_then_gives_way_to_full_width_chat() {
+fn welcome_centers_the_draft_and_chrome_then_gives_way_to_wide_chat() {
     fn viewports(view: &View<'_>, height: u16) -> Viewports {
         let mut terminal = Terminal::new(TestBackend::new(132, height)).unwrap();
         let mut displayed = Viewports::default();
@@ -223,7 +223,7 @@ fn welcome_centers_the_draft_and_chrome_then_gives_way_to_full_width_chat() {
     fixture.settings.presentation.welcome.enabled = false;
     let anchored = viewports(&fixture.view(), 24).composer.unwrap();
     assert!(editor.y < anchored.y);
-    assert_eq!(anchored.width, 132);
+    assert_eq!((anchored.x, anchored.width), (2, 128));
     assert_eq!(compact.composer, viewports(&fixture.view(), 12).composer);
 
     fixture.settings.presentation.welcome.enabled = true;
@@ -242,6 +242,10 @@ fn welcome_centers_the_draft_and_chrome_then_gives_way_to_full_width_chat() {
 
     fixture.settings.reading_width = Some(70);
     assert_eq!(viewports(&fixture.view(), 24).composer.unwrap().width, 72);
+    fixture.settings.reading_width = None;
+    fixture.settings.presentation.edge_padding = 0;
+    let full = viewports(&fixture.view(), 24).composer.unwrap();
+    assert_eq!((full.x, full.width), (0, 132));
 }
 
 #[test]

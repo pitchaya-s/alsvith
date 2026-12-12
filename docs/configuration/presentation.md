@@ -92,7 +92,7 @@ return {
 
 ## Shared style and size fields
 
-A `style` table can set `foreground` and `background` colors and Boolean `bold`, `italic`, `underline`, `dim`, `strikethrough`, and `reverse` modifiers. Set a modifier to `false` to clear an inherited value. Colors accept standard terminal color names, `#RRGGBB`, `"default"`, and the theme colors `"accent"`, `"muted"`, `"warning"`, `"success"`, `"danger"`, `"surface"`, `"surface_text"`, `"selection"`, and `"selection_text"`.
+A `style` table can set `foreground` and `background` colors and Boolean `bold`, `italic`, `underline`, `dim`, `strikethrough`, and `reverse` modifiers. Set a modifier to `false` to clear an inherited value. Colors accept standard terminal color names, `#RRGGBB`, `"default"`, and the theme colors `"accent"`, `"muted"`, `"warning"`, `"success"`, `"danger"`, `"surface"`, `"surface_text"`, `"panel"`, `"panel_text"`, `"selection"`, and `"selection_text"`.
 
 | Key under `size` | Meaning |
 | --- | --- |
@@ -110,22 +110,22 @@ A new conversation in the conversation or split layout has a centered heading, c
 | Key under `ui.presentation.welcome` | Value and effect |
 | --- | --- |
 | `enabled` | Boolean, `true` by default. Set `false` to use the conversation layout from the first prompt. |
-| `width` | Maximum width of the start screen content, 32–240 columns. Default 82. |
+| `width` | Maximum width of the start screen content, 32–240 columns. Default 76. |
 | `inspector` | Up to eight component names for the side panel in `split`. Use `alsvith.array({})` to hide the resting panel. Active tasks follow the components when space permits. |
-| `header` | Components to show in the header slot. Defaults to `welcome_title` and `metadata`. |
-| `commands` | Up to eight slash command names or aliases, without the leading `/`, in display order. By default, show sessions, workspace, profile, tools, tasks, skills, MCP and display. Available shortcuts wrap within the hints slot. Use `alsvith.array({})` to clear the list. |
+| `header` | Components to show in the header slot. Defaults to `welcome_title` and `metadata` for workspace access. |
+| `commands` | Up to eight slash command names or aliases, without the leading `/`, in display order. Defaults to sessions, workspace, tasks, and display. Available shortcuts wrap within the hints slot. Use `alsvith.array({})` to clear the list. |
 | `descriptions` | Short captions keyed by command name. If all captions fit and the screen has at least 22 rows, shortcuts appear in two columns. An empty caption or compact density selects the short list. |
 | `command_style` | Style for the shortcuts. The shipped style uses bold accent text. |
 
 Click a shortcut with mouse input enabled, or type its slash command. The shortcuts respect your enabled commands and keep each action's configured arguments. A command that takes an argument opens in the composer when the draft is empty. While slash suggestions are open, the hints show how to navigate them.
 
-After the first turn starts, the conversation fills the terminal and the composer moves below the transcript. Set `ui.reading_width` to limit that width. [Terminal options](terminal.md#terminal-options)
+After the first turn starts, the conversation expands and the composer moves below the transcript. `ui.presentation.edge_padding` sets the margin on each side in the built-in layouts, from 0 to 8 columns with a default of 2. The margin shrinks on narrow terminals. Set `ui.reading_width` for a narrower column. [Terminal options](terminal.md#terminal-options)
 
 ## Composer
 
 | Key under `ui.presentation.composer` | Value and effect |
 | --- | --- |
-| `focus_rail` | Boolean, `true` by default. Style the left edge of the composer while it has focus. |
+| `focus_rail` | Boolean, `false` by default. Set to `true` to style the left edge of the composer while it has focus. |
 | `rail_style` | Style table for the focused edge. The shipped style uses the accent color as the background and the composer surface color for the prompt glyph. |
 
 Use `themes.NAME.composer_background` and `composer_foreground` for the editor surface and `labels.composer_placeholder` for the empty prompt.

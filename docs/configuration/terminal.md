@@ -129,7 +129,7 @@ The default `adaptive` layout shows the start screen, then adds a live inspector
 
 ### Place pickers
 
-`popup` opens a focused picker over the conversation. Under 52 columns or 16 rows it becomes fullscreen, keeping the query and selection. Set `popup_width` from 44 to 144 columns and `popup_height` from 10 to 36 rows. The default limits are 88 columns and 18 rows, including the border. `inspector` docks a picker where the layout has room. `fullscreen` gives the full screen to the picker.
+`popup` opens a focused picker over the conversation. Under 52 columns or 16 rows it becomes fullscreen, keeping the query and selection. Set `popup_width` from 44 to 144 columns and `popup_height` from 10 to 36 rows. The default limits are 88 columns and 18 rows, including padding or a border. `inspector` docks a picker where the layout has room. `fullscreen` gives the full screen to the picker.
 
 `args.placement` takes precedence over `ui.picker.placements.NAME`, followed by `ui.picker.placement` as resolved by the current display preset. The command palette ships as a popup and the task list uses the inspector. Pickers opened to complete a range in the draft use fullscreen. Picker names match `ui.keys.pickers`. For example, this keeps the palette fullscreen and opens the session browser in a popup.
 
@@ -243,7 +243,14 @@ Status modules show `archive` and `imported` flags, `workspace`, the workspace's
 
 For the latest model request, `tokens` shows input and output counts, `cost` the estimated USD charge when pricing is available, and `latency` elapsed milliseconds. **Reserved** distinguishes token reservations from provider counts. The existing `usage` combines accumulated output and the latest estimated charge. Add `queue` for pending requests or `display` for the active preset.
 
-Set `themes.NAME.label` to describe the theme in `/theme`, in up to 80 characters. Set `accent` for highlights, `muted` for secondary text, `warning` for warnings, `danger` for tool errors and diff deletions, and `success` for successful states and diff additions. The palette accepts terminal color names and RGB hex. Set `composer_background` and `composer_foreground` for the input and user-message surface. Set `selection_background` and `selection_foreground` for highlighted choices in pickers, suggestions, and questions. Omitted selection colors use the corresponding composer color. When there is no background color, the selection uses reverse video.
+Set `themes.NAME.label` to describe the theme in `/theme`, in up to 80 characters. Set `accent` for highlights, `muted` for secondary text, `warning` for warnings, `danger` for tool errors and diff deletions, and `success` for successful states and diff additions. The palette accepts terminal color names and RGB hex.
+
+- `composer_background` and `composer_foreground` style the input surface.
+- `panel_background` and `panel_foreground` style approval cards, popup pickers, and user messages. Omitted panel colors inherit the corresponding composer colors. Set `panel_background = "default"` for a terminal-background panel with a border around popups.
+- `selection_background` and `selection_foreground` style highlighted choices. Omitted selection colors use the corresponding composer colors. If the selection has no background color, it uses reverse video.
+- `diff_added_background` and `diff_removed_background` shade changed rows in reviews, tool output, and `/diff`. Omit these fields in a custom theme or set them to `"default"` to use foreground colors and `+`/`-` signs. The shipped `contrast` theme uses this treatment.
+
+RGB fills are approximated on 256-color terminals. RGB panel and diff fills fall back to the terminal background on 16-color terminals. `NO_COLOR` and `mono` use text, borders, and reverse video for emphasis.
 
 ### Grid options
 

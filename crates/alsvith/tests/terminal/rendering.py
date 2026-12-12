@@ -129,7 +129,7 @@ def configurable_markup(root, port):
         assert cell_at("Primary heading").bold
         assert cell_at("Bold text").bold
         assert "▎  Show Markdown styling." in display.text()
-        assert cell_at("▎  Show Markdown styling.").bg == "202b38"
+        assert cell_at("▎  Show Markdown styling.").bg == "20242c"
 
         settings["ui"] = {"presentation": {
             "markdown": {

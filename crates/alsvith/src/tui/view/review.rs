@@ -9,7 +9,7 @@ use alsvith_protocol::{Effect, ProposedReview, RememberApproval};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
-    style::Style,
+    style::Modifier,
     text::{Line, Span},
     widgets::Clear,
 };
@@ -21,7 +21,7 @@ use super::{
     Palette, draw_lines,
     edit_diff::EditDiff,
     format::{clipped, literal_rows, wrapped},
-    inspection::{action_hint, diff_style, scroll_hint, scroll_lines},
+    inspection::{action_hint, preview_rows, scroll_hint, scroll_lines},
     key_legend,
 };
 
@@ -191,6 +191,15 @@ pub(super) fn render(
         );
         return None;
     }
+    let card = area;
+    let horizontal = u16::from(palette.has_panel_surface() && area.width >= MIN_WIDTH + 4) * 2;
+    let vertical = u16::from(palette.has_panel_surface() && (edit.is_some() || area.height >= 16));
+    let area = Rect::new(
+        area.x + horizontal,
+        area.y + vertical,
+        area.width - 2 * horizontal,
+        area.height - 2 * vertical,
+    );
     let width = usize::from(area.width);
 
     let (scope, consequence) = match effect {
@@ -321,16 +330,7 @@ pub(super) fn render(
             preview
         };
         for line in preview.split_terminator('\n') {
-            let style = if diff {
-                diff_style(line, palette)
-            } else {
-                Style::default()
-            };
-            lines.extend(
-                literal_rows(line, width)
-                    .into_iter()
-                    .map(|row| Line::styled(row, style)),
-            );
+            lines.extend(preview_rows(line, width, diff.then_some(palette)));
         }
         if escaped_preview {
             lines.push(Line::default());
@@ -390,12 +390,21 @@ pub(super) fn render(
             decisions[1],
             decisions[2],
         ]);
+        let decision_legend = |labels: &str| {
+            let mut line = key_legend(labels, width, approve.is_some(), palette);
+            if approve.is_some()
+                && let Some(key) = line.spans.first_mut()
+            {
+                key.style = key.style.add_modifier(Modifier::REVERSED);
+            }
+            line
+        };
         match remember_hint {
             Some(hint) if all.len() > width => vec![
                 key_legend(&hint, width, false, palette),
-                key_legend(&join(&decisions), width, true, palette),
+                decision_legend(&join(&decisions)),
             ],
-            _ => vec![key_legend(&all, width, true, palette)],
+            _ => vec![decision_legend(&all)],
         }
     };
     let gap = u16::from(area.height >= 14 || edit.is_some());
@@ -419,6 +428,13 @@ pub(super) fn render(
         },
     ])
     .areas(area);
+    frame.buffer_mut().set_style(
+        Rect {
+            height: actions.bottom().saturating_sub(card.y) + vertical,
+            ..card
+        },
+        palette.panel(),
+    );
     let height = usize::from(preview.height);
     let scroll = scroll.min(lines.len().saturating_sub(height));
     if lines.len() > height {

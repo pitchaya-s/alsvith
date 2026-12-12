@@ -39,16 +39,24 @@ impl StyleSpec {
 fn valid_color(color: &str) -> bool {
     matches!(
         color,
-        "default"
-            | "accent"
+        "accent"
             | "muted"
             | "warning"
             | "success"
             | "danger"
             | "surface"
             | "surface_text"
+            | "panel"
+            | "panel_text"
             | "selection"
             | "selection_text"
+    ) || valid_literal_color(color)
+}
+
+pub(in crate::config) fn valid_literal_color(color: &str) -> bool {
+    matches!(
+        color,
+        "default"
             | "black"
             | "red"
             | "green"

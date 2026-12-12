@@ -2,6 +2,7 @@ mod defaults;
 mod markdown;
 mod template;
 mod text;
+pub(super) use text::valid_literal_color;
 mod validation;
 
 #[cfg(test)]
@@ -20,6 +21,7 @@ pub use text::{BlockSize, Marker, Reasoning, StyleSpec, TodoRow, TodoRows, UserM
 #[serde(from = "Overrides")]
 pub struct Presentation {
     pub density: Density,
+    pub edge_padding: u16,
     pub tool_preview: u16,
     pub edit_preview: u16,
     pub collapsed_marker: String,
@@ -54,6 +56,7 @@ struct TodoOverrides {
 #[serde(deny_unknown_fields)]
 struct Overrides {
     density: Option<Density>,
+    edge_padding: Option<u16>,
     tool_preview: Option<u16>,
     edit_preview: Option<u16>,
     collapsed_marker: Option<String>,
@@ -227,6 +230,9 @@ impl From<Overrides> for Presentation {
         let mut result = Self::default();
         if let Some(value) = overrides.density {
             result.density = value;
+        }
+        if let Some(value) = overrides.edge_padding {
+            result.edge_padding = value;
         }
         if let Some(value) = overrides.tool_preview {
             result.tool_preview = value;

@@ -2,7 +2,7 @@ use alsvith_local::config::{PickerDefaults, PickerPlacement};
 use ratatui::{
     Frame,
     layout::Rect,
-    widgets::{Block, BorderType, Borders, Clear},
+    widgets::{Block, BorderType, Borders, Clear, Padding},
 };
 
 use super::{Overlay, Palette, RenderedFrame, View, inspection, picker, plan, question, review};
@@ -73,10 +73,17 @@ pub(super) fn popup(
     view: &View<'_>,
     palette: Palette,
 ) -> RenderedFrame {
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(palette.heading());
+    let block = if palette.has_panel_surface() {
+        Block::new()
+            .style(palette.panel())
+            .padding(Padding::uniform(1))
+    } else {
+        Block::new()
+            .style(palette.panel())
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(palette.quiet())
+    };
     let inner = block.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
@@ -97,7 +104,9 @@ pub(super) fn prompt(
     view: &View<'_>,
     palette: Palette,
 ) -> RenderedFrame {
-    use super::{composition::ChromeValues, draw_lines, inset, prose_area, transcript};
+    use super::{
+        composition::ChromeValues, draw_lines, inset, prose_area, transcript, with_edge_padding,
+    };
     use ratatui::text::Line;
 
     let (minimum, desired) = match &view.overlay {
@@ -126,7 +135,10 @@ pub(super) fn prompt(
         .settings
         .reading_width
         .or((layout == "focus").then_some(88));
-    let (mut chat, gutter) = prose_area(area, reading_width);
+    let (mut chat, gutter) = prose_area(
+        with_edge_padding(area, view.settings.presentation.edge_padding),
+        reading_width,
+    );
     chat.height -= height + 1;
     let values = ChromeValues::new(view, area.height);
     let column = inset(chat, gutter);
@@ -157,21 +169,22 @@ pub(super) fn prompt(
         height: 1,
         ..column
     };
-    draw_lines(
-        frame,
-        rule,
-        vec![Line::from(palette.rule(usize::from(rule.width)))],
-    );
     let mut prompt = Rect {
         y: rule.bottom(),
         height,
         ..area
     };
-    if matches!(view.overlay, Some(Overlay::Review { .. }))
-        && review::review_fits(column.width, height)
-    {
-        prompt.x = column.x;
-        prompt.width = column.width;
+    let review_card = matches!(view.overlay, Some(Overlay::Review { .. }))
+        && review::review_fits(chat.width, height);
+    if review_card {
+        prompt = super::centered(prompt, chat.width.min(104));
+    }
+    if !review_card || !palette.has_panel_surface() {
+        draw_lines(
+            frame,
+            rule,
+            vec![Line::from(palette.rule(usize::from(rule.width)))],
+        );
     }
     let mut rendered = RenderedFrame::default();
     rendered.viewports.transcript = transcript;

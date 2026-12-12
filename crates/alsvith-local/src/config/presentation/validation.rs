@@ -9,6 +9,10 @@ use super::{Presentation, Slot, template::Scope};
 impl Presentation {
     pub fn validate(&self) -> Result<()> {
         ensure!(
+            self.edge_padding <= 8,
+            "ui.presentation.edge_padding must be 0–8 columns"
+        );
+        ensure!(
             self.tool_preview <= 12,
             "ui.presentation.tool_preview must be 0–12 rows"
         );

@@ -1,9 +1,9 @@
+use alsvith_local::config::PickerPlacement;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::Clear,
 };
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -37,18 +37,10 @@ pub(super) fn render(
     else {
         return false;
     };
-    frame.render_widget(Clear, area);
-    let mut area = if placement == alsvith_local::config::PickerPlacement::Popup {
-        area
-    } else {
-        centered(area, 86)
-    };
+    let popup = placement == PickerPlacement::Popup && area != frame.area();
+    let mut area = if popup { area } else { centered(area, 86) };
     // Keep short menus and their controls together. Filtering never moves the search field.
-    if area.height >= 18
-        && area.width >= 64
-        && focus.shortcut.is_none()
-        && placement != alsvith_local::config::PickerPlacement::Popup
-    {
+    if area.height >= 18 && area.width >= 64 && focus.shortcut.is_none() && !popup {
         let margin = (area.height / 8).min(4);
         area.y += margin;
         area.height -= 2 * margin;
@@ -59,7 +51,8 @@ pub(super) fn render(
         }
     }
     let gutter = if area.width >= 16 { 2 } else { 0 };
-    let width = usize::from(area.width - gutter);
+    let right_padding = if popup { gutter } else { 0 };
+    let width = usize::from(area.width - gutter - right_padding);
     let [heading, filter, status, body, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(u16::from(area.height >= 2)),
@@ -70,7 +63,14 @@ pub(super) fn render(
         Constraint::Length(u16::from(area.height >= 4)),
     ])
     .areas(area);
-    let inset = |area: Rect| Rect::new(area.x + gutter, area.y, area.width - gutter, area.height);
+    let inset = |area: Rect| {
+        Rect::new(
+            area.x + gutter,
+            area.y,
+            area.width - gutter - right_padding,
+            area.height,
+        )
+    };
     let selected = (selected < rows.len() && !loading).then_some(selected);
     let title = inline(title);
     let position = selected.map_or_else(
@@ -114,6 +114,9 @@ pub(super) fn render(
     }
     let filter = inset(filter);
     if !filter.is_empty() {
+        if popup && palette.has_composer_surface() && palette.has_panel_surface() {
+            frame.buffer_mut().set_style(filter, palette.composer());
+        }
         let cursor = (label_width + before[start..].width()).min(width - 1) as u16;
         let displayed = literal_slices(&query[start..], width.saturating_sub(label_width))
             .next()
@@ -132,8 +135,9 @@ pub(super) fn render(
     }
 
     let height = usize::from(body.height);
+    let body = if popup { inset(body) } else { body };
     let row_width = usize::from(body.width);
-    let padding = " ".repeat(usize::from(gutter));
+    let padding = " ".repeat(if popup { 0 } else { usize::from(gutter) });
     let mut lines = Vec::new();
     if loading {
         lines.push(Line::styled(

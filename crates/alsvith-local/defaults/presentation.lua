@@ -2,6 +2,7 @@ return {
   ui = {
     presentation = {
       density = "standard",
+      edge_padding = 2,
       tool_preview = 0,
       edit_preview = 6,
       collapsed_marker = "[+]",
@@ -46,7 +47,7 @@ return {
         user = "",
         assistant = "",
         empty_transcript = "",
-        composer_placeholder = "Ask a question or give the assistant a task.",
+        composer_placeholder = "Ask a question or describe a change…",
         composer = "",
         composer_normal = "Normal mode",
         streaming = "",
@@ -54,9 +55,9 @@ return {
       },
       welcome = {
         enabled = true,
-        width = 82,
+        width = 76,
         header = { "welcome_title", "metadata" },
-        commands = { "sessions", "workspace", "profile", "tools", "tasks", "skills", "mcps", "display" },
+        commands = { "sessions", "workspace", "tasks", "display" },
         descriptions = {
           sessions = "Resume a conversation",
           workspace = "Choose a project",
@@ -70,11 +71,11 @@ return {
         command_style = { foreground = "accent", bold = true },
       },
       composer = {
-        focus_rail = true,
+        focus_rail = false,
         rail_style = { foreground = "surface", background = "accent" },
       },
       user_message = {
-        style = { foreground = "surface_text", background = "surface" },
+        style = { foreground = "panel_text", background = "panel" },
         rail = { text = "▎ ", style = { foreground = "accent" } },
         label_style = { foreground = "accent", bold = true },
         size = { indent = 1 },
@@ -174,7 +175,7 @@ return {
         timing = { text = "{latency}{?has_cost}   {cost}{/}", when = "has_request" },
         context = { text = "{context}", when = "has_context" },
         welcome_title = {
-          text = "Alsvith   /   {agent}{?has_display}   /   {display}{/}",
+          text = "Alsvith",
           style = "heading",
         },
         title = {

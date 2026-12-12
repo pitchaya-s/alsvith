@@ -12,9 +12,8 @@ use ratatui::{
 };
 
 use super::{
-    Palette, View, clipped, composition::ChromeValues, draw_lines, edit_diff::EditDiff,
-    format::literal_slices, inline, inspection::diff_style, literal_rows, markdown, reasoning,
-    todo, tool::ToolView, user, wrapped,
+    Palette, View, clipped, composition::ChromeValues, draw_lines, edit_diff::EditDiff, inline,
+    inspection::preview_rows, markdown, reasoning, todo, tool::ToolView, user, wrapped,
 };
 use crate::tui::{
     entry::{Entry, EntryKey, Role, Transcript},
@@ -180,9 +179,7 @@ impl<'a> TranscriptContent<'a> {
                 } else {
                     let diff = crate::review_text(diff).replace('\t', "\\t");
                     let mut rows = diff.lines().flat_map(|line| {
-                        let style = diff_style(line, palette);
-                        literal_slices(line, width)
-                            .map(move |row| Line::styled(row.to_owned(), style).into())
+                        preview_rows(line, width, Some(palette)).map(RenderedLine::from)
                     });
                     lines.extend(rows.by_ref().take(limit.map_or(usize::MAX, usize::from)));
                     if rows.next().is_some() {
@@ -258,10 +255,9 @@ impl<'a> TranscriptContent<'a> {
                         .text
                         .lines()
                         .flat_map(|line| {
-                            let style = diff_style(line, palette);
-                            literal_rows(&line.replace('\t', "    "), width)
-                                .into_iter()
-                                .map(move |row| Line::styled(row, style).into())
+                            preview_rows(&line.replace('\t', "    "), width, Some(palette))
+                                .map(RenderedLine::from)
+                                .collect::<Vec<_>>()
                         })
                         .collect(),
                 };

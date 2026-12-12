@@ -3,7 +3,7 @@ use alsvith_protocol::{RememberApproval, TaskTarget};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
-    style::Style,
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::Paragraph,
 };
@@ -197,6 +197,11 @@ pub(super) fn render(frame: &mut Frame<'_>, view: &View<'_>) -> RenderedFrame {
     } else if view.panel_focused && panel::is_popup(view) {
         if let Some(popup) = panel::popup_area(area, &view.settings.picker) {
             conversation_layout(frame, area, view, palette);
+            if palette.has_panel_surface() {
+                frame
+                    .buffer_mut()
+                    .set_style(area, Style::new().add_modifier(Modifier::DIM));
+            }
             panel::popup(frame, popup, view, palette)
         } else {
             panel::fullscreen(frame, area, view, palette)
@@ -253,7 +258,8 @@ fn conversation(
         .map(|_| presentation.welcome.width)
         .or(view.settings.reading_width)
         .or((layout == "focus").then_some(88));
-    let (area, gutter) = prose_area(area, reading_width);
+    let padded_area = with_edge_padding(area, presentation.edge_padding);
+    let (area, gutter) = prose_area(padded_area, reading_width);
     let text_area = inset(area, gutter);
     let width = usize::from(text_area.width);
     let values = composition::ChromeValues::new(view, area.height);
@@ -304,12 +310,13 @@ fn conversation(
     let inspector = (view.overlay.is_none() || panel::is_popup(view))
         && welcome.is_none()
         && !presentation.inspector.is_empty();
-    let (chat, dock) = if dock_width.is_some_and(|min| body.width >= min)
+    let dock_budget = body.width + (terminal_area.width - padded_area.width);
+    let (chat, dock) = if dock_width.is_some_and(|min| dock_budget >= min)
         && terminal_area.height >= 20
         && body.height >= 8
         && (dockable || inspector)
     {
-        let right = (body.width / 3).clamp(36, if layout == "split" { 64 } else { 52 });
+        let right = (dock_budget / 3).clamp(36, if layout == "split" { 64 } else { 52 });
         let [chat, _, panel] = Layout::horizontal([
             Constraint::Min(0),
             Constraint::Length(2),
@@ -515,6 +522,11 @@ fn prose_area(area: Rect, reading_width: Option<u16>) -> (Rect, u16) {
     let available = area.width - gutter;
     let width = available.min(reading_width.unwrap_or(available));
     (centered(area, width + gutter), gutter)
+}
+
+fn with_edge_padding(area: Rect, padding: u16) -> Rect {
+    let padding = padding.min(area.width.saturating_sub(76) / 2);
+    centered(area, area.width - 2 * padding)
 }
 
 fn centered(area: Rect, width: u16) -> Rect {

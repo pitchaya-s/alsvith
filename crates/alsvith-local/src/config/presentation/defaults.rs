@@ -28,6 +28,7 @@ impl Default for Presentation {
         #[serde(deny_unknown_fields)]
         struct BuiltinPresentation {
             density: super::Density,
+            edge_padding: u16,
             tool_preview: u16,
             edit_preview: u16,
             collapsed_marker: String,
@@ -57,6 +58,7 @@ impl Default for Presentation {
                         .expect("embedded presentation declaration parses");
                 let BuiltinPresentation {
                     density,
+                    edge_padding,
                     tool_preview,
                     edit_preview,
                     collapsed_marker,
@@ -79,6 +81,7 @@ impl Default for Presentation {
                 } = defaults.ui.presentation;
                 let presentation = Self {
                     density,
+                    edge_padding,
                     tool_preview,
                     edit_preview,
                     collapsed_marker,

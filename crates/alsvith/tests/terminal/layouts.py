@@ -116,7 +116,7 @@ def welcome_layout(root, port):
 
     journey = Journey(root, "start-screen", port)
     with journey.tty() as terminal:
-        wait_for(terminal, "/mcps")
+        wait_for(terminal, "/display")
         heading, left = position(terminal, "Alsvith")
         prompt, prompt_left = position(terminal, "> Ask a question")
         shortcuts, _ = position(terminal, "/sessions")
@@ -125,13 +125,10 @@ def welcome_layout(root, port):
         terminal.send("Draft from the start screen")
         wait_for(terminal, "> Draft from the start screen")
         for command, panel in [
-            ("/tools", "Space toggle"),
             ("/tasks", "Tasks"),
             ("/sessions", "Sessions"),
             ("/workspace", "Path:"),
-            ("/profile", "Profiles"),
-            ("/skills", "Skills"),
-            ("/mcps", "MCP servers"),
+            ("/display", "Display presets"),
         ]:
             click(terminal, command)
             wait_for(terminal, panel)
@@ -144,7 +141,7 @@ def welcome_layout(root, port):
         wait_for(terminal, "> Draft from the start screen")
         assert position(terminal, "> Draft from the start screen")[1] == 0
         resize(terminal, 118, 29)
-        wait_for(terminal, "/mcps")
+        wait_for(terminal, "/display")
         terminal.send("\r")
         wait_for(terminal, "Fixture response.")
         wait_for(terminal, "Ready")
@@ -152,8 +149,8 @@ def welcome_layout(root, port):
         terminal.send(draft)
         wait_for(terminal, "> " + draft)
         full_prompt = position(terminal, "> " + draft)
-        assert full_prompt[0] > prompt and full_prompt[1] == 0
-        assert "/mcps" not in terminal.logfile_read.text()
+        assert full_prompt[0] > prompt and full_prompt[1] == 2
+        assert "/display" not in terminal.logfile_read.text()
 
     def customize(settings):
         settings["ui"] = {
@@ -185,7 +182,7 @@ def welcome_layout(root, port):
         click(terminal, "/note")
         wait_for(terminal, "Fixture response.")
         assert Fixture.requests[-1]["messages"][-1]["content"] == "Write a note."
-    print("The terminal grouped its start screen, opened real panels, kept the draft on resize, and used full width after the first turn")
+    print("The terminal grouped its start screen, opened real panels, and kept the draft across resize and the first turn")
 
 
 def responsive_layouts(root, port):

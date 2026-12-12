@@ -3,7 +3,7 @@ use std::env;
 use alsvith_local::config::{Theme, presentation::StyleSpec};
 use ratatui::{
     style::{Color, Modifier, Style},
-    text::Span,
+    text::{Line, Span},
 };
 
 #[derive(Clone, Copy, Default, Hash)]
@@ -16,8 +16,12 @@ pub(in crate::tui) struct Palette {
     pub(super) danger: Color,
     composer_background: Color,
     composer_foreground: Color,
+    panel_background: Color,
+    pub(super) panel_foreground: Color,
     selection_background: Color,
     selection_foreground: Color,
+    diff_added_background: Color,
+    diff_removed_background: Color,
 }
 
 #[derive(Clone, Copy, Default, Hash)]
@@ -93,9 +97,13 @@ impl Palette {
             surface.map_or(Color::Reset, |name| color(Some(name), Color::Black));
         let composer_foreground =
             surface_text.map_or(Color::Reset, |name| color(Some(name), Color::White));
-        let selection_color = |name: Option<&str>, inherited: Color, ansi: Color| {
-            name.and_then(|name| name.parse().ok())
-                .map_or(inherited, |color| colors.adapt(color, ansi))
+        let optional_color = |name: Option<&str>, inherited: Color, ansi: Color| {
+            let parsed = match name {
+                Some("default") => Some(Color::Reset),
+                Some(name) => name.parse().ok(),
+                None => None,
+            };
+            parsed.map_or(inherited, |color| colors.adapt(color, ansi))
         };
         Self {
             colors,
@@ -115,15 +123,33 @@ impl Palette {
             ),
             composer_background,
             composer_foreground,
-            selection_background: selection_color(
+            panel_background: optional_color(
+                theme.and_then(|theme| theme.panel_background.as_deref()),
+                composer_background,
+                Color::Reset,
+            ),
+            panel_foreground: optional_color(
+                theme.and_then(|theme| theme.panel_foreground.as_deref()),
+                composer_foreground,
+                Color::Reset,
+            ),
+            selection_background: optional_color(
                 theme.and_then(|theme| theme.selection_background.as_deref()),
                 composer_background,
                 Color::DarkGray,
             ),
-            selection_foreground: selection_color(
+            selection_foreground: optional_color(
                 theme.and_then(|theme| theme.selection_foreground.as_deref()),
                 composer_foreground,
                 Color::White,
+            ),
+            diff_added_background: color(
+                theme.and_then(|theme| theme.diff_added_background.as_deref()),
+                Color::Reset,
+            ),
+            diff_removed_background: color(
+                theme.and_then(|theme| theme.diff_removed_background.as_deref()),
+                Color::Reset,
             ),
         }
     }
@@ -162,6 +188,8 @@ impl Palette {
             "danger" => self.danger,
             "surface" => self.composer_background,
             "surface_text" => self.composer_foreground,
+            "panel" => self.panel_background,
+            "panel_text" => self.panel_foreground,
             "selection" => self.selection_background,
             "selection_text" => self.selection_foreground,
             "default" => Color::Reset,
@@ -205,6 +233,39 @@ impl Palette {
         Style::new()
             .bg(self.composer_background)
             .fg(self.composer_foreground)
+    }
+
+    pub(super) fn has_panel_surface(self) -> bool {
+        self.panel_background != Color::Reset
+    }
+
+    pub(super) fn panel(self) -> Style {
+        Style::new()
+            .bg(self.panel_background)
+            .fg(self.panel_foreground)
+    }
+
+    pub(super) fn change_background(self, sign: char) -> Option<Color> {
+        let color = match sign {
+            '+' => self.diff_added_background,
+            '-' => self.diff_removed_background,
+            _ => return None,
+        };
+        (color != Color::Reset).then_some(color)
+    }
+
+    pub(super) fn paint_change(
+        self,
+        mut row: Line<'static>,
+        width: usize,
+        sign: char,
+    ) -> Line<'static> {
+        if let Some(color) = self.change_background(sign) {
+            row.spans
+                .push(Span::raw(" ".repeat(width.saturating_sub(row.width()))));
+            row.style = row.style.bg(color);
+        }
+        row
     }
 
     pub(super) fn rule(self, width: usize) -> Span<'static> {
