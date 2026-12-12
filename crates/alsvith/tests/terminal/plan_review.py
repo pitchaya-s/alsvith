@@ -261,7 +261,7 @@ def plan_terminal(root):
                 resize(terminal, 118, 29)
                 wait_for(terminal, "F6 run plan")
                 terminal.send(F6)
-                wait_for(terminal, "Review pending | files_replace")
+                wait_for(terminal, "Review edit")
                 assert journey.file.read_text() == "Before review.\n"
                 terminal.sendcontrol("y")
                 wait_for(terminal, DONE)

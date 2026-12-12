@@ -3,7 +3,7 @@ mod journal;
 mod spending;
 mod transcript;
 
-use std::{path::PathBuf, sync::Arc, time::Instant};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Instant};
 
 use alsvith_core::{ContextUsage, Event, EventBody};
 use alsvith_local::session::{Picture, RequestStatus, TurnReceipt, user_prompt};
@@ -163,7 +163,7 @@ impl Session {
     pub(super) fn load(&mut self, history: SessionHistory) {
         self.opened = true;
         self.activity = None;
-        self.rebuild_transcript(history.events);
+        self.rebuild_transcript(history.events, history.edit_previews);
         self.conversation_view = history.state.conversation_view;
         self.observe_session_state_fields(&history.state);
         self.resume_blocker = history.state.resume_blocker;
@@ -188,15 +188,15 @@ impl Session {
     }
 
     pub(super) fn refresh_conversation(&mut self, history: SessionHistory) {
-        self.rebuild_transcript(history.events);
+        self.rebuild_transcript(history.events, history.edit_previews);
         self.activity = None;
         self.conversation_view = history.state.conversation_view;
         self.observe_session_state(history.state);
     }
 
-    fn rebuild_transcript(&mut self, events: Vec<Event>) {
+    fn rebuild_transcript(&mut self, events: Vec<Event>, edit_previews: BTreeMap<Uuid, String>) {
         self.editor.clear_history();
-        self.transcript = Transcript::default();
+        self.transcript = Transcript::with_edit_previews(edit_previews);
         self.archive = None;
         self.todo = None;
         self.context = None;
@@ -236,9 +236,7 @@ impl Session {
     }
 
     fn apply(&mut self, event: Event, live: bool) {
-        if let Some(entry) = transcript::project(&event, &self.ui, live) {
-            self.transcript.push(entry);
-        }
+        transcript::append(&mut self.transcript, &event, &self.ui, live);
         match event.body {
             EventBody::RunStarted { .. } => {
                 self.opened = true;

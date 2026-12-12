@@ -121,7 +121,7 @@ def path_policy_terminal(root):
                 assert GUIDANCE in first and HIDDEN not in first and REVIEW not in first
                 assert not app.exists()
                 terminal.sendcontrol("y")
-                wait_for(terminal, "Review pending | files_replace")
+                wait_for(terminal, "Review edit")
                 assert (journey.workspace / PUBLIC).read_text() == VISIBLE + "\n"
                 terminal.sendcontrol("y")
                 wait_for(terminal, DONE)

@@ -29,7 +29,7 @@ def title_and_background_alerts(root, port):
 
         terminal.send(FOCUS_LOST)
         turn(terminal, "Review the fixture edit.")
-        wait_for(terminal, "Review pending | files_replace")
+        wait_for(terminal, "Review edit")
         wait_until(
             terminal,
             lambda: display.title() == "Approval needed · Plan the week · Alsvith",

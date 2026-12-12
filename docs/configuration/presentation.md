@@ -6,6 +6,8 @@ The settings here live under `ui.presentation`. Use `/reload` to apply valid pre
 
 Set `density` to `"standard"` for normal spacing, `"compact"` to remove gaps between messages and composer padding, or `"spacious"` for extra room where it fits. Set `tool_preview` to 0–12 to show the first few lines of collapsed tool results. The default is 0. Long lines are clipped to the available width. Expand an entry to read its wrapped contents. The terminal marks text shortened at the 64 KiB entry limit.
 
+Set `edit_preview` to 0–12 rows to control the inline diff shown for completed file writes. The default is 6. Expand a write entry to inspect its full diff and tool report. Copy the entry to get the original unified patch.
+
 `collapsed_marker` and `expanded_marker` control the tool and reasoning indicators. Each accepts up to eight characters on one line. For example, use `collapsed_marker = "▶"` and `expanded_marker = "▼"`. The defaults are `[+]` and `[-]`.
 
 ## Style Markdown

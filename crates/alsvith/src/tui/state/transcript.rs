@@ -38,18 +38,24 @@ impl Session {
     }
 
     pub(crate) fn show_archive(&mut self, page: TranscriptPage) {
-        let mut transcript = Transcript::default();
+        let mut transcript = Transcript::with_edit_previews(page.edit_previews);
         for event in page.events {
-            if let Some(entry) = project(&event, &self.ui, false) {
-                transcript.push(entry);
-            }
+            append(&mut transcript, &event, &self.ui, false);
         }
         transcript.select_sequence(page.anchor);
         self.archive = Some(transcript);
     }
 }
 
-pub(super) fn project(event: &Event, ui: &Ui, live: bool) -> Option<Entry> {
+pub(super) fn append(transcript: &mut Transcript, event: &Event, ui: &Ui, live: bool) {
+    let diff = transcript.edit_diff(&event.body);
+    if let Some(mut entry) = project(event, ui, live) {
+        entry.edit_diff = diff;
+        transcript.push(entry);
+    }
+}
+
+fn project(event: &Event, ui: &Ui, live: bool) -> Option<Entry> {
     let mut entry = match &event.body {
         EventBody::UserSteering {
             text,

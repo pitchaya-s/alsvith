@@ -150,7 +150,7 @@ def docked_panel_focus(root):
                 terminal.send("Draft during review")
                 wait_for(terminal, "> Draft during review")
                 release_review.set()
-                wait_for(terminal, "Review pending | files_replace")
+                wait_for(terminal, "Review edit")
                 wait_for(terminal, "Search: fixture edit", present=False)
                 terminal.send(F4 + "Guarded text")
                 terminal.sendcontrol("n")

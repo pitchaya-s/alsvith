@@ -12,6 +12,10 @@ impl Presentation {
             self.tool_preview <= 12,
             "ui.presentation.tool_preview must be 0–12 rows"
         );
+        ensure!(
+            self.edit_preview <= 12,
+            "ui.presentation.edit_preview must be 0–12 rows"
+        );
         for marker in [&self.collapsed_marker, &self.expanded_marker] {
             ensure!(
                 marker.chars().count() <= 8 && !marker.chars().any(char::is_control),

@@ -109,7 +109,7 @@ def committed_edit_recovery(root):
             with journey.tty() as owner:
                 wait_for(owner, "Ask a question")
                 turn(owner, "Review the fixture edit.")
-                wait_for(owner, "Review pending | files_replace")
+                wait_for(owner, "Review edit")
                 owner.sendcontrol("y")
                 assert hold_requests[0].wait(timeout=8)
                 session = journey.cli("sessions", "list").stdout.split()[0]

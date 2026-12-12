@@ -1,5 +1,5 @@
 use super::{Controller, TerminalAction};
-use crate::tui::view::TranscriptTarget;
+use crate::tui::{entry::Entry, view::TranscriptTarget};
 
 impl Controller {
     pub(crate) fn clipboard_copied(&mut self) {
@@ -50,15 +50,19 @@ impl Controller {
         let session = self.session();
         let transcript = session.timeline();
         let source = match target {
-            Some(TranscriptTarget::Entry(key)) => &transcript.entry(key)?.text,
+            Some(TranscriptTarget::Entry(key)) => copy_entry(transcript.entry(key)?),
             Some(TranscriptTarget::Stream) if !session.is_archived() => &session.stream,
             Some(TranscriptTarget::Stream) => return None,
             None if !session.is_archived() && transcript.tail() && !session.stream.is_empty() => {
                 &session.stream
             }
-            None => &transcript.selected().or_else(|| transcript.last())?.text,
+            None => copy_entry(transcript.selected().or_else(|| transcript.last())?),
         };
-        (!source.is_empty()).then_some(source.as_str())
+        (!source.is_empty()).then_some(source)
     }
+}
+
+fn copy_entry(entry: &Entry) -> &str {
+    entry.edit_diff.as_deref().unwrap_or(&entry.text)
 }
 use std::time::{Duration, Instant};

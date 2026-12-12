@@ -2,9 +2,11 @@ mod draft;
 mod revisions;
 mod turns;
 
-use alsvith_core::Event;
+use std::collections::{BTreeMap, BTreeSet};
+
+use alsvith_core::{Event, EventBody, Status};
 use anyhow::{Result, ensure};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 use super::{Store, session_exists};
@@ -43,6 +45,7 @@ pub enum TranscriptPosition {
 pub struct TranscriptPage {
     pub events: Vec<Event>,
     pub anchor: i64,
+    pub edit_previews: BTreeMap<Uuid, String>,
 }
 
 impl Store {
@@ -63,14 +66,27 @@ impl Store {
                 "session {session} does not exist"
             );
             let key = session.to_string();
+            let mut edit_previews = BTreeMap::new();
             let events = match position {
-                TranscriptPosition::Before(_) => scan(database, &key, cursor, "<", "DESC")?,
+                TranscriptPosition::Before(_) => {
+                    scan(database, &key, cursor, "<", "DESC", &mut edit_previews)?
+                }
                 TranscriptPosition::Around(_) => {
-                    let mut events = scan(database, &key, cursor, "<=", "DESC")?;
-                    events.extend(scan(database, &key, cursor, ">", "ASC")?);
+                    let mut events =
+                        scan(database, &key, cursor, "<=", "DESC", &mut edit_previews)?;
+                    events.extend(scan(
+                        database,
+                        &key,
+                        cursor,
+                        ">",
+                        "ASC",
+                        &mut edit_previews,
+                    )?);
                     events
                 }
-                TranscriptPosition::After(_) => scan(database, &key, cursor, ">", "ASC")?,
+                TranscriptPosition::After(_) => {
+                    scan(database, &key, cursor, ">", "ASC", &mut edit_previews)?
+                }
             };
             let anchor = match position {
                 TranscriptPosition::Before(_) => events.last().and_then(|event| event.sequence),
@@ -80,7 +96,11 @@ impl Store {
                     .and_then(|event| event.sequence),
                 TranscriptPosition::After(_) => events.first().and_then(|event| event.sequence),
             };
-            Ok(anchor.map(|anchor| TranscriptPage { events, anchor }))
+            Ok(anchor.map(|anchor| TranscriptPage {
+                events,
+                anchor,
+                edit_previews,
+            }))
         })
         .await
     }
@@ -92,6 +112,7 @@ fn scan(
     cursor: i64,
     comparison: &str,
     order: &str,
+    edit_previews: &mut BTreeMap<Uuid, String>,
 ) -> Result<Vec<Event>> {
     let mut statement = database.prepare(&format!(
         "SELECT seq, body FROM conversation_events WHERE session_id = ?1 AND seq {comparison} ?2
@@ -107,11 +128,79 @@ fn scan(
         }
         let mut event: Event = serde_json::from_str(body)?;
         event.sequence = Some(row.get(0)?);
+        let preview = edit_preview(database, session, &event, None)?;
+        let bytes = body.len() + preview.as_ref().map_or(0, |(_, text)| text.len());
+        if !events.is_empty() && used.saturating_add(bytes) > MAX_BYTES {
+            break;
+        }
+        if let Some((id, text)) = preview {
+            edit_previews.insert(id, text);
+        }
         events.push(event);
-        used = used.saturating_add(body.len());
+        used += bytes;
     }
     if order == "DESC" {
         events.reverse();
     }
     Ok(events)
+}
+
+/// Supply the execution intent when the recent-event window begins after it.
+pub(super) fn missing_edit_previews(
+    database: &Connection,
+    session: Uuid,
+    events: &[Event],
+) -> Result<BTreeMap<Uuid, String>> {
+    let session = session.to_string();
+    let known: BTreeSet<_> = events
+        .iter()
+        .filter_map(|event| match &event.body {
+            EventBody::ToolStarted { id, .. } => Some(*id),
+            _ => None,
+        })
+        .collect();
+    let mut previews = BTreeMap::new();
+    for event in events {
+        if let Some((id, text)) = edit_preview(database, &session, event, Some(&known))? {
+            previews.insert(id, text);
+        }
+    }
+    Ok(previews)
+}
+
+fn edit_preview(
+    database: &Connection,
+    session: &str,
+    event: &Event,
+    known: Option<&BTreeSet<Uuid>>,
+) -> Result<Option<(Uuid, String)>> {
+    let EventBody::ToolFinished {
+        id: Some(id),
+        result,
+    } = &event.body
+    else {
+        return Ok(None);
+    };
+    if result.status != Status::Completed
+        || !matches!(
+            result.name.as_str(),
+            "files_edit" | "files_replace" | "files_patch"
+        )
+        || known.is_some_and(|ids| ids.contains(id))
+    {
+        return Ok(None);
+    }
+    let text = database
+        .prepare_cached(
+            "SELECT json_extract(body, '$.plan.preview') FROM conversation_events
+         WHERE session_id = ?1 AND json_extract(body, '$.id') = ?2 AND seq < ?3
+           AND json_extract(body, '$.event') = 'tool_started'
+           AND json_extract(body, '$.plan.effect') = 'workspace_edit'
+         LIMIT 1",
+        )?
+        .query_row(params![session, id.to_string(), event.sequence], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok(text.map(|text| (*id, text)))
 }

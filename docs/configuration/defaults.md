@@ -2247,6 +2247,7 @@ return {
         },
       },
       ["density"] = "standard",
+      ["edit_preview"] = 6,
       ["expanded_marker"] = "[-]",
       ["header"] = {
         "title",

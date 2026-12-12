@@ -69,7 +69,7 @@ def crash_edit(journey):
     with traced_terminal(journey, command) as terminal:
         wait_for(terminal, "Ask a question")
         turn(terminal, APPLY)
-        wait_for(terminal, "Review pending | files_patch")
+        wait_for(terminal, "Review edit")
         session = session_of(journey)
         request, = json.loads(journey.cli("queue", "list", session, "--json").stdout)
         request = request["request_id"]
@@ -236,7 +236,7 @@ def snapshot_transaction_failures(root, server):
     with journey.tty() as terminal:
         wait_for(terminal, "Ask a question")
         turn(terminal, APPLY)
-        wait_for(terminal, "Review pending | files_patch")
+        wait_for(terminal, "Review edit")
         rejected = session_of(journey)
         with sqlite3.connect(database) as db:
             db.execute("""CREATE TRIGGER refuse_second_original BEFORE INSERT ON workspace_edit_files

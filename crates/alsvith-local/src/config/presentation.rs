@@ -21,6 +21,7 @@ pub use text::{BlockSize, Marker, Reasoning, StyleSpec, TodoRow, TodoRows, UserM
 pub struct Presentation {
     pub density: Density,
     pub tool_preview: u16,
+    pub edit_preview: u16,
     pub collapsed_marker: String,
     pub expanded_marker: String,
     pub inspector: Vec<String>,
@@ -54,6 +55,7 @@ struct TodoOverrides {
 struct Overrides {
     density: Option<Density>,
     tool_preview: Option<u16>,
+    edit_preview: Option<u16>,
     collapsed_marker: Option<String>,
     expanded_marker: Option<String>,
     inspector: Option<Vec<String>>,
@@ -228,6 +230,9 @@ impl From<Overrides> for Presentation {
         }
         if let Some(value) = overrides.tool_preview {
             result.tool_preview = value;
+        }
+        if let Some(value) = overrides.edit_preview {
+            result.edit_preview = value;
         }
         if let Some(value) = overrides.collapsed_marker {
             result.collapsed_marker = value;

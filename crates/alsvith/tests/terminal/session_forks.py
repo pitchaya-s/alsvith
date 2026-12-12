@@ -74,7 +74,7 @@ def prepare_original(journey, terminal):
     wait_for(terminal, "Original workshop handout.")
     wait_for(terminal, "Ready")
     turn(terminal, THIRD)
-    wait_for(terminal, "Review pending | files_replace")
+    wait_for(terminal, "Review edit")
     terminal.sendcontrol("y")
     wait_for(terminal, "Saved the reviewed note.")
     wait_for(terminal, "Ready")

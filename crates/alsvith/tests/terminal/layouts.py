@@ -293,7 +293,7 @@ def responsive_layouts(root, port):
         wait_for(terminal, "F2 approvals")
         assert "F2 approvals" in terminal.logfile_read.text().splitlines()[-1]
         terminal.send("\x1bOQ")
-        wait_for(terminal, "Review pending | files_replace")
+        wait_for(terminal, "Review edit")
         terminal.sendcontrol("n")
         wait_for(terminal, "F2 approvals", present=False)
         wait_for(terminal, "The tool returned a result.")

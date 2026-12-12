@@ -30,12 +30,12 @@ def confirm_patch(journey, prompt=APPLY):
     with journey.tty() as terminal:
         wait_for(terminal, "Ask a question")
         turn(terminal, prompt)
-        wait_for(terminal, "Review pending | files_patch")
+        wait_for(terminal, "Review edit")
         session = session_of(journey)
         assert not saved_edits(journey, session)
         terminal.sendcontrol("y")
         wait_for(terminal, DONE)
-        wait_for(terminal, "Ready")
+        wait_for(terminal, "  Ready  ")
         terminal.sendcontrol("d")
         terminal.expect(pexpect.EOF)
     assert terminal.exitstatus == 0

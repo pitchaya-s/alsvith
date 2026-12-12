@@ -60,9 +60,9 @@ def scoped_view_bindings(root: Path):
 
             resize(terminal, 29, 118)
             turn(terminal, "Apply the fixture edit after review.")
-            wait_for(terminal, "Review pending | files_replace")
+            wait_for(terminal, "Review edit")
             screen = terminal.logfile_read.text()
-            assert screen.index("▎  Apply the fixture edit after review.") < screen.index("Review pending | files_replace"), screen
+            assert screen.index("▎  Apply the fixture edit after review.") < screen.index("Review edit"), screen
             for hint in ("F6 apply", "F7 decline", "Ctrl+G back", "K/J scroll 1-"):
                 wait_for(terminal, hint)
             terminal.sendcontrol("y")
@@ -74,9 +74,9 @@ def scoped_view_bindings(root: Path):
             assert journey.file.read_text() == "Before review.\n"
 
             terminal.send("\x1bj")
-            wait_for(terminal, "+Review row 70")
+            wait_for(terminal, "+ Review row 70")
             terminal.send("k")
-            wait_for(terminal, "+Review row 70", present=False)
+            wait_for(terminal, "+ Review row 70", present=False)
             terminal.sendcontrol("g")
             wait_for(terminal, "F8 approvals")
             terminal.send("\x1b[19~")

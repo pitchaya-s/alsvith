@@ -9,6 +9,7 @@ use crate::tui::entry::{Tool, status_name};
 pub(super) struct ToolView<'a> {
     pub label: &'a str,
     pub tool: &'a Tool,
+    pub applied_edit: bool,
 }
 
 impl ToolView<'_> {
@@ -18,7 +19,11 @@ impl ToolView<'_> {
         width: usize,
         palette: Palette,
     ) -> Line<'static> {
-        let status = status_name(self.tool.status);
+        let status = if self.applied_edit {
+            "applied"
+        } else {
+            status_name(self.tool.status)
+        };
         let source = self.tool.source.as_deref().unwrap_or("");
         let renderer = presentation.renderers.get(self.label);
         let label = renderer

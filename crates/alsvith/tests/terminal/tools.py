@@ -41,7 +41,7 @@ def parallel_reads_and_review(root, port):
         terminal.logfile_read = Display(112, 30)
         wait_for(terminal, "Ask a question")
         turn(terminal, "Review the agenda and update its status.")
-        wait_for(terminal, "Review pending | files_replace")
+        wait_for(terminal, "Review edit")
         assert agenda.read_text() == "Draft agenda\n"
         session = cli("sessions", "list").split()[0]
         before_review = journal(session)
@@ -53,7 +53,7 @@ def parallel_reads_and_review(root, port):
         assert [record["call_id"] for record in results(before_review)] == ["before", "invalid", "schedule"]
         terminal.sendcontrol("y")
         wait_for(terminal, "The tool returned a result.")
-        wait_for(terminal, "Ready")
+        wait_for(terminal, "  Ready  ")
         assert agenda.read_text() == "Ready agenda\n"
         terminal.sendcontrol("d")
         terminal.expect(pexpect.EOF)
@@ -165,7 +165,7 @@ def approval_profiles(root, port):
         terminal.logfile_read = Display(104, 24)
         wait_for(terminal, "Ask a question")
         turn(terminal, "Review the fixture edit.")
-        wait_for(terminal, "Review pending | files_replace")
+        wait_for(terminal, "Review edit")
         assert document.read_text() == "Before review.\n"
         terminal.sendcontrol("n")
         wait_for(terminal, "The tool returned a result.")
@@ -229,7 +229,7 @@ def approval_profiles(root, port):
         wait_for(terminal, "Profile review-edit loaded")
         document.write_text("Before review.\n")
         turn(terminal, "Review the fixture edit.")
-        wait_for(terminal, "Review pending | files_replace")
+        wait_for(terminal, "Review edit")
         terminal.sendcontrol("n")
         wait_for(terminal, "Ready")
         assert cli("sessions", "list").split()[0] == edited

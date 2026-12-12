@@ -3,6 +3,7 @@ return {
     presentation = {
       density = "standard",
       tool_preview = 0,
+      edit_preview = 6,
       collapsed_marker = "[+]",
       expanded_marker = "[-]",
       slots = { "header", "transcript", "composer", "status", "hints" },

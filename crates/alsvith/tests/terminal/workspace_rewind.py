@@ -88,7 +88,7 @@ def terminal_rewind(root):
                 wait_for(terminal, "Ask a question")
                 for prompt in (EARLIER, FIRST, SECOND):
                     turn(terminal, prompt)
-                    wait_for(terminal, "Review pending | files_patch")
+                    wait_for(terminal, "Review edit")
                     terminal.send("\x1b[17~")
                     wait_for(terminal, "Ready")
                 session = session_of(journey)

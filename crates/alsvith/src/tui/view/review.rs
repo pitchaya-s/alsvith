@@ -13,11 +13,13 @@ use ratatui::{
     text::{Line, Span},
     widgets::Clear,
 };
+use unicode_width::UnicodeWidthStr;
 
 use crate::review_text;
 
 use super::{
     Palette, draw_lines,
+    edit_diff::EditDiff,
     format::{clipped, literal_rows, wrapped},
     inspection::{action_hint, diff_style, scroll_hint, scroll_lines},
     key_legend,
@@ -132,6 +134,12 @@ pub(super) fn render(
             None,
         ),
     };
+    let edit =
+        if matches!(content, ReviewContent::Tool(_)) && effect == Some(&Effect::WorkspaceEdit) {
+            EditDiff::parse(body)
+        } else {
+            None
+        };
     let approve_label = if remember.is_some() {
         "save"
     } else if redoing {
@@ -228,16 +236,33 @@ pub(super) fn render(
     };
     let target_rows = literal_rows(&format!("Target: {target}"), width);
     let mut lines = Vec::new();
-    let mut header = vec![Line::styled(clipped(&heading, width), palette.alert())];
+    let edit_title = if remember.is_some() {
+        "Save approval"
+    } else {
+        "Review edit"
+    };
+    let inline_target = edit.is_some() && edit_title.width() + 3 + target.width() <= width;
+    let mut header = if inline_target {
+        vec![Line::from(vec![
+            Span::styled(edit_title, palette.alert()),
+            Span::styled(" | ", palette.quiet()),
+            Span::styled(target.clone(), palette.heading()),
+        ])]
+    } else {
+        let heading = if edit.is_some() { edit_title } else { &heading };
+        vec![Line::styled(clipped(heading, width), palette.alert())]
+    };
     if let Some(origin) = origin {
         header.push(Line::styled(clipped(origin, width), palette.quiet()));
     }
-    if target_rows.len() <= 3 {
-        header.extend(target_rows.into_iter().map(Line::raw));
-    } else {
-        header.push(Line::raw(clipped(&format!("Target: {target}"), width)));
-        lines.extend(target_rows.into_iter().map(Line::raw));
-        lines.push(Line::default());
+    if !inline_target {
+        if target_rows.len() <= 3 {
+            header.extend(target_rows.into_iter().map(Line::raw));
+        } else {
+            header.push(Line::raw(clipped(&format!("Target: {target}"), width)));
+            lines.extend(target_rows.into_iter().map(Line::raw));
+            lines.push(Line::default());
+        }
     }
     if let Some(remember) = remember {
         header.extend(
@@ -260,17 +285,24 @@ pub(super) fn render(
             );
             lines.push(Line::default());
         }
+    } else if edit.is_some() {
+        header.push(Line::from(vec![
+            Span::styled("Apply once", palette.alert()),
+            Span::styled(" · Reviewed file version", palette.quiet()),
+        ]));
     } else {
         header.push(Line::from(vec![
             Span::raw(format!("{scope} | ")),
             Span::styled("Approve once", palette.alert()),
         ]));
     }
-    header.extend(
-        wrapped(consequence, width)
-            .into_iter()
-            .map(|line| line.style(palette.quiet())),
-    );
+    if edit.is_none() || remember.is_some() {
+        header.extend(
+            wrapped(consequence, width)
+                .into_iter()
+                .map(|line| line.style(palette.quiet())),
+        );
+    }
 
     let diff = effect == Some(&Effect::WorkspaceEdit);
     if let Some(history) = conversation {
@@ -278,31 +310,35 @@ pub(super) fn render(
         lines.extend(literal_rows(&label, width).into_iter().map(Line::raw));
         lines.push(Line::default());
     }
-    let preview = review_text(body);
-    let escaped_preview = preview != body || preview.contains('\t');
-    let preview = if escaped_preview {
-        escaped(body)
+    if let Some(edit) = &edit {
+        lines.extend(edit.rows(width, palette, false, None));
     } else {
-        preview
-    };
-    for line in preview.split_terminator('\n') {
-        let style = if diff {
-            diff_style(line, palette)
+        let preview = review_text(body);
+        let escaped_preview = preview != body || preview.contains('\t');
+        let preview = if escaped_preview {
+            escaped(body)
         } else {
-            Style::default()
+            preview
         };
-        lines.extend(
-            literal_rows(line, width)
-                .into_iter()
-                .map(|row| Line::styled(row, style)),
-        );
-    }
-    if escaped_preview {
-        lines.push(Line::default());
-        lines.extend(wrapped(
-            "Backslashes, tabs, and controls are escaped in this preview.",
-            width,
-        ));
+        for line in preview.split_terminator('\n') {
+            let style = if diff {
+                diff_style(line, palette)
+            } else {
+                Style::default()
+            };
+            lines.extend(
+                literal_rows(line, width)
+                    .into_iter()
+                    .map(|row| Line::styled(row, style)),
+            );
+        }
+        if escaped_preview {
+            lines.push(Line::default());
+            lines.extend(wrapped(
+                "Backslashes, tabs, and controls are escaped in this preview.",
+                width,
+            ));
+        }
     }
 
     if lines.is_empty() {
@@ -362,12 +398,25 @@ pub(super) fn render(
             _ => vec![key_legend(&all, width, true, palette)],
         }
     };
-    let [scope_area, _, preview, scroll_area, actions] = Layout::vertical([
+    let gap = u16::from(area.height >= 14 || edit.is_some());
+    let preview_rows = area
+        .height
+        .saturating_sub(header.len() as u16 + gap + keys.len() as u16 + 1);
+    let [scope_area, _, preview, scroll_area, actions, _] = Layout::vertical([
         Constraint::Length(header.len() as u16),
-        Constraint::Length(u16::from(area.height >= 14)),
-        Constraint::Min(1),
+        Constraint::Length(gap),
+        if edit.is_some() {
+            Constraint::Length(lines.len().min(usize::from(preview_rows)) as u16)
+        } else {
+            Constraint::Min(1)
+        },
         Constraint::Length(1),
         Constraint::Length(keys.len() as u16),
+        if edit.is_some() {
+            Constraint::Min(0)
+        } else {
+            Constraint::Length(0)
+        },
     ])
     .areas(area);
     let height = usize::from(preview.height);

@@ -73,7 +73,7 @@ def pause_running_turn(root):
                 else:
                     assert page.read_text() == "Before review.\n"
                     turn(terminal, "/continue")
-                    wait_for(terminal, "Review pending | files_replace")
+                    wait_for(terminal, "Review edit")
                     terminal.sendcontrol("y")
                     wait_for(terminal, "The tool returned a result.")
                     wait_for(terminal, "Ready")

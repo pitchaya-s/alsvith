@@ -69,6 +69,7 @@ impl fmt::Display for ResumeBlocker {
 pub struct SessionHistory {
     pub state: SessionState,
     pub events: Vec<Event>,
+    pub edit_previews: std::collections::BTreeMap<Uuid, String>,
 }
 
 pub struct SessionState {
@@ -222,7 +223,13 @@ impl Store {
             let state =
                 store.read_session_state(database, session, &scope, workspace.as_deref())?;
             let events = read_recent_events(database, session, DISPLAY_HISTORY_BYTES)?;
-            Ok(SessionHistory { state, events })
+            let edit_previews =
+                super::transcript::missing_edit_previews(database, session, &events)?;
+            Ok(SessionHistory {
+                state,
+                events,
+                edit_previews,
+            })
         })
         .await
     }

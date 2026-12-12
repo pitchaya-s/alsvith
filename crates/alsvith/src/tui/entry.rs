@@ -1,8 +1,13 @@
-use std::{cell::RefCell, collections::VecDeque, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, VecDeque},
+    sync::Arc,
+};
 
 use crate::safe_text;
-use alsvith_core::{Status, ToolResult};
+use alsvith_core::{Effect, EventBody, Status, ToolResult};
 use alsvith_local::tools::TodoList;
+use uuid::Uuid;
 
 use super::rendered::RenderedLine;
 
@@ -51,6 +56,7 @@ pub(super) struct Entry {
     pub markdown: bool,
     pub role: Role,
     pub tool: Option<Tool>,
+    pub edit_diff: Option<String>,
     pub reasoning: Option<Reasoning>,
     cache: RenderCache,
 }
@@ -93,6 +99,7 @@ impl Entry {
             markdown,
             role: Role::Notice,
             tool: None,
+            edit_diff: None,
             reasoning: None,
             cache: RenderCache::default(),
         }
@@ -117,6 +124,7 @@ impl Entry {
 
     fn bytes(&self) -> usize {
         self.text.len()
+            + self.edit_diff.as_ref().map_or(0, String::len)
             + self
                 .reasoning
                 .as_ref()
@@ -155,9 +163,40 @@ pub(super) struct Transcript {
     anchor_end: Option<usize>,
     preview: bool,
     live_rows: RenderCache,
+    edit_previews: BTreeMap<Uuid, String>,
 }
 
 impl Transcript {
+    pub(super) fn with_edit_previews(edit_previews: BTreeMap<Uuid, String>) -> Self {
+        Self {
+            edit_previews,
+            ..Self::default()
+        }
+    }
+
+    /// Pair recorded workspace changes with the receipt for the same effect.
+    pub(super) fn edit_diff(&mut self, event: &EventBody) -> Option<String> {
+        match event {
+            EventBody::ToolStarted { id, plan, .. } if plan.effect == Effect::WorkspaceEdit => {
+                self.edit_previews.insert(*id, plan.preview.clone());
+            }
+            EventBody::ToolFinished {
+                id: Some(id),
+                result,
+            } => {
+                return self
+                    .edit_previews
+                    .remove(id)
+                    .filter(|_| result.status == Status::Completed);
+            }
+            EventBody::EffectAcknowledged { id, .. } => {
+                self.edit_previews.remove(id);
+            }
+            _ => {}
+        }
+        None
+    }
+
     pub(super) fn rendered_live(
         &self,
         width: usize,

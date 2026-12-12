@@ -29,6 +29,7 @@ impl Default for Presentation {
         struct BuiltinPresentation {
             density: super::Density,
             tool_preview: u16,
+            edit_preview: u16,
             collapsed_marker: String,
             expanded_marker: String,
             inspector: Vec<String>,
@@ -57,6 +58,7 @@ impl Default for Presentation {
                 let BuiltinPresentation {
                     density,
                     tool_preview,
+                    edit_preview,
                     collapsed_marker,
                     expanded_marker,
                     inspector,
@@ -78,6 +80,7 @@ impl Default for Presentation {
                 let presentation = Self {
                     density,
                     tool_preview,
+                    edit_preview,
                     collapsed_marker,
                     expanded_marker,
                     inspector,

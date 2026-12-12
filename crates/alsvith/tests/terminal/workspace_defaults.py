@@ -56,7 +56,7 @@ def workspace_defaults(root):
         with tty(alpha) as terminal:
             wait_for(terminal, "Workspace enabled")
             turn(terminal, "Review the fixture edit.")
-            wait_for(terminal, "Review pending | files_replace")
+            wait_for(terminal, "Review edit")
             terminal.sendcontrol("y")
             wait_for(terminal, "Ready")
             assert (alpha / "fixture.md").read_text() == "Changed under review.\n"

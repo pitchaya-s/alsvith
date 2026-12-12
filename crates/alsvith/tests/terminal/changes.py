@@ -49,7 +49,7 @@ def workspace_changes(root, port):
         wait_for(terminal, "-Before review.")
         wait_for(terminal, "+A new note.")
         wait_for_color(terminal, "+After review.", "8fd3a2", "fg")
-        wait_for_color(terminal, "-Before review.", "f1c27b", "fg")
+        wait_for_color(terminal, "-Before review.", "ff9b9c", "fg")
         terminal.send("\x1b")
         wait_for(terminal, "Changes · 2 files", present=False)
         wait_for(terminal, "Ask a question")

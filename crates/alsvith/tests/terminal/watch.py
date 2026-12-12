@@ -34,7 +34,7 @@ def reattach_during_review(root, port):
         wait_for(terminal, "Ask a question")
         prompt = "Review the fixture edit."
         turn(terminal, prompt)
-        wait_for(terminal, "Review pending | files_replace")
+        wait_for(terminal, "Review edit")
         result = subprocess.check_output(
             [BINARY, *arguments, "sessions", "search", "--all", "--json", prompt], env=env
         )
@@ -90,7 +90,7 @@ def reattach_during_review(root, port):
         turn(terminal, "/new")
         wait_for(terminal, "Ask a question")
         turn(terminal, prompt)
-        wait_for(terminal, "Review pending | files_replace")
+        wait_for(terminal, "Review edit")
         result = subprocess.check_output(
             [BINARY, *arguments, "sessions", "search", "--all", "--json", prompt], env=env
         )

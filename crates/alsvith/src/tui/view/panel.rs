@@ -108,7 +108,11 @@ pub(super) fn prompt(
             ..
         }) => (
             review::MIN_HEIGHT,
-            9 + request.plan.preview.lines().take(12).count() as u16,
+            (if request.plan.effect == alsvith_protocol::Effect::WorkspaceEdit {
+                6
+            } else {
+                9
+            }) + request.plan.preview.lines().take(12).count() as u16,
         ),
         // Keep the loading state in the same region as the approval.
         _ => (review::MIN_HEIGHT, review::MIN_HEIGHT),

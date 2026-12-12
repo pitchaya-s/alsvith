@@ -35,7 +35,7 @@ def provider_overflow(root, port):
         turn(terminal, f"/resume {session}")
         wait_for(terminal, "Resumed conversation")
         turn(terminal, "Apply the reviewed worksheet edit.")
-        wait_for(terminal, "Review pending | files_replace")
+        wait_for(terminal, "Review edit")
         assert worksheet.read_text() == "Pending review\n"
         terminal.sendcontrol("y")
         wait_for(terminal, "Worksheet updated after context recovery.")

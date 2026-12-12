@@ -64,7 +64,7 @@ def source_snapshot(root):
                 turn(terminal, "/attach station.md")
                 wait_for(terminal, "station.md")
                 turn(terminal, PROMPT)
-                wait_for(terminal, "Review pending | files_replace")
+                wait_for(terminal, "Review edit")
                 assert journey.file.read_text() == BEFORE + "\n"
                 terminal.sendcontrol("y")
                 wait_for(terminal, ANSWER)

@@ -56,6 +56,8 @@ On wide terminals the inspector shows the active agent, recent request metrics, 
 
 Approvals and questions appear below the live transcript, in place of the composer. Scroll over the transcript to read earlier messages or over the prompt to inspect a long diff or question. On very short screens the prompt uses the available space. [Prompt settings](../configuration/terminal.md#terminal-options)
 
+File edit reviews show the affected paths, changed lines, and any permission or final-newline details. Once a write is applied, its transcript entry shows a short diff. Focus the transcript and expand the entry for the full change. Copying the entry gives you the original unified patch. [Diff preview settings](../configuration/presentation.md#density-and-disclosure)
+
 - **F2** or `/review` opens pending approvals. Check the target and effect. Ctrl+Y approves once and Ctrl+N declines.
 - **F4** or `/questions` opens pending questions. Use Up and Down to move, Space to select multiple answers, Enter to advance or submit, and Shift+Tab to go back. Tab switches between choices and text when available.
 - **Esc** returns to your draft without deciding. Alsvith keeps unfinished answers in memory for that pending question. Reopen it with F4 to continue. Closing Alsvith discards unfinished answers.

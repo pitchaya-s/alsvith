@@ -14,6 +14,7 @@ use super::{composer::Editor, entry::Transcript, suggestions::Suggestions};
 mod blocks;
 mod composer;
 mod composition;
+mod edit_diff;
 mod format;
 mod grid;
 mod inspection;

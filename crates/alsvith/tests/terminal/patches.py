@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import stat
@@ -100,7 +101,7 @@ def reviewed_patch(journey, *, stale=False):
     with journey.tty() as terminal:
         wait_for(terminal, "Ask a question")
         turn(terminal, APPLY)
-        wait_for(terminal, "Review pending | files_patch")
+        wait_for(terminal, "Review edit")
         wait_for(terminal, "agenda.md")
         snapshot(journey, BEFORE)
         session = session_of(journey)
@@ -113,7 +114,7 @@ def reviewed_patch(journey, *, stale=False):
             (journey.workspace / REPORT).write_bytes(b"Operator changed this before approval.\r\n")
         terminal.sendcontrol("y")
         wait_for(terminal, DONE)
-        wait_for(terminal, "Ready")
+        wait_for(terminal, "  Ready  ")
         if not stale:
             wait_for(terminal, f"Patch {len(BEFORE.keys() | AFTER.keys())} files")
         terminal.sendcontrol("d")
@@ -133,7 +134,65 @@ def reviewed_patch(journey, *, stale=False):
         snapshot(journey, AFTER, {"runner.sh": 0o744, "new.md": 0o600, "empty.md": 0o600})
 
 
+def write_diff_journey(root):
+    class WriteProvider(Fixture):
+        requests = []
+
+        def send_chat_reply(self, request):
+            last = request["messages"][-1]
+            if last["role"] == "tool":
+                answer = "The greeting is ready." if last["tool_call_id"] == "create" else "Second write settled."
+                self.chat_choice({"content": answer})
+            else:
+                create = last["content"] == "Write a greeting."
+                self.chat_choice(tool_call("create" if create else "replace", "files_edit", {
+                    "path": "test.txt", "text": "Hello!" if create else "Goodbye!",
+                }), "tool_calls")
+
+    with provider(WriteProvider) as server:
+        journey = Journey(root, "write-diff", server.server_port)
+        target = journey.workspace / "test.txt"
+        with journey.attended("Ask a question", size=(90, 27)) as terminal:
+            turn(terminal, "Write a greeting.")
+            wait_for(terminal, "Review edit | test.txt")
+            wait_for(terminal, "Create  +1  Mode 0600")
+            wait_for(terminal, "+ Hello!")
+            wait_for(terminal, "No newline at end of file")
+            assert "--- /dev/null" not in terminal.logfile_read.text()
+            assert not target.exists()
+            terminal.sendcontrol("y")
+            wait_for(terminal, "The greeting is ready.")
+            wait_for(terminal, "Ready")
+            wait_for(terminal, "Edit test.txt | applied")
+            wait_for(terminal, "+ Hello!")
+            assert target.read_text() == "Hello!"
+
+            turn(terminal, "Replace the greeting.")
+            wait_for(terminal, "+ Goodbye!")
+            terminal.sendcontrol("n")
+            wait_for(terminal, "Second write settled.")
+            wait_for(terminal, "+ Goodbye!", present=False)
+            assert target.read_text() == "Hello!"
+
+        with journey.attended("Resumed conversation", arguments=("--continue",)) as terminal:
+            wait_for(terminal, "+ Hello!")
+            terminal.sendcontrol("f")
+            terminal.send("greeting is ready")
+            wait_for(terminal, "The greeting is ready.")
+            terminal.send("\r")
+            wait_for(terminal, "Reading saved messages")
+            wait_for(terminal, "+ Hello!")
+            terminal.send("\x1b[A")
+            terminal.send("\x1by")
+            terminal.expect(r"\x1b\]52;c;([A-Za-z0-9+/=]+)\x1b\\")
+            patch = base64.b64decode(terminal.match.group(1)).decode()
+            assert "+++ test.txt\n" in patch and "+Hello!\n" in patch, patch
+        server.shutdown()
+    print("Review, transcript, and reopened history show the recorded write diff, and copying retains the raw patch.")
+
+
 def patch_journeys(root):
+    write_diff_journey(root)
     standard = git_patch(root)
     unprefixed = git_patch(root, no_prefix=True)
     protected = change("agenda.md", "Draft agenda", "Ready agenda") + change("private.md")

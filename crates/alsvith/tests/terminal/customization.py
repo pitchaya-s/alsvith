@@ -84,7 +84,7 @@ def shipped_defaults(root, port):
         wait_for(terminal, "Fixture response.")
         assert Fixture.requests[-1]["messages"][-1]["content"] == "Café\nline two界"
         turn(terminal, "Review the fixture edit.")
-        wait_for(terminal, "Review pending | files_replace")
+        wait_for(terminal, "Review edit")
         wait_for(terminal, "fixture.md")
         assert journey.file.read_text() == "Before review.\n"
         terminal.sendcontrol("y")

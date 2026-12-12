@@ -67,7 +67,7 @@ def wait_for_edit(terminal):
 def approve_edit(terminal):
     wait_for(terminal, "F2 approvals")
     terminal.send("\x1bOQ")
-    wait_for(terminal, "Review pending | files_replace")
+    wait_for(terminal, "Review edit")
     terminal.sendcontrol("y")
 
 

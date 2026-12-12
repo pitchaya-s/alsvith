@@ -95,7 +95,7 @@ def tool_call_streaming(root):
                 assert report.read_text() == "Draft report\n"
             finally:
                 StreamedToolProvider.release.set()
-            wait_for(terminal, "Review pending | files_replace")
+            wait_for(terminal, "Review edit")
             assert report.read_text() == "Draft report\n"
             terminal.sendcontrol("y")
             wait_for(terminal, "Approved replacement applied.")

@@ -12,8 +12,9 @@ use ratatui::{
 };
 
 use super::{
-    Palette, View, clipped, composition::ChromeValues, draw_lines, inline, inspection::diff_style,
-    literal_rows, markdown, reasoning, todo, tool::ToolView, user, wrapped,
+    Palette, View, clipped, composition::ChromeValues, draw_lines, edit_diff::EditDiff,
+    format::literal_slices, inline, inspection::diff_style, literal_rows, markdown, reasoning,
+    todo, tool::ToolView, user, wrapped,
 };
 use crate::tui::{
     entry::{Entry, EntryKey, Role, Transcript},
@@ -101,6 +102,7 @@ impl<'a> TranscriptContent<'a> {
         presentation.collapsed_marker.hash(&mut hash);
         presentation.expanded_marker.hash(&mut hash);
         presentation.tool_preview.hash(&mut hash);
+        presentation.edit_preview.hash(&mut hash);
         presentation.density.hash(&mut hash);
         presentation.tool_title.hash(&mut hash);
         presentation.renderers.hash(&mut hash);
@@ -160,11 +162,41 @@ impl<'a> TranscriptContent<'a> {
                 ToolView {
                     label: &entry.label,
                     tool,
+                    applied_edit: entry.edit_diff.is_some(),
                 }
                 .heading(self.presentation, width, palette)
                 .into(),
             );
-            if !tool.expanded && self.presentation.tool_preview > 0 && !entry.text.is_empty() {
+            if let Some(diff) = &entry.edit_diff
+                && (tool.expanded || self.presentation.edit_preview > 0)
+            {
+                let limit = (!tool.expanded).then_some(self.presentation.edit_preview);
+                if let Some(edit) = EditDiff::parse(diff) {
+                    lines.extend(
+                        edit.rows(width, palette, tool.expanded, limit)
+                            .into_iter()
+                            .map(RenderedLine::from),
+                    );
+                } else {
+                    let diff = crate::review_text(diff).replace('\t', "\\t");
+                    let mut rows = diff.lines().flat_map(|line| {
+                        let style = diff_style(line, palette);
+                        literal_slices(line, width)
+                            .map(move |row| Line::styled(row.to_owned(), style).into())
+                    });
+                    lines.extend(rows.by_ref().take(limit.map_or(usize::MAX, usize::from)));
+                    if rows.next().is_some() {
+                        lines.push(
+                            Line::styled(
+                                clipped("  More changes · expand to view", width),
+                                palette.quiet(),
+                            )
+                            .into(),
+                        );
+                    }
+                }
+            } else if !tool.expanded && self.presentation.tool_preview > 0 && !entry.text.is_empty()
+            {
                 let limit = usize::from(self.presentation.tool_preview);
                 let mut preview = entry.text.lines();
                 for line in preview.by_ref().take(limit) {
